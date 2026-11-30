@@ -66,6 +66,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #caret { position: absolute; left: 0; top: 0; display: none; }
   .points { position: absolute; transform: scale(${box.k}); transform-origin: 0 0; pointer-events: none; }
   .ui { left: 0; top: 0; width: ${sw}px; height: ${sh}px; }
+  #chin { position: absolute; left: 0; bottom: 0; width: ${sw}px; height: ${PHONE.safariBar}px; display: none; }
   .status { position: absolute; left: 0; top: 0; width: ${sw}px; height: ${box.statusBar}px; display: flex; align-items: center; justify-content: center;
     padding: 11px 8px 0; box-sizing: border-box; color: var(--ink); }
   .time { flex: 1; height: 13px; display: flex; align-items: center; justify-content: center; font: ${bar.font}; white-space: nowrap; }
@@ -134,6 +135,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     ${softEdge(phone.edge, box.k)}
   </div>
   <div class="points ui">
+    <div id="chin"></div>
     <div class="status">
       <div class="time">${escapeHtml(bar.time)}</div>
       <div class="island"></div>

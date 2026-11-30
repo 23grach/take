@@ -415,36 +415,44 @@ test('the phone stage paints that chin behind the Safari glass and leaves a floa
   try {
     const page = await context.newPage();
     await page.setContent(html);
-    const sample = (chin: string | null) => page.evaluate(async (chin) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 8;
-      const g = canvas.getContext('2d')!;
-      g.fillStyle = 'red';
-      g.fillRect(0, 0, 8, 8);
-      await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
-        footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 54, color: 'rgb(255 255 255 / 1)' }] } },
-        caret: null,
-        finger: null,
-        dark: 0,
-        lift: 0,
-        bar: 0,
-        keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
-        address: 'example.com',
-        chin,
-      });
-      const screen = document.getElementById('screen')!.getBoundingClientRect();
-      const x = screen.left + (8 / 402) * screen.width;
-      const y = screen.bottom - (20 / 874) * screen.height;
-      const band = [...document.elementsFromPoint(x, y)].find((el) => getComputedStyle(el).backgroundColor === 'rgb(0, 0, 255)');
-      const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
-      const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
-      return { band: band ? band.getBoundingClientRect().height / (screen.height / 874) : 0, lens: [px[0], px[1], px[2]] };
-    }, chin);
+    const pixel = async (at: { x: number; y: number }) => {
+      const file = path.join(tmp, 'chin-pixel.png');
+      fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: 2, height: 2 }, type: 'png' }));
+      const raw = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      return [raw[0], raw[1], raw[2]];
+    };
+    const sample = async (chin: string | null) => {
+      const spot = await page.evaluate(async (chin) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = 'red';
+        g.fillRect(0, 0, 8, 8);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 54, color: 'rgb(255 255 255 / 1)' }] } },
+          caret: null,
+          finger: null,
+          dark: 0,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+          address: 'example.com',
+          chin,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const at = (px: number, py: number) => ({ x: screen.left + (px / 402) * screen.width, y: screen.top + (py / 874) * screen.height });
+        const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
+        const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
+        return { gap: at(16, 800), above: at(16, 760), lens: [px[0], px[1], px[2]] };
+      }, chin);
+      return { gap: await pixel(spot.gap), above: await pixel(spot.above), lens: spot.lens };
+    };
     const solid = await sample('rgb(0 0 255 / 1)');
-    assert.ok(Math.abs(solid.band - PHONE.safariBar) < 2, `the chin covers ${solid.band} pt, not Safari's bar`);
+    assert.deepEqual(solid.gap, [0, 0, 255], 'the bottom band is the chin colour');
+    assert.deepEqual(solid.above, [255, 0, 0], 'the page above the band stays visible');
     assert.ok(solid.lens[2] > solid.lens[0] + 40, `the glass shows the page (${solid.lens.join(' ')}) instead of the chin`);
     const floating = await sample(null);
-    assert.equal(floating.band, 0);
+    assert.deepEqual(floating.gap, [255, 0, 0]);
     assert.ok(floating.lens[0] > floating.lens[2] + 40, `the glass hides the page (${floating.lens.join(' ')})`);
   } finally {
     await browser.close();
