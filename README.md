@@ -52,7 +52,7 @@ claude plugin update take@take
 
 Open **Customize** in the sidebar, add a plugin **From GitHub Repository**, paste `https://github.com/23grach/take`, and install **Take**.
 
-Or copy the folder [`skills/take`](skills/take) with its `SKILL.md` to where your agent looks for skills (for example `~/.agents/skills/take`).
+Or copy the folder [`skills/take`](skills/take) (`SKILL.md` and `references/`) to where your agent looks for skills (for example `~/.agents/skills/take`).
 
 ## How to use
 
