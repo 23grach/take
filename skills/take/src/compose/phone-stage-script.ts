@@ -11,7 +11,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const $ = (id) => document.getElementById(id);
   const shot = $('shot'), fade = $('fade'), band = $('band'), bandFade = $('band-fade');
   const screen = $('screen'), scene = $('scene'), finger = $('finger'), field = $('field'), keys = $('keys'), keyboard = $('keyboard');
-  const back = $('back'), tabs = $('tabs'), word = $('word'), callout = $('callout');
+  const back = $('back'), tabs = $('tabs'), word = $('word'), callout = $('callout'), chinBand = $('chin');
   const big = field.querySelector('.address.big'), small = field.querySelector('.address.small');
   const fieldIcons = [...field.querySelectorAll('.icon')];
   const layouts = [...keyboard.querySelectorAll('.layout')];
@@ -112,6 +112,10 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       ctx.fillRect(view.caret.x, top + view.caret.y, ${theme.caret.width}, view.caret.height);
     }
     ctx.globalAlpha = 1;
+    if (view.chin) {
+      ctx.fillStyle = view.chin;
+      ctx.fillRect(0, ${sh - PHONE.safariBar - 2}, ${sw}, ${PHONE.safariBar + 2});
+    }
     const out = sized(soft, under.canvas.width, under.canvas.height);
     out.filter = 'blur(' + glassLook.blur * res + 'px)';
     out.drawImage(under.canvas, 0, 0);
@@ -188,7 +192,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     canvas.getContext('2d').putImageData(pixels, 0, 0);
   };
-  window.render = async ({ footage, caret: c, finger: t, dark, lift, bar, keyboard: kb, address }) => {
+  window.render = async ({ footage, caret: c, finger: t, dark, lift, bar, keyboard: kb, address, chin }) => {
     const domain = address.split('/')[0];
     if (big.textContent !== domain) big.textContent = small.textContent = domain;
     const s = ${band / PHONE.statusBar} * devicePixelRatio;
@@ -240,7 +244,9 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     finger.style.visibility = t ? 'visible' : 'hidden';
     if (t) Object.assign(finger.style, { opacity: t.opacity, transform: 'translate(' + t.x + 'px,' + (t.y - lift) + 'px) scale(' + t.scale + ')' });
-    const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c };
+    chinBand.style.display = chin ? 'block' : 'none';
+    if (chin) chinBand.style.background = chin;
+    const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin };
     for (const glass of glasses) lens(glass, view);
   };
 </script>`;

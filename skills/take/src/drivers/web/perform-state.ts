@@ -5,6 +5,7 @@ import type { Clock } from './clock.ts';
 import { sameCursor, type Cursor, type cursorReader } from './cursor.ts';
 import type { Event, EventLog, KeyboardUp, PageTop, StepLog } from './events.ts';
 import { fits, round, type Point, type Span } from './geometry.ts';
+import { pageChin } from './page-chin.ts';
 import { pageTop } from './page-top.ts';
 import { PACING, frames } from './pacing.ts';
 import { describe, locate } from './targets.ts';
@@ -35,6 +36,7 @@ export interface PerformState {
   carets: [number, Caret | null][];
   keyboard: [number, KeyboardUp | null][];
   tops: [number, PageTop][];
+  chins: [number, string | null][];
   ends: [number, boolean][];
   urls: [number, string][];
   appearances: [number, Appearance][];
@@ -76,6 +78,7 @@ export async function tick(s: PerformState) {
   }
   await clock.tick();
   if (phone && watch) await followTop(s, clock.frame - 1);
+  if (phone && watch) await followChin(s, clock.frame - 1);
   if (phone && watch) await followEnd(s, clock.frame - 1);
   if (s.urls.at(-1)![1] !== page.url()) s.urls.push([clock.frame - 1, page.url()]);
   s.eventLog.frames = clock.frame;
@@ -135,6 +138,12 @@ async function nextTap(s: PerformState): Promise<Span | undefined> {
 async function followEnd(s: PerformState, frame: number) {
   const atEnd = await s.page.evaluate(() => scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2).catch(() => false);
   if (atEnd !== (s.ends.at(-1)?.[1] ?? false)) s.ends.push([frame, atEnd]);
+}
+
+async function followChin(s: PerformState, frame: number) {
+  const previous = s.chins.at(-1);
+  const now = await s.page.evaluate(pageChin).catch(() => previous?.[1] ?? null);
+  if (!previous || now !== previous[1]) s.chins.push([frame, now]);
 }
 
 async function followTop(s: PerformState, frame: number) {

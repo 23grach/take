@@ -9,9 +9,11 @@ import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
 import { loadTheme, themeProblem } from '../src/compose/themes.ts';
-import { bandAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
+import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
+import { phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
+import { pageChin } from '../src/drivers/web/page-chin.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import type { Clock } from '../src/drivers/web/clock.ts';
@@ -343,6 +345,116 @@ test('elements pinned to the bottom of the page sit above Safari\'s bar, as in i
       return { bottom: el.getBoundingClientRect().bottom, sliding: el.getAnimations().length };
     });
     assert.deepEqual(toast, { bottom: 820 - 24 - PHONE.safariBar, sliding: 0 }, 'a toast is above the bar before it is first drawn, without sliding there');
+  } finally {
+    await browser.close();
+  }
+});
+
+const CHIN = 'rgb(20 20 21 / 1)';
+
+test('a wide fixed bottom bar with a solid background is the Safari chin, and a floating bar is not', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+  try {
+    const page = await context.newPage();
+    const chin = async (css: string) => {
+      await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } nav { ${css} }</style><nav></nav>`);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      return page.evaluate(pageChin);
+    };
+    const solid = 'position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)';
+    assert.equal(await chin(solid), CHIN);
+    assert.equal(await page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom), 820 - PHONE.safariBar, 'the bar is lifted clear of Safari, and the chin still comes from its CSS');
+    assert.equal(await chin('position: fixed; left: 0; right: 0; bottom: 16px; height: 60px; background: rgb(20, 20, 21)'), CHIN);
+    assert.equal(await chin(`${solid}; backdrop-filter: blur(20px)`), null);
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 70%; height: 60px; background: rgb(20, 20, 21)'), null);
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 8px; background: rgb(20, 20, 21)'), null);
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20 20 21 / 0.4)'), null);
+    assert.equal(await chin('position: sticky; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)'), null);
+    assert.equal(await chin('position: fixed; left: 0; top: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)'), null);
+    assert.equal(await chin(`${solid}; opacity: 0.05`), null);
+    assert.equal(await chin(`${solid}; visibility: hidden`), null);
+    assert.equal(await chin(''), null);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('chinAt keeps the latest bottom colour for each frame, and a floating page has none', () => {
+  const log = { chins: [[0, null], [10, CHIN], [40, null]] } as unknown as EventLog;
+  assert.equal(chinAt(log, 0), null);
+  assert.equal(chinAt(log, 9), null);
+  assert.equal(chinAt(log, 10), CHIN);
+  assert.equal(chinAt(log, 39), CHIN);
+  assert.equal(chinAt(log, 40), null);
+  assert.equal(chinAt({} as EventLog, 5), null);
+});
+
+test('a phone records the chin colour while it films', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+  try {
+    const page = await context.newPage();
+    await page.route('http://chin.test/', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } nav { position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21) }</style><nav></nav>',
+    }));
+    await page.goto('http://chin.test/');
+    const parsed = validateTake({ version: 0, title: 'Phone', loop: 'none', sound: false, target: { kind: 'web', device: 'phone', url: 'http://chin.test/', scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
+    assert.ok(parsed.ok, parsed.ok ? '' : parsed.errors.join('\n'));
+    const log = await perform(page, parsed.take, fastClock());
+    assert.deepEqual(log.chins, [[0, CHIN]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the phone stage paints that chin behind the Safari glass and leaves a floating page clear', async () => {
+  const { dir } = loadTheme();
+  const viewport: [number, number] = [402, 820];
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const pixel = async (at: { x: number; y: number }) => {
+      const file = path.join(tmp, 'chin-pixel.png');
+      fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: 2, height: 2 }, type: 'png' }));
+      const raw = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      return [raw[0], raw[1], raw[2]];
+    };
+    const sample = async (chin: string | null) => {
+      const spot = await page.evaluate(async (chin) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = 'red';
+        g.fillRect(0, 0, 8, 8);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 54, color: 'rgb(255 255 255 / 1)' }] } },
+          caret: null,
+          finger: null,
+          dark: 0,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+          address: 'example.com',
+          chin,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const at = (px: number, py: number) => ({ x: screen.left + (px / 402) * screen.width, y: screen.top + (py / 874) * screen.height });
+        const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
+        const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
+        return { gap: at(16, 800), seam: at(16, 791), above: at(16, 760), lens: [px[0], px[1], px[2]] };
+      }, chin);
+      return { gap: await pixel(spot.gap), seam: await pixel(spot.seam), above: await pixel(spot.above), lens: spot.lens };
+    };
+    const solid = await sample('rgb(0 0 255 / 1)');
+    assert.deepEqual(solid.gap, [0, 0, 255], 'the bottom band is the chin colour');
+    assert.deepEqual(solid.seam, [0, 0, 255], 'the chin overlaps the page so no hairline shows');
+    assert.deepEqual(solid.above, [255, 0, 0], 'the page above the band stays visible');
+    assert.ok(solid.lens[2] > solid.lens[0] + 40, `the glass shows the page (${solid.lens.join(' ')}) instead of the chin`);
+    const floating = await sample(null);
+    assert.deepEqual(floating.gap, [255, 0, 0]);
+    assert.ok(floating.lens[0] > floating.lens[2] + 40, `the glass hides the page (${floating.lens.join(' ')})`);
   } finally {
     await browser.close();
   }

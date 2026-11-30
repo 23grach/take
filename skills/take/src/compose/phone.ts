@@ -96,6 +96,15 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   };
 }
 
+export function chinAt(log: EventLog, f: number): string | null {
+  let color: string | null = null;
+  for (const [frame, next] of log.chins ?? []) {
+    if (frame > f) break;
+    color = next;
+  }
+  return color;
+}
+
 export function pageTops(changes: readonly [number, PageTop][], count: number): PageTop[] {
   const tops: PageTop[] = [];
   for (let f = 0, i = 0; f < count; f++) {
