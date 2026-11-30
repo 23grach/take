@@ -27,7 +27,7 @@ const MANIFEST_FILE = 'plugin.json';
 const PROJECT_LOCK = 'skills-lock.json';
 const GLOBAL_LOCK = '.skill-lock.json';
 
-const SKILLS_UPDATE = `npx skills update ${SKILL_NAME}`;
+const SKILLS_UPDATE = `npx skills update ${SKILL_NAME} -g -y`;
 const CLAUDE_UPDATE = `claude plugin update ${SKILL_NAME}@${MARKETPLACE}`;
 
 const defaultSkillRoot = fileURLToPath(new URL('..', import.meta.url));

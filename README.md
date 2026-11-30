@@ -56,7 +56,7 @@ Or copy the folder [`skills/take`](skills/take) (`SKILL.md` and `references/`) t
 
 ### Updates
 
-Before each recording, Take checks GitHub for a newer version. If you installed it with `npx skills add`, Take runs `npx skills update take`. If you installed the Claude Code plugin, Take runs `claude plugin update take@take`. The recording already in progress keeps the version it started with. The new version is used the next time you record. If you installed the Cursor plugin from Cursor's plugin UI, Take does not update itself. It prints the new version and asks you to update Take in Cursor. If the check cannot reach GitHub, recording continues as usual. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
+Before each recording, Take checks GitHub for a newer version. If you installed it with `npx skills add`, Take runs `npx skills update take -g -y`. If you installed the Claude Code plugin, Take runs `claude plugin update take@take`. The recording already in progress keeps the version it started with. The new version is used the next time you record. If you installed the Cursor plugin from Cursor's plugin UI, Take does not update itself. It prints the new version and asks you to update Take in Cursor. If the check cannot reach GitHub, recording continues as usual. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 
 ## How to use
 

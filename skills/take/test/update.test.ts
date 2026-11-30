@@ -231,10 +231,10 @@ test('a skills install updates after the recording, and a failed update prints t
     await withUpdate({ ...host, spawn: (command, args) => { events.push(`${command} ${args.join(' ')}`); return { status: 0 }; } }, async () => {
       ran = true;
       events.push('record');
-      assert.equal(events.includes('npx skills update take'), false);
+      assert.equal(events.includes('npx skills update take -g -y'), false);
     });
     assert.equal(ran, true);
-    assert.deepEqual(events, ['record', 'npx skills update take', 'Take was updated to 0.5.0. Start a new thread so the agent loads the new version.']);
+    assert.deepEqual(events, ['record', 'npx skills update take -g -y', 'Take was updated to 0.5.0. Start a new thread so the agent loads the new version.']);
 
     const failed: string[] = [];
     const missed = temp('take-update-unused-');
@@ -245,7 +245,7 @@ test('a skills install updates after the recording, and a failed update prints t
       ),
       /still recording/,
     );
-    assert.deepEqual(failed, ['Take 0.5.0 is available. Update it with: npx skills update take']);
+    assert.deepEqual(failed, ['Take 0.5.0 is available. Update it with: npx skills update take -g -y']);
     fs.rmSync(missed, { recursive: true, force: true });
 
     const thrown: string[] = [];
@@ -254,7 +254,7 @@ test('a skills install updates after the recording, and a failed update prints t
       { ...host, cacheDir: again, log: (line) => thrown.push(line), spawn: () => { throw new Error('no npx'); } },
       async () => 'done',
     );
-    assert.deepEqual(thrown, ['Take 0.5.0 is available. Update it with: npx skills update take']);
+    assert.deepEqual(thrown, ['Take 0.5.0 is available. Update it with: npx skills update take -g -y']);
     fs.rmSync(again, { recursive: true, force: true });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -300,7 +300,7 @@ test('a Claude plugin updates with claude, and Cursor only asks', async () => {
     await withUpdate({ ...base, cacheDir: path.join(cacheDir, 'unknown'), skillRoot: unknown }, async () => {});
     assert.deepEqual(lines, [
       'Take 0.9.1 is available. Please update Take in Cursor.',
-      'Take 0.9.1 is available. Update it with npx skills update take, or with claude plugin update take@take.',
+      'Take 0.9.1 is available. Update it with npx skills update take -g -y, or with claude plugin update take@take.',
     ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
