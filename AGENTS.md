@@ -1,6 +1,6 @@
 # Take
 
-The tool lives in `skills/take/` (`SKILL.md`, CLI, docs, tests, themes). Run every `npm` and `node` command from there. The repo root holds only the README, LICENSE, `CLAUDE.md` (which loads this file), `assets/` (the README demo and the plugin icon), the Claude Code (`.claude-plugin/`) and Cursor (`.cursor-plugin/`) manifests, and CI.
+The tool lives in `skills/take/` (`SKILL.md`, `references/`, CLI, docs, tests, themes). Run every `npm` and `node` command from there. The repo root holds only the README, LICENSE, `CLAUDE.md` (which loads this file), `assets/` (the README demo and the plugin icon), the Claude Code (`.claude-plugin/`) and Cursor (`.cursor-plugin/`) manifests, and CI.
 
 ## Done
 
