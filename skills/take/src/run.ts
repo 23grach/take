@@ -7,8 +7,8 @@ import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { focusLook, loadTheme, phoneLook, themeProblem } from './compose/themes.ts';
-import { phoneLayout } from './compose/phone.ts';
+import { barePage, focusLook, loadTheme, phoneLook, themeProblem } from './compose/themes.ts';
+import { phoneLayout, plainPhoneSize } from './compose/phone.ts';
 import { focusLayout, layout } from './compose/stage.ts';
 import type { EventLog } from './drivers/web/events.ts';
 import { check, type Report } from './check/check.ts';
@@ -139,10 +139,12 @@ function pageVideoAreas(log: EventLog, theme?: string): ((f: number) => [number,
   const list = log.videos;
   if (!list?.length) return undefined;
   const look = loadTheme(theme).theme;
+  const bare = log.device === 'phone' && !look.phone && barePage(look);
   const box = log.focus
     ? focusLayout(log.viewport, log.focus, focusLook(theme ?? 'default').light.size)
+    : bare ? { contentLeft: 0, contentTop: 0, k: 1 }
     : log.device === 'phone' ? phoneLayout(look, phoneLook(look, theme ?? 'default'), log.viewport) : layout(look, log.viewport);
-  const z = log.focus ? 1 : look.stage.output[0] / look.stage.size[0];
+  const z = log.focus ? 1 : bare ? plainPhoneSize(look, log.viewport)[0] / log.viewport[0] : look.stage.output[0] / look.stage.size[0];
   return (f) => {
     let i = list.length - 1;
     while (i > 0 && list[i][0] > f) i--;

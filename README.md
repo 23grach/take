@@ -64,7 +64,7 @@ The agent plays the steps in the app and shows you a storyboard, then waits for 
 
 For each video you can choose:
 
-- The frame: a browser window (2560×1440), just the page with no window or background (1920×1080), one component on white or black (1920×1080), or the site in an iPhone (2560×1440)
+- The frame: a browser window (2560×1440), just the page with no window or background (1920×1080), one component on white or black (1920×1080), the site in an iPhone (2560×1440), or the phone page with no frame (402×820)
 - Light or dark mode, with a matching background (light grey or dark navy), or no background if you film just the page
 - Loop or not (by default the end dissolves back into the start)
 - Typing speed: slowly or quickly

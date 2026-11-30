@@ -32,7 +32,7 @@ function softEdge({ blur, depth, steps }: PhoneTheme['edge'], k: number): string
   }).join('');
 }
 
-export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string, box: PhoneLayout, page: [number, number], address: string): string {
+export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string, box: PhoneLayout, page: [number, number], address: string, frame = true): string {
   const [W, H] = theme.stage.size;
   const { statusBar: bar, finger, safari, keyboard: kb } = phone;
   const [sw, sh] = PHONE.screen;
@@ -46,6 +46,17 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     .join('\n    ');
   const { top: kbTop, accessory } = PHONE.keyboard;
   const band = box.statusBar * box.k;
+  const bare = frame ? '' : `
+  body.bare .band, body.bare .soft-edge, body.bare #chin, body.bare #back, body.bare #tabs, body.bare #field { display: none !important; }`;
+  const status = frame ? `<div class="status">
+      <div class="time">${escapeHtml(bar.time)}</div>
+      <div class="island"></div>
+      <div class="levels">
+        <div class="cellular">${[6.333, 8.67, 11, 13.667].map((h) => `<i style="height: ${h}px"></i>`).join('')}</div>
+        ${file(bar.wifi)}
+        ${file(bar.battery)}
+      </div>
+    </div>` : '';
   return `<!doctype html>
 <meta charset="utf-8">
 <style>
@@ -123,9 +134,11 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   .touch { left: ${box.contentLeft}px; top: ${box.contentTop}px; width: ${page[0]}px; height: ${page[1]}px; }
   #finger { position: absolute; left: 0; top: 0; width: ${finger.size}px; height: ${finger.size}px; margin: ${-finger.size / 2}px 0 0 ${-finger.size / 2}px;
     border-radius: 50%; box-sizing: border-box; background: ${finger.fill}; border: ${finger.border}; box-shadow: ${finger.shadow}; visibility: hidden; }
+  ${bare}
 </style>
-<img class="art shadow" src="${art}" alt="">
-<div class="backing"></div>
+<body${frame ? '' : ' class="bare"'}>
+${frame ? `<img class="art shadow" src="${art}" alt="">
+<div class="backing"></div>` : ''}
 <div class="screen" id="screen">
   <div class="viewport">
     <div class="scene" id="scene">
@@ -136,15 +149,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   </div>
   <div class="points ui">
     <div id="chin"></div>
-    <div class="status">
-      <div class="time">${escapeHtml(bar.time)}</div>
-      <div class="island"></div>
-      <div class="levels">
-        <div class="cellular">${[6.333, 8.67, 11, 13.667].map((h) => `<i style="height: ${h}px"></i>`).join('')}</div>
-        ${file(bar.wifi)}
-        ${file(bar.battery)}
-      </div>
-    </div>
+    ${status}
     <div class="glass button" id="back">${icon('back')}</div>
     <div class="glass button" id="tabs">${icon('tabs')}</div>
     <div id="keys">
@@ -161,7 +166,8 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     <div class="glass" id="field">${icon('menu')}${icon('reload')}<div class="address big">${escapeHtml(domain)}</div><div class="address small">${escapeHtml(domain)}</div></div>
   </div>
 </div>
-<img class="art" src="${art}" alt="">
+${frame ? `<img class="art" src="${art}" alt="">` : ''}
 <div class="points touch"><div id="finger"></div></div>
-${phoneStageScript(theme, phone, box, page, band)}`;
+${phoneStageScript(theme, phone, box, page, band, frame)}
+</body>`;
 }

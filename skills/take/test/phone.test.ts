@@ -9,9 +9,9 @@ import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
 import { loadTheme, themeProblem } from '../src/compose/themes.ts';
-import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
+import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, plainPhoneLayout, plainPhoneSize, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, validateTake, type Take } from '../src/take/format.ts';
+import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
 import { perform } from '../src/drivers/web/driver.ts';
@@ -53,7 +53,7 @@ test('a take is for a desktop unless it says phone; a phone page is 402×820, th
   assert.ok(!sized.ok && sized.errors.some((e) => e.startsWith('target.viewport: a phone\'s page is always 402×820')));
   const hover = draft({ device: 'phone' }, [{ do: 'hover', target: { text: 'Pricing' } }]);
   assert.ok(!hover.ok && hover.errors.some((e) => e.startsWith('steps[0].do: a phone has no hover')));
-  assert.match(themeProblem('plain', 'phone') ?? '', /no phone look/);
+  assert.equal(themeProblem('plain', 'phone'), undefined);
   assert.equal(themeProblem('default', 'phone'), undefined);
 });
 
@@ -405,6 +405,22 @@ test('a phone records the chin colour while it films', async () => {
   } finally {
     await browser.close();
   }
+});
+
+test('a plain phone stage is the page, with the finger and keyboard and without the iPhone frame or status bar', () => {
+  const { theme: plain } = loadTheme('plain');
+  const page = phonePage();
+  const framed = phoneStageHtml(theme, look, loadTheme().dir, phoneLayout(theme, look, page), page, 'example.com');
+  const bare = phoneStageHtml(
+    { ...plain, stage: { ...plain.stage, size: page, output: plainPhoneSize(plain, page) } },
+    look, loadTheme().dir, plainPhoneLayout(page), page, 'example.com', false,
+  );
+  assert.match(framed, /iphone-18-pro/);
+  assert.match(framed, /9:41/);
+  assert.doesNotMatch(bare, /iphone-18-pro/);
+  assert.doesNotMatch(bare, /9:41/);
+  assert.match(bare, /id="finger"/);
+  assert.match(bare, /id="keyboard"/);
 });
 
 test('the phone stage paints that chin behind the Safari glass and leaves a floating page clear', async () => {

@@ -10,9 +10,16 @@ const THEMES = fileURLToPath(new URL('../../themes/', import.meta.url));
 
 const themeNames = () => fs.readdirSync(THEMES).filter((d) => fs.existsSync(path.join(THEMES, d, 'tokens.json'))).sort();
 
+export function barePage(theme: Theme): boolean {
+  return theme.stage.padding === 0 && theme.window.bar.height === 0 && theme.window.address.show === false;
+}
+
 export function themeProblem(name: string, device: Device = 'desktop'): string | undefined {
   if (!themeNames().includes(name)) return `there's no theme "${name}". Themes: ${themeNames().join(', ')}`;
-  if (device === 'phone' && !loadTheme(name).theme.phone) return phoneLessTheme(name);
+  if (device === 'phone') {
+    const theme = JSON.parse(fs.readFileSync(path.join(THEMES, name, 'tokens.json'), 'utf8')) as Theme;
+    if (!theme.phone && !barePage(theme)) return phoneLessTheme(name);
+  }
   return undefined;
 }
 
