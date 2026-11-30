@@ -7,12 +7,12 @@ import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
 import type { Appearance } from '../take/format.ts';
 import { stageHtml, focusLayout, layout, themeFor, type Theme } from './stage.ts';
-import { bandAt, chinAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, plainPhoneLayout, plainPhoneSize, safariAt, type Ink, type PhoneTheme } from './phone.ts';
+import { bandAt, chinAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, safariAt, type Ink, type PhoneTheme } from './phone.ts';
 import { ease } from '../drivers/web/pacing.ts';
 import { cursorArt } from './cursor-art.ts';
 import { phoneStageHtml } from './phone-stage.ts';
 import { addSound, readSound } from './sound.ts';
-import { barePage, focusLook, loadTheme, phoneLook } from './themes.ts';
+import { focusLook, loadTheme, phoneLook } from './themes.ts';
 import { encoder, pageAppearance } from './ffmpeg.ts';
 import { addressAt, caretOnFrame, darknessAt, footageAt, loopProgress, overlayAt, stageCursors, totalFrames } from './timeline.ts';
 
@@ -115,15 +115,10 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
     await Promise.allSettled(launches.map((b) => b.then((b) => b.close())));
     throw e;
   }
-  const barePhone = log.device === 'phone' && !base.phone && barePage(base);
-  const phoneSource = barePhone ? loadTheme('default') : undefined;
-  const phone = log.device === 'phone' ? (phoneSource?.theme.phone ?? phoneLook(theme, themeName)) : undefined;
-  const stage = barePhone
-    ? { ...theme, stage: { ...theme.stage, size: log.viewport, output: plainPhoneSize(base, log.viewport) } }
-    : theme;
+  const phone = log.device === 'phone' ? phoneLook(theme, themeName) : undefined;
   const focus = log.focus && focusLook(themeName);
-  const [W, H] = focus ? focus.light.size : stage.stage.size;
-  const size: [number, number] = focus ? focus.light.size : stage.stage.output;
+  const [W, H] = focus ? focus.light.size : base.stage.size;
+  const size: [number, number] = focus ? focus.light.size : base.stage.output;
   const scale = size[0] / W;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
@@ -131,7 +126,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
   const box = log.focus ? focusLayout(log.viewport, log.focus, [W, H]) : layout(theme, log.viewport);
   const bare = focus && { size: focus.light.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = phone
-    ? phoneStageHtml(stage, phone, phoneSource?.dir ?? themeDir, barePhone ? plainPhoneLayout(log.viewport) : phoneLayout(theme, phone, log.viewport), log.viewport, shown, !barePhone)
+    ? phoneStageHtml(theme, phone, themeDir, phoneLayout(theme, phone, log.viewport), log.viewport, shown)
     : log.appearances && base.dark
       ? stageHtml(base, shown, box, art, themeDir, themeFor(base, 'dark'), bare)
       : stageHtml(theme, shown, box, art, themeDir, undefined, bare);

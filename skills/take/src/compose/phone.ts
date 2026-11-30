@@ -77,22 +77,6 @@ export interface PhoneLayout {
   statusBar: number;
 }
 
-export function plainPhoneSize(theme: Theme, page: [number, number]): [number, number] {
-  return [
-    page[0] * theme.stage.output[0] / theme.stage.size[0],
-    page[1] * theme.stage.output[1] / theme.stage.size[1],
-  ];
-}
-
-export function plainPhoneLayout(page: [number, number]): PhoneLayout {
-  return {
-    left: 0, top: 0, width: page[0], height: page[1],
-    screenLeft: 0, screenTop: -PHONE.statusBar, screenWidth: page[0], screenHeight: PHONE.screen[1], screenRadius: 0,
-    contentLeft: 0, contentTop: 0, k: 1,
-    statusBar: PHONE.statusBar,
-  };
-}
-
 export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, number]): PhoneLayout {
   const [W, H] = theme.stage.size;
   const P = theme.stage.padding;

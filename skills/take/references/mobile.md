@@ -7,7 +7,6 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 | The user asks | Do |
 |---|---|
 | "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone on the same 2560×1440 video. Phones have no hover, so tap instead or drop `hover` steps; probe again (the layout changes), then run. |
-| "no window", "just the page" | `theme` → `"plain"` and no `viewport`: the page fills the video at the phone page size, 402×820, with no iPhone frame, no status bar and no Safari bars. Probe again, then run. |
 
 ## Typing speed
 
@@ -15,4 +14,4 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 
 ## Not supported yet
 
-Multi-finger gestures. Video sizes other than 2560×1440 (iPhone) and the phone page (plain).
+Multi-finger gestures; phones in the `plain` theme; video sizes other than 2560×1440 (phone).

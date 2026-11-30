@@ -10,7 +10,6 @@ import { loadTheme } from '../src/compose/themes.ts';
 import { cursorOpacity, darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
 import type { CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
-import { phonePage } from '../src/take/format.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { mediaTool } from '../src/media-tools.ts';
 
@@ -140,35 +139,6 @@ test('the plain theme is just the page: a 1920×1080 page fills the 1920×1080 v
     const probe = JSON.parse(execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', out], { encoding: 'utf8' }));
     assert.deepEqual([probe.streams[0].width, probe.streams[0].height], [1920, 1080]);
     for (const crop of ['1920:8:0:0', '1920:8:0:1072', '8:1080:0:0', '8:1080:1912:0']) {
-      const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-frames:v', '1', '-vf', `crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
-      const max = Number(/YMAX=([\d.]+)/.exec(stats)![1]);
-      assert.ok(max < 70, `edge ${crop} has something lighter than the page (brightest ${max})`);
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('a plain phone video is the phone page, edge to edge, with no frame', async () => {
-  const plain = loadTheme('plain').theme;
-  const page = phonePage();
-  assert.deepEqual([plain.stage.output[0] / plain.stage.size[0], plain.stage.output[1] / plain.stage.size[1]], [1, 1]);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
-  try {
-    fs.mkdirSync(path.join(dir, 'frames'));
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x303030:size=${page[0]}x${page[1]}:rate=60`, '-frames:v', '4', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
-    const frames = Array.from({ length: 4 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: page, frames, renderSeconds: 0, images: 4 }));
-    const top = { scrollY: 0, scrollHeight: page[1], inner: page[1], cover: null, depth: 0, color: 'rgb(48, 48, 48)' };
-    fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({
-      ...log(4), device: 'phone', viewport: page, loop: 'none', events: [], pointer: Array(4).fill([page[0] / 2, page[1] / 2]), tops: [[0, top]],
-    }));
-    const out = path.join(dir, 'out.mp4');
-    await compose({ capture: dir, out, theme: 'plain' });
-    const probe = JSON.parse(execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', out], { encoding: 'utf8' }));
-    assert.deepEqual([probe.streams[0].width, probe.streams[0].height], page);
-    const [w, h] = page;
-    for (const crop of [`${w}:8:0:0`, `${w}:8:0:${h - 8}`, `8:${h}:0:0`, `8:${h}:${w - 8}:0`]) {
       const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-frames:v', '1', '-vf', `crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
       const max = Number(/YMAX=([\d.]+)/.exec(stats)![1]);
       assert.ok(max < 70, `edge ${crop} has something lighter than the page (brightest ${max})`);
