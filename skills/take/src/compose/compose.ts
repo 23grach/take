@@ -7,7 +7,7 @@ import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
 import type { Appearance } from '../take/format.ts';
 import { stageHtml, focusLayout, layout, themeFor, type Theme } from './stage.ts';
-import { bandAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, safariAt, type Ink, type PhoneTheme } from './phone.ts';
+import { bandAt, chinAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, safariAt, type Ink, type PhoneTheme } from './phone.ts';
 import { ease } from '../drivers/web/pacing.ts';
 import { cursorArt } from './cursor-art.ts';
 import { phoneStageHtml } from './phone-stage.ts';
@@ -210,6 +210,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
         dark: ease(inks[g].amount + (inks[0].amount - inks[g].amount) * loop),
         lift: keyboard.lift,
         bar: safariAt(log, look.safari, f, loop),
+        chin: chinAt(log, f),
         keyboard,
         address: addressAt(log, theme, shown, f),
       };

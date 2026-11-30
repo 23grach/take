@@ -59,6 +59,7 @@ export interface EventLog {
   videos?: [number, Box[]][];
   keyboard?: [number, KeyboardUp | null][];
   tops?: [number, PageTop][];
+  chins?: [number, string | null][];
   urls?: [number, string][];
   ends?: [number, boolean][];
   appearances?: [number, Appearance][];
