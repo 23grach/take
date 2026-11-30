@@ -158,6 +158,20 @@ test('every export in src is used by another file', () => {
   assert.deepEqual(found, [], `${UNUSED_EXPORT}:\n  ${found.join('\n  ')}`);
 });
 
+test('the skill ships one SKILL.md and one reference per recording target', () => {
+  const skill = fs.readFileSync(path.join(TOOL, 'SKILL.md'), 'utf8');
+  assert.match(skill, /^name: take$/m);
+  assert.match(skill, /iPhone/);
+  assert.match(skill, /browser window/);
+  assert.match(skill, /single component/);
+  for (const name of ['mobile', 'desktop', 'component']) {
+    const file = path.join(TOOL, 'references', `${name}.md`);
+    assert.equal(fs.existsSync(file), true, file);
+    assert.match(skill, new RegExp(`references/${name}\\.md`));
+    assert.equal(fs.readFileSync(file, 'utf8').includes('name: take'), false);
+  }
+});
+
 test('a release bumps the version in package.json and both plugin manifests together', () => {
   const files = ['skills/take/package.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json'];
   const versionOf = (file: string) => (JSON.parse(fs.readFileSync(path.join(REPO, file), 'utf8')) as { version?: string }).version;
