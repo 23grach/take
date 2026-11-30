@@ -21,15 +21,17 @@ import { defaultLoginName, forgetLogin, isLoginName, loginPath, readLogin, saved
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
 import { writeLogin } from './drivers/web/login.ts';
+import { packageVersion, withUpdate } from './update.ts';
 
-const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+const pkg = { version: packageVersion() };
 
 const usage = `take ${pkg.version}
 
 Usage: take <command> [file] [options]
 
 Commands:
-  doctor    check Node, the browser and ffmpeg
+  doctor    check Node, the browser, ffmpeg and whether a newer Take is published
+            --no-update (skip the version check)
   login     open <url> in a browser window to sign in by hand; saves the login when you close the window,
             so takes with "login": "<name>" start signed in. --name <name> (default: the site's domain)
             --from-chrome: copy the site's login from your own Chrome instead, no window (needs remote
@@ -42,14 +44,14 @@ Commands:
             prints the timecoded script: when each step starts and how long it lasts (a step's "ms" sets it)
   record    perform a take and capture frames + events
             --mode studio (default, exact, for finals) | live (real time, for drafts)
-            --out <folder> (default: capture/ next to the take)  --headed (show the browser)
+            --out <folder> (default: capture/ next to the take)  --headed (show the browser)  --no-update (skip the version check)
   compose   turn a capture folder into a finished MP4
             --theme <name> (default: the take's)  --out <file> (default: out/<take>.mp4 next to the capture)
             --address <text> (address bar text; default: the take's)
   check     report frame rate, length, hitches and loop seam, and make a contact sheet
             --no-loop (the video isn't meant to loop)
   run       all of the above: take.json → recorded, composed and checked MP4
-            --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed
+            --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed  --no-update (skip the version check)
 `;
 
 let parsed;
@@ -66,6 +68,7 @@ try {
       headed: { type: 'boolean', default: false },
       slow: { type: 'boolean', default: false },
       'no-loop': { type: 'boolean', default: false },
+      'no-update': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -79,15 +82,15 @@ const [command, file] = positionals;
 const { headed, slow, out: outFlag, theme: themeFlag } = opts;
 
 const accepts: Record<string, string[]> = {
-  doctor: [],
+  doctor: ['no-update'],
   login: ['name', 'from-chrome'],
   logout: [],
   validate: [],
   probe: ['out', 'theme', 'headed', 'slow'],
-  record: ['mode', 'out', 'headed'],
+  record: ['mode', 'out', 'headed', 'no-update'],
   compose: ['theme', 'out', 'address'],
   check: ['no-loop'],
-  run: ['mode', 'theme', 'out', 'headed'],
+  run: ['mode', 'theme', 'out', 'headed', 'no-update'],
 };
 
 function misuse(): string | undefined {
@@ -102,7 +105,7 @@ function misuse(): string | undefined {
 }
 
 const commands: Record<string, () => number | Promise<number>> = {
-  doctor,
+  doctor: () => doctor({ noUpdate: opts['no-update'] }),
   login: loginCommandLine,
   logout: logoutCommandLine,
   validate: validateCommand,
@@ -171,13 +174,16 @@ async function recordCommand(): Promise<number> {
   if (!file) return fail('take record: give a take.json, e.g. take record takes/create-project/take.json');
   const mode = modeOption('record');
   if (mode === false) return 1;
-  const { take, error } = await readyTake(file);
+  return withUpdate({ noUpdate: opts['no-update'], log: (line) => process.stdout.write(`${line}\n`) }, () => recordTake(file, mode ?? 'studio'));
+}
+
+async function recordTake(takeFile: string, mode: Mode): Promise<number> {
+  const { take, error } = await readyTake(takeFile);
   if (!take) return fail(`✗ take record: ${error}`);
-  const out = outFlag ?? path.join(path.dirname(file), 'capture');
-  const m = mode ?? 'studio';
-  process.stdout.write(`Recording "${take.title}" in ${m} mode…\n`);
+  const out = outFlag ?? path.join(path.dirname(takeFile), 'capture');
+  process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
-    const { capture, warnings } = await record(take, { mode: m, out, headed });
+    const { capture, warnings } = await record(take, { mode, out, headed });
     if (capture.visibleWindow) process.stdout.write(`⚠ ${VISIBLE_NOTE}\n`);
     for (const w of warnings) process.stdout.write(`⚠ ${w}\n`);
     const secs = capture.frames.length / capture.fps;
@@ -271,7 +277,7 @@ async function runCommand(): Promise<number> {
   const mode = modeOption('run');
   if (mode === false) return 1;
   const say = (line: string) => process.stdout.write(`${line}\n`);
-  const r = await run(file, { mode, theme: themeFlag, out: outFlag, headed, log: say });
+  const r = await run(file, { mode, theme: themeFlag, out: outFlag, headed, log: say, noUpdate: opts['no-update'] });
   if (r.error) return fail(`✗ ${r.error}`);
   const report = r.report!;
   say('');

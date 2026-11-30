@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { browserLabel, DOWNLOAD_CHROMIUM } from './browser-binary.ts';
 import { isBundled, mediaTool, type MediaTool } from './media-tools.ts';
+import { packageVersion, publishedVersion, versionDetail } from './update.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -108,8 +109,18 @@ export function formatDoctorReport(results: CheckResult[]): string {
   return lines.join('\n') + '\n';
 }
 
-export async function doctor(): Promise<number> {
-  const results = await runChecks();
+async function versionCheck(options: { noUpdate?: boolean }): Promise<CheckResult> {
+  const local = packageVersion();
+  const latest = await publishedVersion({ noUpdate: options.noUpdate });
+  return { name: 'Take', ok: true, detail: versionDetail(local, latest) };
+}
+
+export async function doctorResults(options: { noUpdate?: boolean } = {}, probe?: Probe): Promise<CheckResult[]> {
+  return [await versionCheck(options), ...(await runChecks(probe))];
+}
+
+export async function doctor(options: { noUpdate?: boolean } = {}): Promise<number> {
+  const results = await doctorResults(options);
   process.stdout.write(formatDoctorReport(results));
   return results.every((r) => r.ok) ? 0 : 1;
 }

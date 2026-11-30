@@ -42,7 +42,7 @@ claude plugin install take@take
 
 Or, inside a Claude Code session: `/plugin install take --marketplace 23grach/take`. This works the same in the terminal, the Claude desktop app's Code tab and the IDE extensions.
 
-Claude Code doesn't update plugins from this marketplace by itself. To get a new version:
+Before a recording, Take runs the update itself. You can still update by hand:
 
 ```bash
 claude plugin update take@take
@@ -53,6 +53,10 @@ claude plugin update take@take
 Open **Customize** in the sidebar, add a plugin **From GitHub Repository**, paste `https://github.com/23grach/take`, and install **Take**.
 
 Or copy the folder [`skills/take`](skills/take) (`SKILL.md` and `references/`) to where your agent looks for skills (for example `~/.agents/skills/take`).
+
+### Updates
+
+Before each recording, Take checks GitHub for a newer version. If you installed it with `npx skills add`, Take runs `npx skills update take`. If you installed the Claude Code plugin, Take runs `claude plugin update take@take`. The recording already in progress keeps the version it started with. The new version is used the next time you record. If you installed the Cursor plugin from Cursor's plugin UI, Take does not update itself. It prints the new version and asks you to update Take in Cursor. If the check cannot reach GitHub, recording continues as usual. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 
 ## How to use
 

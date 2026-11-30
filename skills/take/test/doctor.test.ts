@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runChecks, formatDoctorReport, type Probe } from '../src/doctor.ts';
+import { runChecks, doctorResults, formatDoctorReport, type Probe } from '../src/doctor.ts';
+import { packageVersion } from '../src/update.ts';
 
 const healthy: Probe = {
   platform: 'darwin',
@@ -16,6 +17,14 @@ const healthy: Probe = {
     return 'Chromium 156.0.8078.4 (Playwright)';
   },
 };
+
+test('the report leads with the installed Take version', async () => {
+  const results = await doctorResults({}, healthy);
+  assert.equal(results[0]?.name, 'Take');
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.detail, packageVersion());
+  assert.match(formatDoctorReport(results), /All good/);
+});
 
 test('all checks pass on a healthy machine', async () => {
   const results = await runChecks(healthy);

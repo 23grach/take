@@ -1,0 +1,334 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  UPDATE_CACHE_TTL_MS,
+  UPDATE_CHECK_TIMEOUT_MS,
+  compareSemver,
+  detectInstall,
+  packageVersion,
+  publishedVersion,
+  updateCacheDir,
+  versionDetail,
+  withUpdate,
+} from '../src/update.ts';
+
+const skillDir = fileURLToPath(new URL('..', import.meta.url));
+const manifest = JSON.stringify({ name: 'take' });
+const lock = JSON.stringify({ version: 1, skills: { take: { source: '23grach/take' } } });
+
+function temp(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function place(root: string, file: string, body = ''): string {
+  const full = path.join(root, file);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, body);
+  return full;
+}
+
+function newer(version = '9.0.0') {
+  return async () => ({ ok: true, async json() { return { version }; } });
+}
+
+test('semver compares numerically, and a prerelease is behind its release', () => {
+  assert.equal(compareSemver('0.3.0', '0.4.0'), -1);
+  assert.equal(compareSemver('0.4.0', '0.4.0'), 0);
+  assert.equal(compareSemver('v0.4.0', '0.4.0'), 0);
+  assert.equal(compareSemver('0.10.0', '0.9.0'), 1);
+  assert.equal(compareSemver('0.3.10', '0.3.9'), 1);
+  assert.equal(compareSemver('1.0.0', '0.9.9'), 1);
+  assert.equal(compareSemver('0.4.0-beta', '0.4.0'), -1);
+  assert.equal(compareSemver('1.0', '1.0.0'), undefined);
+  assert.equal(compareSemver('nope', '0.4.0'), undefined);
+  assert.equal(versionDetail('0.4.0', '0.5.0'), '0.4.0 (0.5.0 available)');
+  assert.equal(versionDetail('0.4.0', '0.4.0'), '0.4.0');
+  assert.equal(versionDetail('0.5.0', '0.4.0'), '0.5.0');
+  assert.equal(versionDetail('0.4.0', undefined), '0.4.0');
+});
+
+test('the version cache lives in the user cache directory', () => {
+  assert.equal(updateCacheDir({ XDG_CACHE_HOME: '/xdg' }, 'linux', '/home/a'), path.join('/xdg', 'take'));
+  assert.equal(updateCacheDir({}, 'darwin', '/Users/a'), path.join('/Users/a', 'Library', 'Caches', 'take'));
+  assert.equal(updateCacheDir({}, 'linux', '/home/a'), path.join('/home/a', '.cache', 'take'));
+  assert.equal(updateCacheDir({}, 'win32', '/Users/a'), path.join('/Users/a', '.cache', 'take'));
+});
+
+test('a fresh cache is reused and an old one is fetched again', async () => {
+  const dir = temp('take-update-cache-');
+  const home = temp('take-update-home-');
+  try {
+    let now = 1_000_000;
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      return { ok: true, async json() { return { version: '1.2.3' }; } };
+    };
+    const host = { env: {}, cacheDir: dir, home, fetch, now: () => now, localVersion: '1.2.3' };
+    assert.equal(await publishedVersion(host), '1.2.3');
+    assert.equal(await publishedVersion(host), '1.2.3');
+    assert.equal(calls, 1);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8')) as { checkedAt: number; version: string };
+    assert.deepEqual(saved, { checkedAt: now, version: '1.2.3' });
+    now += UPDATE_CACHE_TTL_MS;
+    assert.equal(await publishedVersion(host), '1.2.3');
+    assert.equal(calls, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a failed check is not cached', async () => {
+  const dir = temp('take-update-fail-');
+  try {
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      return { ok: false, async json() { return {}; } };
+    };
+    const host = { env: {}, cacheDir: dir, fetch, localVersion: '0.4.0' };
+    assert.equal(await publishedVersion(host), undefined);
+    assert.equal(await publishedVersion({ ...host, fetch: async () => { calls++; return { ok: true, async json() { return { version: 'nope' }; } }; } }), undefined);
+    assert.equal(calls, 2);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('install method follows the install, not the agent', () => {
+  const root = temp('take-update-install-');
+  const home = temp('take-update-install-home-');
+  try {
+    const claude = place(root, path.join('.claude', 'plugins', 'cache', 'take', '0.4.0', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    place(root, path.join('.claude', 'plugins', 'cache', 'take', '0.4.0', '.claude-plugin', 'plugin.json'), manifest);
+    place(root, path.join('.claude', 'plugins', 'cache', 'take', '0.4.0', '.cursor-plugin', 'plugin.json'), manifest);
+    const cursorPlugin = place(root, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    place(root, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', '.cursor-plugin', 'plugin.json'), manifest);
+    place(root, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', '.claude-plugin', 'plugin.json'), manifest);
+    const cursorSkills = place(root, path.join('.cursor', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const claudeSkills = place(root, path.join('.claude', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const agents = place(root, path.join('.agents', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const canonical = path.dirname(agents);
+    const linked = path.join(root, '.cursor', 'skills-link', 'take');
+    fs.mkdirSync(path.dirname(linked), { recursive: true });
+    fs.symlinkSync(canonical, linked, 'dir');
+    const gemini = place(root, path.join('.gemini', 'config', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const locked = place(root, path.join('proj', 'custom', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    place(root, path.join('proj', 'skills-lock.json'), lock);
+    const plain = place(root, path.join('plain', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const atHome = place(home, path.join('opt', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const homeCursor = place(home, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    place(home, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', '.cursor-plugin', 'plugin.json'), manifest);
+    place(home, path.join('.agents', '.skill-lock.json'), lock);
+    const renamed = place(root, path.join('.agents', 'skills', 'renamed', 'package.json'), '{"name":"take"}');
+    const state = temp('take-update-state-');
+    const stateHome = temp('take-update-state-home-');
+    place(state, path.join('skills', '.skill-lock.json'), lock);
+    const stateSkill = place(stateHome, path.join('opt', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    const custom = temp('take-update-claude-cache-');
+    const customSkill = place(custom, path.join('plugin', 'skills', 'take', 'package.json'), '{"name":"take"}');
+    place(custom, path.join('plugin', '.claude-plugin', 'plugin.json'), manifest);
+
+    const at = (dir: string, env: NodeJS.ProcessEnv = {}) => detectInstall(path.dirname(dir), env, home);
+    assert.equal(at(claude), 'claude');
+    assert.equal(at(cursorPlugin), 'cursor');
+    assert.equal(at(cursorSkills), 'skills');
+    assert.equal(at(claudeSkills), 'skills');
+    assert.equal(at(agents), 'skills');
+    assert.equal(detectInstall(linked, {}, home), 'skills');
+    assert.equal(at(gemini), 'skills');
+    assert.equal(at(locked), 'skills');
+    assert.equal(at(plain), 'unknown');
+    assert.equal(detectInstall(path.dirname(atHome), {}, home), 'skills');
+    assert.equal(detectInstall(path.dirname(homeCursor), {}, home), 'cursor');
+    assert.equal(at(renamed), 'skills');
+    assert.equal(detectInstall(path.dirname(stateSkill), { XDG_STATE_HOME: state }, stateHome), 'skills');
+    assert.equal(detectInstall(skillDir, {}, home), 'unknown');
+    assert.equal(detectInstall(path.dirname(customSkill), { CLAUDE_CODE_PLUGIN_CACHE_DIR: custom }, home), 'claude');
+    fs.rmSync(custom, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true });
+    fs.rmSync(stateHome, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('an offline or failed check never blocks the recording', async () => {
+  const dir = temp('take-update-offline-');
+  const home = temp('take-update-offline-home-');
+  try {
+    let recorded = false;
+    const hung = (_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise<{ ok: boolean; json(): Promise<unknown> }>((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('stall')), UPDATE_CHECK_TIMEOUT_MS + 5000);
+        const fail = () => {
+          clearTimeout(timer);
+          reject(init?.signal?.reason ?? new Error('aborted'));
+        };
+        const signal = init?.signal;
+        if (!signal) return;
+        if (signal.aborted) fail();
+        else signal.addEventListener('abort', fail, { once: true });
+      });
+    const started = Date.now();
+    const value = await withUpdate({ env: {}, cacheDir: dir, home, fetch: hung, localVersion: '0.4.0' }, async () => {
+      recorded = true;
+      return 7;
+    });
+    assert.equal(recorded, true);
+    assert.equal(value, 7);
+    assert.ok(Date.now() - started < UPDATE_CHECK_TIMEOUT_MS + 1500);
+
+    const lines: string[] = [];
+    await assert.rejects(
+      () => withUpdate(
+        {
+          env: {},
+          cacheDir: dir,
+          home,
+          skillRoot: path.join(home, '.agents', 'skills', 'take'),
+          localVersion: '0.4.0',
+          fetch: async () => { throw new Error('offline'); },
+          log: (line) => lines.push(line),
+          spawn: () => { throw new Error('should not run'); },
+        },
+        async () => { throw new Error('record failed'); },
+      ),
+      /record failed/,
+    );
+    assert.deepEqual(lines, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a skills install updates after the recording, and a failed update prints the command', async () => {
+  const root = temp('take-update-skills-');
+  const home = temp('take-update-skills-home-');
+  const cacheDir = temp('take-update-skills-cache-');
+  try {
+    const skill = path.dirname(place(root, path.join('.agents', 'skills', 'take', 'package.json'), '{"name":"take"}'));
+    const events: string[] = [];
+    const host = {
+      env: {},
+      cacheDir,
+      home,
+      skillRoot: skill,
+      localVersion: '0.4.0',
+      fetch: newer('0.5.0'),
+      log: (line: string) => events.push(line),
+    };
+    let ran = false;
+    await withUpdate({ ...host, spawn: (command, args) => { events.push(`${command} ${args.join(' ')}`); return { status: 0 }; } }, async () => {
+      ran = true;
+      events.push('record');
+      assert.equal(events.includes('npx skills update take'), false);
+    });
+    assert.equal(ran, true);
+    assert.deepEqual(events, ['record', 'npx skills update take', 'Take was updated to 0.5.0. Start a new thread so the agent loads the new version.']);
+
+    const failed: string[] = [];
+    const missed = temp('take-update-unused-');
+    await assert.rejects(
+      () => withUpdate(
+        { ...host, cacheDir: missed, log: (line) => failed.push(line), spawn: () => ({ status: 1 }) },
+        async () => { throw new Error('still recording'); },
+      ),
+      /still recording/,
+    );
+    assert.deepEqual(failed, ['Take 0.5.0 is available. Update it with: npx skills update take']);
+    fs.rmSync(missed, { recursive: true, force: true });
+
+    const thrown: string[] = [];
+    const again = temp('take-update-skills-cache2-');
+    await withUpdate(
+      { ...host, cacheDir: again, log: (line) => thrown.push(line), spawn: () => { throw new Error('no npx'); } },
+      async () => 'done',
+    );
+    assert.deepEqual(thrown, ['Take 0.5.0 is available. Update it with: npx skills update take']);
+    fs.rmSync(again, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test('a Claude plugin updates with claude, and Cursor only asks', async () => {
+  const root = temp('take-update-host-');
+  const home = temp('take-update-host-home-');
+  const cacheDir = temp('take-update-host-cache-');
+  try {
+    const claude = path.dirname(place(root, path.join('.claude', 'plugins', 'cache', 'take', '0.4.0', 'skills', 'take', 'package.json'), '{"name":"take"}'));
+    place(root, path.join('.claude', 'plugins', 'cache', 'take', '0.4.0', '.claude-plugin', 'plugin.json'), manifest);
+    const cursor = path.dirname(place(root, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', 'skills', 'take', 'package.json'), '{"name":"take"}'));
+    place(root, path.join('.cursor', 'plugins', 'cache', 'pub', 'hash', '.cursor-plugin', 'plugin.json'), manifest);
+    const unknown = path.dirname(place(root, path.join('checkout', 'skills', 'take', 'package.json'), '{"name":"take"}'));
+    place(root, path.join('checkout', '.claude-plugin', 'plugin.json'), manifest);
+    const calls: string[] = [];
+    const lines: string[] = [];
+    const base = {
+      env: {},
+      home,
+      localVersion: '0.4.0',
+      fetch: newer('0.9.1'),
+      log: (line: string) => lines.push(line),
+      spawn: (command: string, args: string[]) => {
+        calls.push(`${command} ${args.join(' ')}`);
+        return { status: 0 };
+      },
+    };
+    const order: string[] = [];
+    await withUpdate({ ...base, cacheDir, skillRoot: claude, log: (line) => order.push(line), spawn: (command, args) => { order.push(`${command} ${args.join(' ')}`); return { status: 0 }; } }, async () => {
+      order.push('record');
+    });
+    assert.deepEqual(order, ['record', 'claude plugin update take@take', 'Take was updated to 0.9.1. Start a new thread so the agent loads the new version.']);
+
+    await withUpdate({ ...base, cacheDir: path.join(cacheDir, 'cursor'), skillRoot: cursor }, async () => {
+      assert.deepEqual(lines, ['Take 0.9.1 is available. Please update Take in Cursor.']);
+    });
+    assert.deepEqual(calls, []);
+    await withUpdate({ ...base, cacheDir: path.join(cacheDir, 'unknown'), skillRoot: unknown }, async () => {});
+    assert.deepEqual(lines, [
+      'Take 0.9.1 is available. Please update Take in Cursor.',
+      'Take 0.9.1 is available. Update it with npx skills update take, or with claude plugin update take@take.',
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test('the check stays off for CI, tests, and the opt-out', async () => {
+  const dir = temp('take-update-skip-');
+  try {
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      return { ok: true, async json() { return { version: '9.0.0' }; } };
+    };
+    for (const env of [{ CI: 'true' }, { NODE_TEST_CONTEXT: 'child-v8' }, { npm_lifecycle_event: 'test' }, { TAKE_NO_UPDATE: '1' }, {}]) {
+      await withUpdate({ env, cacheDir: dir, fetch, noUpdate: Object.keys(env).length === 0, localVersion: '0.1.0', skillRoot: skillDir }, async () => {});
+    }
+    assert.equal(calls, 0);
+    assert.equal(packageVersion(), '0.4.0');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the checked-in package version is what the CLI prints', () => {
+  const bin = fileURLToPath(new URL('../bin/take', import.meta.url));
+  const out = execFileSync(process.execPath, [bin, '--version'], { encoding: 'utf8' });
+  assert.equal(out.trim(), packageVersion());
+});
