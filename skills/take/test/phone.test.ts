@@ -443,12 +443,13 @@ test('the phone stage paints that chin behind the Safari glass and leaves a floa
         const at = (px: number, py: number) => ({ x: screen.left + (px / 402) * screen.width, y: screen.top + (py / 874) * screen.height });
         const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
         const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
-        return { gap: at(16, 800), above: at(16, 760), lens: [px[0], px[1], px[2]] };
+        return { gap: at(16, 800), seam: at(16, 791), above: at(16, 760), lens: [px[0], px[1], px[2]] };
       }, chin);
-      return { gap: await pixel(spot.gap), above: await pixel(spot.above), lens: spot.lens };
+      return { gap: await pixel(spot.gap), seam: await pixel(spot.seam), above: await pixel(spot.above), lens: spot.lens };
     };
     const solid = await sample('rgb(0 0 255 / 1)');
     assert.deepEqual(solid.gap, [0, 0, 255], 'the bottom band is the chin colour');
+    assert.deepEqual(solid.seam, [0, 0, 255], 'the chin overlaps the page so no hairline shows');
     assert.deepEqual(solid.above, [255, 0, 0], 'the page above the band stays visible');
     assert.ok(solid.lens[2] > solid.lens[0] + 40, `the glass shows the page (${solid.lens.join(' ')}) instead of the chin`);
     const floating = await sample(null);

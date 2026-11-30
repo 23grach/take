@@ -114,7 +114,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     ctx.globalAlpha = 1;
     if (view.chin) {
       ctx.fillStyle = view.chin;
-      ctx.fillRect(0, ${sh - PHONE.safariBar}, ${sw}, ${PHONE.safariBar});
+      ctx.fillRect(0, ${sh - PHONE.safariBar - 2}, ${sw}, ${PHONE.safariBar + 2});
     }
     const out = sized(soft, under.canvas.width, under.canvas.height);
     out.filter = 'blur(' + glassLook.blur * res + 'px)';
