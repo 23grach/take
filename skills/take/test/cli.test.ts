@@ -48,6 +48,21 @@ test('a missing ffmpeg is one plain line pointing to take doctor, not a stack tr
 const fixture = fileURLToPath(new URL('./fixtures/create-project.take.json', import.meta.url));
 const takeCli = (args: string[], env = process.env, at = bin) => spawnSync(process.execPath, [at, ...args], { encoding: 'utf8', env });
 
+test('--no-update is part of record and run', () => {
+  for (const command of ['record', 'run']) {
+    const r = takeCli([command, '--no-update']);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /give a take.json/);
+    assert.doesNotMatch(r.stderr, /doesn't take/);
+  }
+});
+
+test('doctor only takes --no-update', () => {
+  const r = takeCli(['doctor', '--headed']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^take doctor doesn't take --headed \(it takes --no-update\)\n$/);
+});
+
 test('an option the command does not use is an error', () => {
   const r = takeCli(['probe', fixture, '--mode', 'live']);
   assert.equal(r.status, 1);

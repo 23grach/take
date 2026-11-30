@@ -16,6 +16,7 @@ import { contactSheet } from './check/contact.ts';
 import { compareWithRehearsal, STEP_LIMIT } from './check/rehearsal.ts';
 import { addressWarning, shownAddress } from './take/address.ts';
 import { timeline, type Script } from './probe/script.ts';
+import { withUpdate } from './update.ts';
 
 interface RunOptions {
   mode?: Mode;
@@ -23,6 +24,7 @@ interface RunOptions {
   out?: string;
   headed?: boolean;
   log?: (line: string) => void;
+  noUpdate?: boolean;
 }
 
 interface RunResult {
@@ -36,7 +38,12 @@ interface RunResult {
   seconds: number;
 }
 
-export async function run(file: string, { mode = 'studio', theme, out, headed = false, log = () => {} }: RunOptions = {}): Promise<RunResult> {
+export async function run(file: string, options: RunOptions = {}): Promise<RunResult> {
+  const log = options.log ?? (() => {});
+  return withUpdate({ noUpdate: options.noUpdate, log }, () => runRecorded(file, { ...options, log }));
+}
+
+async function runRecorded(file: string, { mode = 'studio', theme, out, headed = false, log = () => {} }: RunOptions = {}): Promise<RunResult> {
   const t0 = performance.now();
   const elapsed = () => +((performance.now() - t0) / 1000).toFixed(1);
   const stop = (error: string): RunResult => ({ ok: false, error, seconds: elapsed() });

@@ -13,7 +13,7 @@ The CLI lives in this skill's base directory, the folder that holds this `SKILL.
 
 | Command | Does |
 |---|---|
-| `take doctor` | Checks Node, the browser (Google Chrome if installed, else Playwright's Chromium), ffmpeg. Run it the first time you use Take in a session, and whenever a command fails for a reason that isn't the take. |
+| `take doctor` | Checks Node, the browser (Google Chrome if installed, else Playwright's Chromium), ffmpeg, and whether a newer Take is published. Run it the first time you use Take in a session, and whenever a command fails for a reason that isn't the take. |
 | `take login <url>` | Opens a visible browser window on `<url>` where the user signs in themselves; saves that login when they close the window, under the site's domain (`--name` to choose another). Takes whose target has `"login": "<name>"` then start signed in. |
 | `take logout <name>` | Forgets a saved login. |
 | `take validate takes/<name>/take.json` | Checks the file's shape and explains every problem. |
@@ -89,6 +89,8 @@ Say they can change any step's length ("make the dialog stay 3 s", "type slower"
 ### 5. Record
 
 `take run takes/<name>/take.json`. It records in studio mode (exact 60 fps), composes and checks; expect a few seconds of work per second of video. Don't use `--mode live` for a video you deliver: it's a quick draft and stutters on fast animations.
+
+Before it records, Take checks for a newer version. An install from `npx skills add` updates with `npx skills update take -g -y`, including when that install is what Cursor is using. A Claude Code plugin updates with `claude plugin update take@take`. This recording still runs on the version already loaded. If Take prints that it was updated, tell the user, and tell them to start a new thread so the new version loads. If it prints that a new version is available and asks to update Take in Cursor, tell the user that too.
 
 The video carries the page's own sound (click sounds, chimes, a video's soundtrack), each on its frame: Web Audio, `<audio>`/`<video>`/`new Audio()`, and streamed players like YouTube's. Studio mode only; `"sound": false` makes it silent. A sound that doesn't play in the app (a video behind a cookie dialog: close the dialog in `setup`) isn't in the video either. Not caught: speech synthesis, media loaded in a background worker, and a streamed video's sound after it seeks, changes quality or plays an ad. See [Sound](docs/take-format.md#sound).
 
