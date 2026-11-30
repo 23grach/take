@@ -178,6 +178,33 @@ test('a plain phone video is the phone page, edge to edge, with no frame', async
   }
 });
 
+test('a plain phone video keeps the solid chin under a bottom bar', async () => {
+  const page = phonePage();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'frames'));
+    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x303030:size=${page[0]}x${page[1]}:rate=60`, '-frames:v', '2', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
+    const frames = Array.from({ length: 2 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: page, frames, renderSeconds: 0, images: 2 }));
+    const top = { scrollY: 0, scrollHeight: page[1], inner: page[1], cover: null, depth: 0, color: 'rgb(48, 48, 48)' };
+    fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({
+      ...log(2), device: 'phone', viewport: page, loop: 'none', events: [], pointer: Array(2).fill([page[0] / 2, page[1] / 2]),
+      tops: [[0, top]], chins: [[0, 'rgb(255 255 255 / 1)']],
+    }));
+    const out = path.join(dir, 'out.mp4');
+    await compose({ capture: dir, out, theme: 'plain' });
+    const [w, h] = page;
+    const luma = (crop: string) => {
+      const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-frames:v', '1', '-vf', `crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
+      return Number(/YAVG=([\d.]+)/.exec(stats)![1]);
+    };
+    assert.ok(luma(`${w}:8:0:0`) < 70, 'the top of the page stays the page');
+    assert.ok(luma(`${w}:8:0:${h - 8}`) > 200, 'the chin fills the bottom');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('several browsers share the frames, and the video keeps them in order', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   try {
