@@ -47,7 +47,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   const { top: kbTop, accessory } = PHONE.keyboard;
   const band = box.statusBar * box.k;
   const bare = frame ? '' : `
-  body.bare .band, body.bare .soft-edge, body.bare #back, body.bare #tabs, body.bare #field { display: none !important; }`;
+  body.bare .band, body.bare .soft-edge, body.bare #chin, body.bare #back, body.bare #tabs, body.bare #field { display: none !important; }`;
   const status = frame ? `<div class="status">
       <div class="time">${escapeHtml(bar.time)}</div>
       <div class="island"></div>
@@ -168,6 +168,6 @@ ${frame ? `<img class="art shadow" src="${art}" alt="">
 </div>
 ${frame ? `<img class="art" src="${art}" alt="">` : ''}
 <div class="points touch"><div id="finger"></div></div>
-${phoneStageScript(theme, phone, box, page, band)}
+${phoneStageScript(theme, phone, box, page, band, frame)}
 </body>`;
 }

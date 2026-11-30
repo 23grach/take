@@ -2,7 +2,7 @@ import { PHONE } from '../take/format.ts';
 import { glassTone, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import type { Theme } from './stage.ts';
 
-export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number], band: number): string {
+export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number], band: number, frame = true): string {
   const { safari } = phone;
   const [sw, sh] = PHONE.screen;
   const { top: kbTop, accessory } = PHONE.keyboard;
@@ -244,8 +244,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     finger.style.visibility = t ? 'visible' : 'hidden';
     if (t) Object.assign(finger.style, { opacity: t.opacity, transform: 'translate(' + t.x + 'px,' + (t.y - lift) + 'px) scale(' + t.scale + ')' });
-    chinBand.style.display = chin ? 'block' : 'none';
-    if (chin) chinBand.style.background = chin;
+    ${frame ? "chinBand.style.display = chin ? 'block' : 'none';\n    if (chin) chinBand.style.background = chin;" : "chinBand.style.display = 'none';"}
     const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin };
     for (const glass of glasses) lens(glass, view);
   };
