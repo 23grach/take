@@ -96,13 +96,17 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   };
 }
 
-export function chinAt(log: EventLog, f: number): string | null {
-  let color: string | null = null;
+export function chinAt(log: EventLog, f: number): { color: string; opacity: number } | null {
+  const fade = frames(PHONE.chinFade);
+  let [color, gone] = [null as string | null, Infinity];
   for (const [frame, next] of log.chins ?? []) {
     if (frame > f) break;
-    color = next;
+    if (!next && color) gone = frame;
+    if (next) [color, gone] = [next, Infinity];
   }
-  return color;
+  if (!color) return null;
+  const opacity = 1 - (f - gone + 1) / (fade + 1);
+  return opacity > 0 ? { color, opacity: Math.min(1, opacity) } : null;
 }
 
 export function pageTops(changes: readonly [number, PageTop][], count: number): PageTop[] {
