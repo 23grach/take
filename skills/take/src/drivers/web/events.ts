@@ -61,7 +61,7 @@ export interface EventLog {
   tops?: [number, PageTop][];
   chins?: [number, string | null][];
   urls?: [number, string][];
-  ends?: [number, boolean][];
+  folds?: [number, number][];
   appearances?: [number, Appearance][];
   noCursor?: true;
   focus?: Box;

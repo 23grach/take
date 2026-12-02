@@ -14,7 +14,7 @@ export interface PhoneTheme {
   statusBar: { time: string; font: string; wifi: string; battery: string };
   ink: InkRule;
   edge: { blur: number; full: number; depth: number; steps: number };
-  safari: { font: string; pillFont: string; pillPadding: number; pillWidth: number };
+  safari: { font: string; pillFont: string; pillPadding: number };
   glass: GlassLook;
   keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; suggestionFont: string; calloutFont: string };
   icons: Record<string, string>;
@@ -206,22 +206,6 @@ function glide(changes: readonly (readonly [number, number])[], f: number, n: nu
 
 const toggled = (changes: [number, boolean][], f: number, n: number) => glide(changes.map(([frame, on]) => [frame, on ? 1 : 0]), f, n);
 
-export function safariCollapses(events: Event[], after: number, ends: [number, boolean][] = []): [number, boolean][] {
-  const changes: [number, boolean][] = [];
-  let [y, down, atEnd, collapsed] = [0, false, false, false];
-  const marks = [...events.flatMap((e) => (e.type === 'scroll' && e.dy ? [{ frame: e.frame, dy: e.dy }] : [])), ...ends.map(([frame, end]) => ({ frame, end }))].sort((a, b) => a.frame - b.frame);
-  for (const m of marks) {
-    if ('end' in m) atEnd = m.end;
-    else {
-      y = Math.max(0, y + m.dy);
-      down = m.dy > 0 && y > after;
-    }
-    const want = down && !atEnd;
-    if (want !== collapsed) changes.push([m.frame, (collapsed = want)]);
-  }
-  return changes;
-}
-
 interface InkRule {
   toDark: number;
   toLight: number;
@@ -302,13 +286,57 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   };
 }
 
-export function foldAt(events: Event[], ends: [number, boolean][] | undefined, f: number): number {
-  return toggled(safariCollapses(events, PHONE.fold.after, ends), f, PHONE.fold.frames);
+export interface SafariBar {
+  fold: number;
+  folded: boolean;
+  scrollY: number;
+  driven: boolean;
+  ended: boolean;
+  slide: { from: number; to: number; at: number; n: number } | null;
+}
+
+interface SafariFrame {
+  frame: number;
+  scrollY: number;
+  scrollHeight: number;
+  touching: boolean;
+  swiping: boolean;
+}
+
+export const SAFARI_BAR_OPEN: SafariBar = { fold: 0, folded: false, scrollY: 0, driven: false, ended: false, slide: null };
+
+export function nextSafariBar(bar: SafariBar, now: SafariFrame): SafariBar {
+  const { follow, commit, settle, spring } = PHONE.fold;
+  const dy = now.scrollY - bar.scrollY;
+  const driven = now.touching || now.swiping || (bar.driven && dy !== 0);
+  const atEnd = now.scrollY > 0 && now.scrollY + safariInnerHeight(bar.fold) >= now.scrollHeight - 2;
+  const ended = atEnd || (bar.ended && dy >= 0);
+  let { fold, folded, slide } = bar;
+  const settleTo = (to: boolean, ms = settle) => {
+    folded = to;
+    slide = { from: fold, to: +to, at: now.frame, n: frames(ms) };
+  };
+  const against = (s: NonNullable<SafariBar['slide']>) => Math.sign(dy) !== Math.sign(s.to - s.from);
+  if (ended) {
+    if (folded || (fold > 0 && !slide)) settleTo(false);
+  } else if (driven && dy && (!slide || against(slide))) {
+    slide = null;
+    fold = Math.min(1, Math.max(0, fold + dy / follow));
+    if (!folded && fold >= commit) settleTo(true);
+    else if (folded && fold <= 1 - commit) settleTo(false);
+  } else if (!driven && !slide && fold !== +folded) settleTo(folded, spring);
+  if (slide) {
+    const t = (now.frame - slide.at + 1) / slide.n;
+    fold = t >= 1 ? slide.to : slide.from + (slide.to - slide.from) * easeOut(t);
+    if (t >= 1) slide = null;
+  }
+  return { fold, folded, scrollY: now.scrollY, driven, ended, slide };
 }
 
 export const safariInnerHeight = (fold: number) => Math.round(PHONE.innerHeight.open + (PHONE.innerHeight.folded - PHONE.innerHeight.open) * fold);
 
 export function safariAt(log: EventLog, f: number, loop: number): number {
-  const end = foldAt(log.events, log.ends, Math.min(f, log.frames - 1));
-  return end + (foldAt(log.events, log.ends, 0) - end) * loop;
+  const foldAt = (g: number) => log.folds?.findLast(([frame]) => frame <= g)?.[1] ?? 0;
+  const end = foldAt(Math.min(f, log.frames - 1));
+  return end + (foldAt(0) - end) * loop;
 }

@@ -8,6 +8,7 @@ import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
 import { since, tick, wait, type PerformState } from './perform-state.ts';
+import { SAFARI_BAR_OPEN } from '../../compose/phone.ts';
 import { runStep } from './run-step.ts';
 import { TakeError } from './take-error.ts';
 
@@ -61,7 +62,8 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     keyboard: [],
     tops: [],
     chins: [],
-    ends: [],
+    bar: SAFARI_BAR_OPEN,
+    folds: [],
     urls: [[clock.frame, page.url()]],
     appearances: [],
     pageErrors: [],
@@ -85,7 +87,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     marks: s.marks,
     loop: take.loop,
     urls: s.urls,
-    ...(phone ? { keyboard: s.keyboard, tops: s.tops, chins: s.chins, ends: s.ends } : {}),
+    ...(phone ? { keyboard: s.keyboard, tops: s.tops, chins: s.chins, folds: s.folds } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
     ...(focus ? { focus } : {}),

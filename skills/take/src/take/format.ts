@@ -50,7 +50,7 @@ export const PHONE = {
   pageTop: 62,
   innerHeight: { open: 714, folded: 754 },
   safariBar: 82,
-  fold: { after: 12, frames: 18 },
+  fold: { follow: 93, commit: 0.35, settle: 280, spring: 300 },
   chinFade: 70,
   keyboard: { top: 434, accessory: 472, clearance: 16, slide: 350 },
 };

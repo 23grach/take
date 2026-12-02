@@ -9,7 +9,7 @@ import { pageChin } from './page-chin.ts';
 import { pageTop } from './page-top.ts';
 import { PACING, frames } from './pacing.ts';
 import { describe, locate } from './targets.ts';
-import { foldAt, safariInnerHeight } from '../../compose/phone.ts';
+import { nextSafariBar, safariInnerHeight, type SafariBar } from '../../compose/phone.ts';
 import { resizeSafariWindow, safariUnitsSettled } from './safari-window.ts';
 import { TakeError } from './take-error.ts';
 
@@ -40,7 +40,8 @@ export interface PerformState {
   keyboard: [number, KeyboardUp | null][];
   tops: [number, PageTop][];
   chins: [number, string | null][];
-  ends: [number, boolean][];
+  bar: SafariBar;
+  folds: [number, number][];
   urls: [number, string][];
   appearances: [number, Appearance][];
   pageErrors: string[];
@@ -83,7 +84,6 @@ export async function tick(s: PerformState) {
   await clock.tick();
   if (phone && watch) await followTop(s, clock.frame - 1);
   if (phone && watch) await followChin(s, clock.frame - 1);
-  if (phone && watch) await followEnd(s, clock.frame - 1);
   if (s.urls.at(-1)![1] !== page.url()) s.urls.push([clock.frame - 1, page.url()]);
   s.eventLog.frames = clock.frame;
   s.onFrame?.(s.eventLog);
@@ -115,7 +115,13 @@ export function shown(s: PerformState): Span {
 }
 
 async function followFold(s: PerformState) {
-  const height = safariInnerHeight(foldAt(s.events, s.ends, s.clock.frame));
+  const { frame } = s.clock;
+  const top = s.tops.at(-1)?.[1];
+  const lastScroll = s.events.findLast((e) => e.type === 'scroll')?.frame ?? -Infinity;
+  if (top) s.bar = nextSafariBar(s.bar, { frame, scrollY: top.scrollY, scrollHeight: top.scrollHeight, touching: s.touching, swiping: lastScroll >= frame - 3 });
+  const fold = Math.round(s.bar.fold * 1e4) / 1e4;
+  if ((s.folds.at(-1)?.[1] ?? 0) !== fold) s.folds.push([frame, fold]);
+  const height = safariInnerHeight(fold);
   if (height !== s.innerHeight) {
     s.innerHeight = height;
     await resizeSafariWindow(s.page, height).catch(() => {});
@@ -146,11 +152,6 @@ async function nextTap(s: PerformState): Promise<Span | undefined> {
   if ((await loc.count().catch(() => 0)) !== 1) return undefined;
   const b = await loc.boundingBox().catch(() => null);
   return b && b.y >= 0 && b.y + b.height <= s.viewport[1] ? [b.y, b.y + b.height] : undefined;
-}
-
-async function followEnd(s: PerformState, frame: number) {
-  const atEnd = await s.page.evaluate(() => scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2).catch(() => false);
-  if (atEnd !== (s.ends.at(-1)?.[1] ?? false)) s.ends.push([frame, atEnd]);
 }
 
 async function followChin(s: PerformState, frame: number) {
