@@ -423,12 +423,12 @@ test('while a phone take films, the page\'s window grows with the Safari bar as 
 
 const CHIN = 'rgb(20 20 21 / 1)';
 
-test('a wide fixed bottom bar with a solid background is the Safari chin, and a floating bar is not', async () => {
+test('any wide bar pinned to the bottom by its CSS is the Safari chin, in its background colour over the page, and a floating bar is not', async () => {
   const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
-    const chin = async (css: string) => {
-      await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } nav { ${css} }</style><nav></nav>`);
+    const chin = async (css: string, body = '') => {
+      await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0; ${body} } nav { ${css} }</style><p style="height: 2000px"></p><nav></nav>`);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       return page.evaluate(pageChin);
     };
@@ -436,12 +436,16 @@ test('a wide fixed bottom bar with a solid background is the Safari chin, and a 
     assert.equal(await chin(solid), CHIN);
     assert.equal(await page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom), PHONE.innerHeight.open, 'the bar sits at the bottom of Safari\'s window, and the chin still comes from its CSS');
     assert.equal(await chin('position: fixed; left: 0; right: 0; bottom: 16px; height: 60px; background: rgb(20, 20, 21)'), CHIN);
-    assert.equal(await chin(`${solid}; backdrop-filter: blur(20px)`), null);
+    assert.equal(await chin(`${solid}; backdrop-filter: blur(20px)`), CHIN, 'a blurred bar counts by its colour alone');
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(31 111 235 / 0.5)'), 'rgb(143 183 245 / 1)', 'a see-through bar is its colour over the white page, flat');
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(255 0 0 / 0.5)', 'background: rgb(0, 0, 0)'), 'rgb(128 0 0 / 1)', 'over a black page');
+    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background-image: linear-gradient(red, blue)'), 'rgb(255 255 255 / 1)', 'a gradient bar has no background colour, so the chin is the page');
+    assert.equal(await chin(`${solid}; translate: 0 200px`), CHIN, 'a bar slid off screen still counts');
+    assert.equal(await chin('position: sticky; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)'), CHIN, 'a sticky bar counts whether or not it is stuck');
     assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 70%; height: 60px; background: rgb(20, 20, 21)'), null);
     assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 8px; background: rgb(20, 20, 21)'), null);
-    assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20 20 21 / 0.4)'), null);
-    assert.equal(await chin('position: sticky; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)'), null);
     assert.equal(await chin('position: fixed; left: 0; top: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)'), null);
+    assert.equal(await chin(`${solid}; display: none`), null);
     assert.equal(await chin(`${solid}; opacity: 0.05`), null);
     assert.equal(await chin(`${solid}; visibility: hidden`), null);
     assert.equal(await chin(''), null);
@@ -450,13 +454,16 @@ test('a wide fixed bottom bar with a solid background is the Safari chin, and a 
   }
 });
 
-test('chinAt keeps the latest bottom colour for each frame, and a floating page has none', () => {
-  const log = { chins: [[0, null], [10, CHIN], [40, null]] } as unknown as EventLog;
-  assert.equal(chinAt(log, 0), null);
+test('chinAt shows a chin from the frame its bar appears and fades it out over about 0.07 s once the bar is gone', () => {
+  const log = { chins: [[0, null], [10, CHIN], [40, null], [60, 'rgb(1 2 3 / 1)'], [70, CHIN]] } as unknown as EventLog;
+  const fade = frames(PHONE.chinFade);
   assert.equal(chinAt(log, 9), null);
-  assert.equal(chinAt(log, 10), CHIN);
-  assert.equal(chinAt(log, 39), CHIN);
-  assert.equal(chinAt(log, 40), null);
+  assert.deepEqual(chinAt(log, 10), { color: CHIN, opacity: 1 });
+  assert.deepEqual(chinAt(log, 39), { color: CHIN, opacity: 1 });
+  const out = Array.from({ length: fade }, (_, i) => chinAt(log, 40 + i));
+  assert.ok(out.every((c, i) => c?.color === CHIN && c.opacity < (i ? out[i - 1]!.opacity : 1) && c.opacity > 0), JSON.stringify(out));
+  assert.equal(chinAt(log, 40 + fade), null);
+  assert.deepEqual(chinAt(log, 70), { color: CHIN, opacity: 1 }, 'a new colour comes in at once');
   assert.equal(chinAt({} as EventLog, 5), null);
 });
 
@@ -492,7 +499,8 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
       const raw = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       return [raw[0], raw[1], raw[2]];
     };
-    const sample = async (chin: string | null, bar = 0, ys = [800, 775, 770]) => {
+    const sample = async (color: string | null, bar = 0, ys = [800, 775, 770], opacity = 1) => {
+      const chin = color && { color, opacity };
       const spot = await page.evaluate(async ({ chin, bar, ys }) => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 8;
@@ -527,6 +535,8 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
     const floating = await sample(null);
     assert.deepEqual(floating.gap, [255, 0, 0]);
     assert.ok(floating.lens[0] > floating.lens[2] + 40, `the glass hides the page (${floating.lens.join(' ')})`);
+    const fading = await sample('rgb(0 0 255 / 1)', 0, [800, 775, 770], 0.5);
+    assert.ok(Math.abs(fading.gap[0] - 128) <= 3 && Math.abs(fading.gap[2] - 128) <= 3, `a fading chin lets the page through: ${fading.gap}`);
     const folded = await sample('rgb(0 0 255 / 1)', 1, [840, 815, 810]);
     assert.deepEqual([folded.gap, folded.seam, folded.above], [[0, 0, 255], [0, 0, 255], [255, 0, 0]], 'with the bar folded the window is taller and the chin starts lower');
   } finally {

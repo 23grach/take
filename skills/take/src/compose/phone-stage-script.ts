@@ -113,8 +113,10 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     ctx.globalAlpha = 1;
     if (view.chin) {
-      ctx.fillStyle = view.chin;
+      ctx.globalAlpha = view.chin.opacity;
+      ctx.fillStyle = view.chin.color;
       ctx.fillRect(0, view.floor - 2, ${sw}, ${sh} - view.floor + 2);
+      ctx.globalAlpha = 1;
     }
     const out = sized(soft, under.canvas.width, under.canvas.height);
     out.filter = 'blur(' + glassLook.blur * res + 'px)';
@@ -246,7 +248,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     if (t) Object.assign(finger.style, { opacity: t.opacity, transform: 'translate(' + t.x + 'px,' + (t.y - lift) + 'px) scale(' + t.scale + ')' });
     const floor = ${PHONE.pageTop} + lerp(${PHONE.innerHeight.open}, ${PHONE.innerHeight.folded}, bar);
     chinBand.style.display = chin ? 'block' : 'none';
-    if (chin) Object.assign(chinBand.style, { background: chin, top: floor - 2 + 'px', height: ${sh} - floor + 2 + 'px' });
+    if (chin) Object.assign(chinBand.style, { background: chin.color, opacity: chin.opacity, top: floor - 2 + 'px', height: ${sh} - floor + 2 + 'px' });
     const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin, floor };
     for (const glass of glasses) lens(glass, view);
   };

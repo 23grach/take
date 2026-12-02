@@ -51,6 +51,7 @@ export const PHONE = {
   innerHeight: { open: 714, folded: 754 },
   safariBar: 82,
   fold: { after: 12, frames: 18 },
+  chinFade: 70,
   keyboard: { top: 434, accessory: 472, clearance: 16, slide: 350 },
 };
 export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.pageTop];
