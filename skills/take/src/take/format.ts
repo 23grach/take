@@ -47,11 +47,13 @@ export type Appearance = (typeof APPEARANCES)[number];
 export const PHONE = {
   screen: [402, 874] as [number, number],
   statusBar: 54,
+  pageTop: 62,
+  innerHeight: { open: 714, folded: 754 },
   safariBar: 82,
-  endGap: 8,
+  fold: { after: 12, frames: 18 },
   keyboard: { top: 434, accessory: 472, clearance: 16, slide: 350 },
 };
-export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.statusBar];
+export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.pageTop];
 
 export type Room = [top: number, right: number, bottom: number, left: number];
 
@@ -284,7 +286,7 @@ export function validateTake(input: unknown): Result {
       fail('target.device', `must be ${DEVICES.map((d) => `"${d}"`).join(' or ')}, got ${show(device)}${near ? ` (did you mean "${near}"?)` : ''}`);
     }
     const phone = device === 'phone';
-    if (phone && 'viewport' in t) fail('target.viewport', `a phone's page is always ${phonePage().join('×')} (an iPhone screen minus its status bar); leave "viewport" out`);
+    if (phone && 'viewport' in t) fail('target.viewport', `a phone's page is always ${phonePage().join('×')} (an iPhone screen below Safari's status band); leave "viewport" out`);
     if (t.kind !== 'web') fail('target.kind', `must be "web", got ${show(t.kind)}`);
     const url = text(t, 'url', 'target');
     if (url && !/^https?:\/\//.test(url)) fail('target.url', `must start with http:// or https://, got ${show(url)}`);

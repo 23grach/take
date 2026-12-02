@@ -56,7 +56,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   };
   const meter = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   meter.canvas.width = ${page[0]};
-  meter.canvas.height = ${PHONE.statusBar};
+  meter.canvas.height = ${PHONE.pageTop};
   window.luma = async (band) => {
     await paint(meter, band, 1);
     const px = meter.getImageData(0, 0, meter.canvas.width, meter.canvas.height).data;
@@ -100,7 +100,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const backdrop = (x, y, w, h, res, view) => {
     const ctx = sized(under, Math.ceil(w * res), Math.ceil(h * res));
     ctx.setTransform(res, 0, 0, res, -x * res, -y * res);
-    const top = ${PHONE.statusBar} - view.lift;
+    const top = ${PHONE.pageTop} - view.lift;
     ctx.drawImage(shot, 0, top, ${page[0]}, ${page[1]});
     if (view.fade > 0) {
       ctx.globalAlpha = view.fade;
@@ -114,7 +114,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     ctx.globalAlpha = 1;
     if (view.chin) {
       ctx.fillStyle = view.chin;
-      ctx.fillRect(0, ${sh - PHONE.safariBar - 2}, ${sw}, ${PHONE.safariBar + 2});
+      ctx.fillRect(0, view.floor - 2, ${sw}, ${sh} - view.floor + 2);
     }
     const out = sized(soft, under.canvas.width, under.canvas.height);
     out.filter = 'blur(' + glassLook.blur * res + 'px)';
@@ -195,7 +195,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   window.render = async ({ footage, caret: c, finger: t, dark, lift, bar, keyboard: kb, address, chin }) => {
     const domain = address.split('/')[0];
     if (big.textContent !== domain) big.textContent = small.textContent = domain;
-    const s = ${band / PHONE.statusBar} * devicePixelRatio;
+    const s = ${band / PHONE.pageTop} * devicePixelRatio;
     await Promise.all([show(shot, footage.src), paint(fit(band), footage.band, s)]);
     if (footage.fade) await Promise.all([show(fade, footage.fade.src), paint(fit(bandFade), footage.fade.band, s)]);
     fade.style.opacity = bandFade.style.opacity = footage.fade ? footage.fade.opacity : 0;
@@ -244,9 +244,10 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     finger.style.visibility = t ? 'visible' : 'hidden';
     if (t) Object.assign(finger.style, { opacity: t.opacity, transform: 'translate(' + t.x + 'px,' + (t.y - lift) + 'px) scale(' + t.scale + ')' });
+    const floor = ${PHONE.pageTop} + lerp(${PHONE.innerHeight.open}, ${PHONE.innerHeight.folded}, bar);
     chinBand.style.display = chin ? 'block' : 'none';
-    if (chin) chinBand.style.background = chin;
-    const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin };
+    if (chin) Object.assign(chinBand.style, { background: chin, top: floor - 2 + 'px', height: ${sh} - floor + 2 + 'px' });
+    const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin, floor };
     for (const glass of glasses) lens(glass, view);
   };
 </script>`;

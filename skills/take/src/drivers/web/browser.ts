@@ -7,6 +7,7 @@ import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
 import { defaultLoginName, readLogin, type SavedLogin } from './login.ts';
+import { rewriteSafariUnits } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
 const QUIET_MS = 10_000;
@@ -78,6 +79,7 @@ async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promi
   const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, headed, login, args, appearance: take.target.appearance });
   const page = await context.newPage();
   await hardenClientHints(context, page, userAgent);
+  if (take.target.device === 'phone') await rewriteSafariUnits(page);
   const errors: string[] = [];
   const onError = (e: Error) => void (breaksApp(e, page.url()) && errors.push(e.message));
   page.on('pageerror', onError);

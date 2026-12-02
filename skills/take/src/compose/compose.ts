@@ -5,7 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
-import type { Appearance } from '../take/format.ts';
+import { phonePage, type Appearance } from '../take/format.ts';
 import { stageHtml, focusLayout, layout, themeFor, type Theme } from './stage.ts';
 import { bandAt, chinAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, safariAt, type Ink, type PhoneTheme } from './phone.ts';
 import { ease } from '../drivers/web/pacing.ts';
@@ -107,7 +107,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
       if (!log.cursors || !log.carets || log.address === undefined || !log.loop)
         throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
       log.device ??= 'desktop';
-      if (log.device === 'phone' && !log.tops) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
+      if (log.device === 'phone' && (!log.tops || log.viewport[1] !== phonePage()[1])) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
     }
     start = appearance ?? pageAppearance(path.join(capture, info.frames[0] ?? frameFile(0)));
     theme = themeFor(base, start);
@@ -209,7 +209,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
         finger: fingerAt(log, look.finger, f),
         dark: ease(inks[g].amount + (inks[0].amount - inks[g].amount) * loop),
         lift: keyboard.lift,
-        bar: safariAt(log, look.safari, f, loop),
+        bar: safariAt(log, f, loop),
         chin: chinAt(log, f),
         keyboard,
         address: addressAt(log, theme, shown, f),
