@@ -24,6 +24,7 @@ export function pageTop(): PageTop {
     const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data;
     return a ? `rgb(${r} ${g} ${b} / ${+(a / 255).toFixed(3)})` : null;
   };
+  const canvas = [document.documentElement, document.body].map((el) => el && getComputedStyle(el).backgroundColor).find((bg) => bg && flatten([], bg)) ?? '#fff';
   const root = document.scrollingElement;
   const top = document.elementFromPoint(innerWidth / 2, 0.5) ?? document.body;
   const pinned = (el: Element) => upFrom(el).find((e) => /fixed|sticky/.test(getComputedStyle(e).position));
@@ -45,7 +46,7 @@ export function pageTop(): PageTop {
     scrollY: Math.round(scrollY * 100) / 100,
     scrollHeight: root?.scrollHeight ?? 0,
     inner: Math.round(inner * 100) / 100,
-    cover: barHit ? flatten(upFrom(barHit, bar), null) : null,
+    cover: barHit ? flatten(upFrom(barHit, bar), canvas) : null,
     depth: bar ? Math.round(bar.getBoundingClientRect().bottom) : 0,
     color: flatten(upFrom(scrollers[0] ?? page).filter((e) => e.getBoundingClientRect().width >= innerWidth * 0.95), '#fff')!,
   };

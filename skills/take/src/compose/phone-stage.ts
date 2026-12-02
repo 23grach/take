@@ -23,12 +23,15 @@ function keyboardHtml(icon: (name: string) => string, layout: KeyboardLayout): s
     </div>`;
 }
 
-function softEdge({ blur, depth, steps }: PhoneTheme['edge'], k: number): string {
-  const band = depth / steps;
-  return Array.from({ length: steps }, (_, i) => {
-    const mask = `linear-gradient(to bottom, #000 ${(depth - (i + 1) * band) * k}px, transparent ${(depth - i * band) * k}px)`;
-    const each = (blur / steps) * Math.sqrt(2 * i + 1) * k;
-    return `<div class="soft-edge" style="height: ${(depth + 3 * blur) * k}px; backdrop-filter: blur(${each}px); -webkit-mask-image: ${mask}; mask-image: ${mask};"></div>`;
+export function edgeLayers({ blur, full, depth, steps }: PhoneTheme['edge']): { blur: number; solidTo: number; clearAt: number }[] {
+  const band = (depth - full) / steps;
+  return Array.from({ length: steps }, (_, i) => ({ blur: (blur / steps) * Math.sqrt(2 * i + 1), solidTo: depth - (i + 1) * band, clearAt: depth - i * band }));
+}
+
+function softEdge(edge: PhoneTheme['edge'], k: number): string {
+  return edgeLayers(edge).map(({ blur, solidTo, clearAt }) => {
+    const mask = `linear-gradient(to bottom, #000 ${solidTo * k}px, transparent ${clearAt * k}px)`;
+    return `<div class="soft-edge" style="height: ${(edge.depth + 3 * edge.blur) * k}px; backdrop-filter: blur(${blur * k}px); -webkit-mask-image: ${mask}; mask-image: ${mask};"></div>`;
   }).join('');
 }
 
