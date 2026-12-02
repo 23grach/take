@@ -29,7 +29,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     return images.get(src);
   };
-  const paint = async (ctx, { pieces, cover }, s) => {
+  const paint = async (ctx, { pieces }, s) => {
     const { width: w, height: h } = ctx.canvas;
     const sources = await Promise.all(pieces.map((p) => p.src && image(p.src)));
     ctx.clearRect(0, 0, w, h);
@@ -44,10 +44,6 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       const from = Math.max(0, Math.min(img.naturalHeight - rows, (p.row + y0 / s - p.top) * q));
       ctx.drawImage(img, 0, from, img.naturalWidth, rows, 0, y0, w, y1 - y0);
     });
-    if (cover) {
-      ctx.fillStyle = cover;
-      ctx.fillRect(0, 0, w, h);
-    }
   };
   const fit = (canvas) => {
     const [w, h] = [Math.round(canvas.offsetWidth * devicePixelRatio), Math.round(canvas.offsetHeight * devicePixelRatio)];

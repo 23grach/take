@@ -186,8 +186,8 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
     let tops: PageTop[] = [];
     const bandOf = (g: number) => {
       if (tops.length < log.frames) tops = pageTops(log.tops!, log.frames);
-      const { pieces, cover } = bandAt(tops, g);
-      return { cover, pieces: pieces.map((p) => ('frame' in p ? { top: p.top, height: p.height, row: p.row, src: info.frames[p.frame] } : p)) };
+      const { pieces } = bandAt(tops, g);
+      return { pieces: pieces.map((p) => ('frame' in p ? { top: p.top, height: p.height, row: p.row, src: info.frames[p.frame] } : p)) };
     };
     const inks: Ink[] = [];
     let measured = Promise.resolve();

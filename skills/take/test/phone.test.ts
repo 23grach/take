@@ -10,10 +10,11 @@ import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
 import { loadTheme, themeProblem } from '../src/compose/themes.ts';
 import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
-import { phoneStageHtml } from '../src/compose/phone-stage.ts';
+import { edgeLayers, phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
+import { pageTop } from '../src/drivers/web/page-top.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
@@ -141,8 +142,8 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   const tops = events.tops!.map(([, t]) => t);
   assert.deepEqual([tops[0].cover, tops[0].depth, tops[0].color], [null, 0, 'rgb(255 255 255 / 1)'], 'at rest the top of the page is its white header');
   assert.ok(Math.max(...tops.map((t) => t.scrollY)) >= 250 && tops.some((t) => t.scrollY === 0 && t !== tops[0]), 'the page scrolls down and back up');
-  const backdrop = tops.find((t) => /^rgb\(\d+ \d+ \d+ \/ 0\.\d+\)$/.test(t.cover ?? ''));
-  assert.ok(backdrop && backdrop.depth === 812, 'the dialog\'s see-through backdrop covers the whole page');
+  const backdrop = tops.find((t) => t.depth === 812);
+  assert.ok(backdrop?.cover && backdrop.cover !== 'rgb(255 255 255 / 1)' && backdrop.cover.endsWith('/ 1)'), `the dialog's see-through backdrop covers the whole page and shows flat over it: ${backdrop?.cover}`);
   const typed = events.events.filter((e) => e.type === 'key').map((e) => (e.type === 'key' ? e.key : ''));
   assert.deepEqual(typed, ['A', 'b']);
   const video = path.join(tmp, 'phone.mp4');
@@ -267,25 +268,47 @@ const at = (scrollY: number, more: Partial<PageTop> = {}): PageTop => ({ scrollY
 
 test('at rest the status bar takes the colour of the top of the page', () => {
   const tops = [at(0), at(0, { color: 'rgb(16 16 20 / 1)' })];
-  assert.deepEqual(bandAt(tops, 0), { pieces: [{ top: 0, height: 62, color: WHITE }], cover: null });
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 62, color: 'rgb(16 16 20 / 1)' }], cover: null });
+  assert.deepEqual(bandAt(tops, 0), { pieces: [{ top: 0, height: 62, color: WHITE }] });
+  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 62, color: 'rgb(16 16 20 / 1)' }] });
 });
 
 test('content that has scrolled up past the page shows behind the status bar, taken from the nearest earlier frame it was on screen', () => {
   const tops = pageTops([[0, at(0, { color: 'rgb(1 2 3 / 1)' })], [1, at(30)], [2, at(100)], [4, at(1000)]], 5);
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 32, color: 'rgb(1 2 3 / 1)' }, { top: 32, height: 30, frame: 0, row: 0 }], cover: null });
-  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 1, row: 8 }], cover: null }, 'still the same rows once the page stops');
+  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 32, color: 'rgb(1 2 3 / 1)' }, { top: 32, height: 30, frame: 0, row: 0 }] });
+  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 1, row: 8 }] }, 'still the same rows once the page stops');
   assert.deepEqual(bandAt(tops, 4).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows never on screen take the colour at the top of the page');
   assert.deepEqual(bandAt([at(200), at(0, { scrollHeight: 2300 }), at(200, { scrollHeight: 2300 })], 2).pieces, [{ top: 0, height: 62, frame: 1, row: 138 }], 'frames from before the page grew or shrank are never used');
 });
 
-test('a header pinned to the top fills the status bar with its colour; a see-through one tints what is behind it', () => {
+test('a header pinned to the top fills the status band flat with its colour, whatever scrolls behind it', () => {
   const header = 'rgb(24 24 29 / 1)';
-  const backdrop = 'rgb(20 20 30 / 0.32)';
-  const tops = [at(0), at(200), at(200, { cover: header, depth: 56 }), at(200, { cover: backdrop, depth: 812 })];
-  assert.deepEqual(bandAt(tops, 2), { pieces: [{ top: 0, height: 62, color: header }], cover: null });
-  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 0, row: 138 }], cover: backdrop });
+  const tops = [at(0), at(200), at(200, { cover: header, depth: 56 })];
+  assert.deepEqual(bandAt(tops, 2), { pieces: [{ top: 0, height: 62, color: header }] });
   assert.deepEqual(bandAt([at(0, { cover: header, depth: 60 }), at(30)], 1).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows filmed under a pinned header are never reused');
+});
+
+test('a see-through or blurred header shows flat in the status band: its colour over the page\'s, as in Safari', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
+  try {
+    const page = await context.newPage();
+    const top = async (header: string, body = '') => {
+      await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0; ${body} } header { position: fixed; top: 0; left: 0; right: 0; height: 56px; ${header} }</style><p style="height: 3000px; background: repeating-linear-gradient(#000 0 20px, #f00 20px 40px)"></p><header></header>`);
+      return (await page.evaluate(pageTop)).cover;
+    };
+    assert.equal(await top('background: rgb(31 111 235)'), 'rgb(31 111 235 / 1)');
+    assert.equal(await top('background: rgb(31 111 235 / 0.5)'), 'rgb(143 183 245 / 1)');
+    assert.equal(await top('background: rgb(255 255 255 / 0.6); backdrop-filter: blur(20px)'), 'rgb(255 255 255 / 1)');
+    assert.equal(await top('background: rgb(255 0 0 / 0.5)', 'background: rgb(0, 0, 0)'), 'rgb(128 0 0 / 1)');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('content scrolled under the clock is blurred like Safari: fully down to 14 pt, then less and less until it is sharp at 46 pt', () => {
+  const blur = (y: number) => Math.sqrt(edgeLayers(look.edge).filter((l) => y < l.clearAt).reduce((sum, l) => sum + (y <= l.solidTo ? 1 : (l.clearAt - y) / (l.clearAt - l.solidTo)) * l.blur ** 2, 0));
+  for (const y of [0, 7, 14]) assert.ok(Math.abs(blur(y) - 4.6) < 0.05, `${y} pt: ${blur(y)}`);
+  for (const [y, safari] of [[22, 3.6], [30, 2.4], [36, 1.4], [40, 0.8]]) assert.ok(Math.abs(blur(y) - safari) < 0.45, `${y} pt: ${blur(y)} vs Safari's ${safari}`);
+  assert.equal(blur(46), 0);
 });
 
 test('content scrolling inside a box rather than the page leaves the status bar its colour', () => {
@@ -508,7 +531,7 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
         g.fillStyle = 'red';
         g.fillRect(0, 0, 8, 8);
         await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
-          footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
           caret: null,
           finger: null,
           dark: 0,

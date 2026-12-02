@@ -13,7 +13,7 @@ export interface PhoneTheme {
   shadow: string;
   statusBar: { time: string; font: string; wifi: string; battery: string };
   ink: InkRule;
-  edge: { blur: number; depth: number; steps: number };
+  edge: { blur: number; full: number; depth: number; steps: number };
   safari: { font: string; pillFont: string; pillPadding: number; pillWidth: number };
   glass: GlassLook;
   keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; suggestionFont: string; calloutFont: string };
@@ -122,10 +122,7 @@ type Rows = { top: number; height: number };
 type BandPiece = Rows & ({ color: string } | { frame: number; row: number });
 interface Band {
   pieces: BandPiece[];
-  cover: string | null;
 }
-
-const solid = (color: string) => color.endsWith('/ 1)');
 
 function furthest(f: number, rows: (g: number) => number | undefined, all: number): number | undefined {
   let [best, most] = [undefined as number | undefined, -Infinity];
@@ -139,7 +136,7 @@ function furthest(f: number, rows: (g: number) => number | undefined, all: numbe
 export function bandAt(tops: readonly PageTop[], f: number): Band {
   const [height, pageHeight] = [PHONE.pageTop, phonePage()[1]];
   const now = tops[f];
-  if (now.cover && solid(now.cover)) return { pieces: [{ top: 0, height, color: now.cover }], cover: null };
+  if (now.cover) return { pieces: [{ top: 0, height, color: now.cover }] };
   const pieces: BandPiece[] = [];
   const add = (piece: BandPiece) => {
     const last = pieces.at(-1);
@@ -161,7 +158,7 @@ export function bandAt(tops: readonly PageTop[], f: number): Band {
     add(g === undefined ? { top: y, height: end - y, color: now.color } : { top: y, height: end - y, frame: g, row: docTop + y - tops[g].scrollY });
     y = end;
   }
-  return { pieces, cover: now.cover };
+  return { pieces };
 }
 
 interface Finger {
