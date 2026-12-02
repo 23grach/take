@@ -107,7 +107,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
       if (!log.cursors || !log.carets || log.address === undefined || !log.loop)
         throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
       log.device ??= 'desktop';
-      if (log.device === 'phone' && (!log.tops || log.viewport[1] !== phonePage()[1])) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
+      if (log.device === 'phone' && (!log.tops || !log.folds || log.viewport[1] !== phonePage()[1])) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
     }
     start = appearance ?? pageAppearance(path.join(capture, info.frames[0] ?? frameFile(0)));
     theme = themeFor(base, start);

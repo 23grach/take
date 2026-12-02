@@ -9,7 +9,7 @@ import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
 import { loadTheme, themeProblem } from '../src/compose/themes.ts';
-import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
+import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, nextSafariBar, SAFARI_BAR_OPEN, safariAt, safariInnerHeight, type Ink } from '../src/compose/phone.ts';
 import { edgeLayers, phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
@@ -218,20 +218,68 @@ test('on the demo the keyboard lifts the page once, high enough for the field an
   assert.ok(toast.y + toast.height <= PHONE.innerHeight.open, `the toast ends at ${toast.y + toast.height} pt, above Safari's bar`);
 });
 
-test('the Safari bar folds into the address while the page scrolls down and opens again on the way up', () => {
-  const scroll = (frame: number, dy: number): Event => ({ frame, type: 'scroll', dx: 0, dy });
-  const events = [scroll(10, 6), scroll(11, 20), scroll(12, 40), scroll(40, -10), scroll(60, 30), scroll(80, -200)];
-  assert.deepEqual(safariCollapses(events, PHONE.fold.after), [[11, true], [40, false], [60, true], [80, false]]);
-  const log = { frames: 120, events } as unknown as EventLog;
-  const bar = (f: number) => safariAt(log, f, 0);
-  const n = PHONE.fold.frames;
-  assert.equal(bar(10), 0);
-  assert.ok(bar(11) > 0 && bar(11) < bar(14) && bar(14) < 1, 'it folds over a few frames');
-  assert.equal(bar(11 + n - 1), 1);
-  assert.equal(bar(39), 1);
-  assert.equal(bar(40 + n - 1), 0);
-  assert.equal(bar(79), 1);
-  assert.equal(bar(119), 0);
+type BarMove = { scrollY: number; touching?: boolean; swiping?: boolean; scrollHeight?: number };
+const barTrack = (moves: BarMove[]) => {
+  let bar = SAFARI_BAR_OPEN;
+  return moves.map((m, frame) => (bar = nextSafariBar(bar, { frame, scrollHeight: 5000, touching: false, swiping: false, ...m })).fold);
+};
+const drag = (from: number, to: number, step: number, more: Partial<BarMove> = { touching: true }): BarMove[] =>
+  Array.from({ length: Math.round(Math.abs(to - from) / step) }, (_, i) => ({ scrollY: from + Math.sign(to - from) * step * (i + 1), ...more }));
+const hold = (scrollY: number, n: number, more: Partial<BarMove> = { touching: true }): BarMove[] => Array.from({ length: n }, () => ({ scrollY, ...more }));
+
+test('the Safari bar follows the finger as the page scrolls down, then folds on its own in about 0.28 s once pulled about a third of the way', () => {
+  const moves = [...hold(0, 2), ...drag(0, 40, 2), ...hold(40, 40)];
+  const fold = barTrack(moves);
+  const at = (y: number) => fold[moves.findIndex((m) => m.scrollY === y)];
+  assert.ok(Math.abs(at(20) - 20 / PHONE.fold.follow) < 0.01, `20 pt down the bar is ${at(20)} of the way folded`);
+  assert.ok(Math.abs(safariInnerHeight(at(30)) - 727) <= 1, `30 pt down the page sees ${safariInnerHeight(at(30))} pt, as in Safari`);
+  assert.ok(fold.every((v, i) => !i || v >= fold[i - 1]), 'it only ever folds further');
+  const commit = fold.findIndex((v, i) => i && v - fold[i - 1] > 2 / PHONE.fold.follow + 0.01);
+  assert.ok(Math.abs(moves[commit].scrollY - PHONE.fold.commit * PHONE.fold.follow) <= 3, `it lets go of the finger ${moves[commit].scrollY} pt down`);
+  const done = fold.indexOf(1);
+  assert.ok(Math.abs(done - commit + 1 - frames(PHONE.fold.settle)) <= 1, `then folds in ${done - commit + 1} frames`);
+  assert.ok(fold[commit] - fold[commit - 1] > fold[done] - fold[done - 1], 'fast at first, slow at the end');
+});
+
+test('let go before that point and the Safari bar springs back open in about 0.3 s', () => {
+  const moves = [...drag(0, 20, 2), ...hold(20, 30, {})];
+  const fold = barTrack(moves);
+  assert.ok(fold[9] > 0.15 && Math.max(...fold) === fold[9], 'it never folds past where the finger left it');
+  const open = fold.indexOf(0, 10);
+  assert.ok(Math.abs(open - 9 - frames(PHONE.fold.spring)) <= 1, `back open ${open - 9} frames after the finger lifts`);
+});
+
+test('scrolling up opens a folded Safari bar the same way: it follows the finger, then opens on its own', () => {
+  const moves = [...drag(0, 400, 20), ...hold(400, 30), ...drag(400, 340, 1), ...hold(340, 30)];
+  const fold = barTrack(moves);
+  const up = moves.findIndex((m) => m.scrollY === 399);
+  assert.equal(fold[up - 1], 1);
+  assert.ok(Math.abs(fold[up + 9] - (1 - 10 / PHONE.fold.follow)) < 0.01, `10 pt up the bar is ${fold[up + 9]} folded`);
+  assert.equal(fold.at(-1), 0);
+});
+
+test('a page that can\'t scroll never folds the Safari bar, and nor does the page scrolling itself', () => {
+  assert.deepEqual(new Set(barTrack(hold(0, 60, { touching: true, swiping: true }))), new Set([0]));
+  assert.deepEqual(new Set(barTrack([...hold(0, 5, {}), ...hold(900, 60, {})])), new Set([0]));
+});
+
+test('at the end of the page the Safari bar opens again and stays open while the swipe pushes on', () => {
+  const end = 2054 - PHONE.innerHeight.folded;
+  const moves = [...drag(0, 600, 20), ...drag(600, end, 10, { swiping: true }), ...drag(end, end + 40, 1, { swiping: true }), ...hold(end + 40, 40, {})].map((m) => ({ ...m, scrollHeight: 2054 }));
+  const fold = barTrack(moves);
+  const reached = moves.findIndex((m) => m.scrollY >= end);
+  assert.equal(fold[reached - 1], 1);
+  assert.equal(fold.at(-1), 0);
+  assert.ok(fold.slice(reached).every((v, i, all) => !i || v <= all[i - 1]), 'it never folds again on the way');
+});
+
+test('the video draws the Safari bar the take recorded, and the loop brings it back to where it started', () => {
+  const log = { frames: 100, folds: [[10, 0.2], [20, 1], [80, 0.5]] } as unknown as EventLog;
+  assert.equal(safariAt(log, 5, 0), 0);
+  assert.equal(safariAt(log, 15, 0), 0.2);
+  assert.equal(safariAt(log, 50, 0), 1);
+  assert.equal(safariAt(log, 99, 0), 0.5);
+  assert.equal(safariAt(log, 99, 1), 0);
 });
 
 test('the status bar ink switches only on a clear change of shade, and fades over a few frames', () => {
@@ -339,12 +387,6 @@ test('a page that scrolls ends at the bottom of Safari\'s window, and the page n
   }
 });
 
-test('at the end of the page the Safari bar opens again', () => {
-  const scroll = (frame: number, dy: number): Event => ({ frame, type: 'scroll', dx: 0, dy });
-  const events = [scroll(10, 30), scroll(11, 40), scroll(30, 50)];
-  assert.deepEqual(safariCollapses(events, PHONE.fold.after, [[30, true]]), [[10, true], [30, false]]);
-});
-
 test('elements pinned to the bottom of the page sit at the bottom of Safari\'s window, as in iOS Safari; full-height overlays stay put', async () => {
   const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
@@ -436,7 +478,7 @@ test('while a phone take films, the page\'s window grows with the Safari bar as 
     const log = await perform(page, take, fastClock());
     const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
     const growing = seen.filter((h) => h > 714 && h < 754);
-    assert.ok(growing.length >= PHONE.fold.frames / 2 && growing.every((h, i) => i === 0 || h >= growing[i - 1]), `the window grows a little each frame: ${seen.join(' ')}`);
+    assert.ok(growing.length >= frames(PHONE.fold.settle) / 2 && growing.every((h, i) => i === 0 || h >= growing[i - 1]), `the window grows a little each frame: ${seen.join(' ')}`);
     assert.equal(seen.at(-1), 754);
     assert.equal(safariAt(log, log.frames - 1, 0), 1, 'and the bar the video draws is folded too');
   } finally {
@@ -562,6 +604,58 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
     assert.ok(Math.abs(fading.gap[0] - 128) <= 3 && Math.abs(fading.gap[2] - 128) <= 3, `a fading chin lets the page through: ${fading.gap}`);
     const folded = await sample('rgb(0 0 255 / 1)', 1, [840, 815, 810]);
     assert.deepEqual([folded.gap, folded.seam, folded.above], [[0, 0, 255], [0, 0, 255], [255, 0, 0]], 'with the bar folded the window is taller and the chin starts lower');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom, as wide as its address plus 18 pt each side, and its address shrinks into it without fading out', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const pill = (address: string, bar = 1) =>
+      page.evaluate(async ({ address, bar }) => {
+        const blank = document.createElement('canvas');
+        blank.width = blank.height = 8;
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: blank.toDataURL(), band: { pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
+          caret: null,
+          finger: null,
+          dark: 0,
+          lift: 0,
+          bar,
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+          address,
+          chin: null,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const pt = screen.width / 402;
+        const ink = [...document.querySelectorAll('#field .address')].map((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const box = r.getBoundingClientRect();
+          return { width: box.width / pt, opacity: Number(getComputedStyle(el).opacity) };
+        });
+        const field = document.getElementById('field')!.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(document.querySelector('#field .address.small')!);
+        return { left: (field.left - screen.left) / pt, top: (field.top - screen.top) / pt, width: field.width / pt, height: field.height / pt, text: text.getBoundingClientRect().width / pt, ink };
+      }, { address, bar });
+    for (const address of ['example.com', 'a-much-longer-address.example.org']) {
+      const p = await pill(address);
+      assert.ok(Math.abs(p.height - 33) < 0.5 && Math.abs(p.top - 827.5) < 0.5, `${address}: ${p.height} pt tall from ${p.top} pt`);
+      assert.ok(Math.abs(p.width - p.text - 36) < 1.5, `${address}: ${p.width} pt wide around ${p.text} pt of text`);
+      assert.ok(Math.abs(p.left + p.width / 2 - 201) < 0.5, `${address}: centred`);
+      const [open, half] = [await pill(address, 0), await pill(address, 0.5)];
+      const [big, small] = half.ink;
+      assert.ok(Math.abs(big.width - small.width) < 0.5, `${address}: halfway, the two labels are one size: ${JSON.stringify(half.ink)}`);
+      assert.ok(small.width > p.ink[1].width + 1 && small.width < open.ink[0].width - 1, `${address}: halfway between the open and folded sizes`);
+      assert.equal(big.opacity + small.opacity, 1, `${address}: the address never fades out`);
+    }
   } finally {
     await browser.close();
   }

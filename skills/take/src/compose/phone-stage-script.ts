@@ -17,7 +17,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const layouts = [...keyboard.querySelectorAll('.layout')];
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp = (t) => Math.min(1, Math.max(0, t));
-  let pill = ${safari.pillWidth};
+  let pill = 0, grow = [1, 1], measured = '';
   const show = async (img, src) => { if (img.getAttribute('src') !== src) { img.src = src; await img.decode(); } };
   const images = new Map();
   const image = (src) => {
@@ -62,9 +62,6 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   };
   window.setup = async () => {
     await Promise.all([...document.querySelectorAll('img.art')].map((img) => img.decode()));
-    small.style.position = 'static';
-    pill = Math.max(${safari.pillWidth}, small.scrollWidth + ${2 * safari.pillPadding});
-    small.style.position = '';
   };
   const offset = (el) => {
     let [x, y] = [0, 0];
@@ -192,7 +189,18 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   };
   window.render = async ({ footage, caret: c, finger: t, dark, lift, bar, keyboard: kb, address, chin }) => {
     const domain = address.split('/')[0];
-    if (big.textContent !== domain) big.textContent = small.textContent = domain;
+    if (measured !== domain) {
+      big.textContent = small.textContent = measured = domain;
+      const width = (el) => {
+        Object.assign(el.style, { left: '0', right: 'auto', width: 'max-content', transform: 'none' });
+        const w = el.getBoundingClientRect().width / k;
+        Object.assign(el.style, { left: '', right: '', width: '', transform: '' });
+        return w;
+      };
+      const [wide, narrow] = [width(big), width(small)];
+      pill = narrow + ${2 * safari.pillPadding};
+      grow = [wide / narrow, parseFloat(getComputedStyle(big).fontSize) / parseFloat(getComputedStyle(small).fontSize)];
+    }
     const s = ${band / PHONE.pageTop} * devicePixelRatio;
     await Promise.all([show(shot, footage.src), paint(fit(band), footage.band, s)]);
     if (footage.fade) await Promise.all([show(fade, footage.fade.src), paint(fit(bandFade), footage.fade.band, s)]);
@@ -201,12 +209,14 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     scene.style.transform = 'translateY(' + (-lift * k) + 'px)';
 
     const folded = Math.max(bar, kb.up);
-    const w = lerp(218, pill, folded), h = lerp(48, 28, folded);
-    const y = lerp(lerp(${sh - PHONE.safariBar}, 828, folded), ${kbTop}, kb.up);
+    const w = lerp(218, pill, folded), h = lerp(48, 33, folded);
+    const y = lerp(lerp(${sh - PHONE.safariBar}, 827.5, folded), ${kbTop}, kb.up);
     Object.assign(field.style, { left: (${sw} - w) / 2 + 'px', top: y + 'px', width: w + 'px', height: h + 'px', borderRadius: Math.min(24, h / 2) + 'px' });
-    const loud = clamp(1 - folded * 2), quiet = clamp(folded * 2 - 1);
-    big.style.opacity = loud;
-    small.style.opacity = quiet;
+    const loud = clamp(1 - folded * 2);
+    big.style.opacity = 1 - folded;
+    small.style.opacity = folded;
+    big.style.transform = 'translateY(-50%) scale(' + lerp(1, 1 / grow[0], folded) + ', ' + lerp(1, 1 / grow[1], folded) + ')';
+    small.style.transform = 'translateY(-50%) scale(' + lerp(grow[0], 1, folded) + ', ' + lerp(grow[1], 1, folded) + ')';
     for (const i of fieldIcons) i.style.opacity = loud;
     for (const b of [back, tabs]) Object.assign(b.style, { opacity: 1 - folded, transform: 'translateY(' + (y - ${sh - PHONE.safariBar}) + 'px) scale(' + (1 - 0.25 * folded) + ')' });
 

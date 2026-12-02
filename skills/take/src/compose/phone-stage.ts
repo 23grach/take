@@ -89,8 +89,8 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #field { color: var(--glyph); }
   #field .menu { left: 14px; } #field .reload { right: 12.64px; }
   .address { position: absolute; left: 40px; right: 40px; top: 50%; transform: translateY(-50%); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .address.big { font: ${safari.font}; letter-spacing: -0.4522px; padding-left: 1px; }
-  .address.small { left: 0; right: 0; font: ${safari.pillFont}; letter-spacing: 0.12px; color: var(--pill-text); }
+  .address.big { font: ${safari.font}; }
+  .address.small { left: 0; right: 0; font: ${safari.pillFont}; color: var(--pill-text); }
   #keys { position: absolute; left: 0; top: ${accessory}px; width: ${sw}px; }
   #accessory { left: 17px; top: 0; width: 368px; height: 48px; color: var(--accessory-glyph); }
   #accessory .up { left: 14.73px; } #accessory .down { left: 68.73px; } #accessory .done { left: 333px; }
