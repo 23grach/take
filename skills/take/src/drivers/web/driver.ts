@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { shownAddress } from '../../take/address.ts';
-import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
+import { PHONE, showsNoCursor, type Step, type Take } from '../../take/format.ts';
 import type { Clock } from './clock.ts';
 import { cursorReader } from './cursor.ts';
 import type { Box, EventLog, StepLog } from './events.ts';
@@ -50,6 +50,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     waited: 0,
     keyboardDisagrees: 0,
     reachLift: null,
+    innerHeight: PHONE.innerHeight.open,
     path: [],
     events: [],
     steps: [],

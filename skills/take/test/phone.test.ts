@@ -11,9 +11,10 @@ import { compose } from '../src/compose/compose.ts';
 import { loadTheme, themeProblem } from '../src/compose/themes.ts';
 import { bandAt, chinAt, fingerAt, keyboardAt, nextInk, pageTops, phoneLayout, safariAt, safariCollapses, type Ink } from '../src/compose/phone.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, validateTake, type Take } from '../src/take/format.ts';
+import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
+import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import type { Clock } from '../src/drivers/web/clock.ts';
@@ -41,16 +42,16 @@ function phoneTake(steps: unknown[]): Take {
   return r.take;
 }
 
-test('a take is for a desktop unless it says phone; a phone page is 402×820, the screen below the status bar, and has no hover', () => {
+test('a take is for a desktop unless it says phone; a phone page is 402×812, the screen below Safari\'s status band, and has no hover', () => {
   const desktop = draft({});
   assert.ok(desktop.ok && desktop.take.target.device === 'desktop');
   const phone = draft({ device: 'phone' });
   assert.ok(phone.ok);
-  assert.deepEqual(phone.take.target.viewport, [402, 820]);
+  assert.deepEqual(phone.take.target.viewport, [402, 812]);
   const typo = draft({ device: 'phon' });
   assert.ok(!typo.ok && typo.errors.includes('target.device: must be "desktop" or "phone", got "phon" (did you mean "phone"?)'), JSON.stringify(typo));
   const sized = draft({ device: 'phone', viewport: [390, 844] });
-  assert.ok(!sized.ok && sized.errors.some((e) => e.startsWith('target.viewport: a phone\'s page is always 402×820')));
+  assert.ok(!sized.ok && sized.errors.some((e) => e.startsWith('target.viewport: a phone\'s page is always 402×812')));
   const hover = draft({ device: 'phone' }, [{ do: 'hover', target: { text: 'Pricing' } }]);
   assert.ok(!hover.ok && hover.errors.some((e) => e.startsWith('steps[0].do: a phone has no hover')));
   assert.match(themeProblem('plain', 'phone') ?? '', /no phone look/);
@@ -81,28 +82,31 @@ test('the finger shows only around a touch: it comes down, follows the touch, an
   assert.ok(finger(60 - lead)!.opacity > 0);
 });
 
-test('the phone sits in the middle of the stage with the page filling its screen below the status bar', () => {
-  const box = phoneLayout(theme, look, [402, 820]);
+test('the phone sits in the middle of the stage with the page filling its screen from 62 pt down, as in Safari', () => {
+  const box = phoneLayout(theme, look, [402, 812]);
   const [W, H] = theme.stage.size;
   assert.ok(Math.abs(box.left * 2 + box.width - W) <= 1 && Math.abs(box.top * 2 + box.height - H) <= 1);
   assert.ok(Math.abs(box.top - theme.stage.padding) <= 1);
-  assert.ok(Math.abs(box.statusBar - 54) < 0.5, `status bar ${box.statusBar} pt`);
+  assert.ok(Math.abs(box.pageTop - 62) < 0.5, `page starts ${box.pageTop} pt down`);
+  assert.ok(Math.abs(box.contentTop - box.screenTop - 62 * box.k) < 0.5);
   assert.ok(Math.abs((box.k * 4) / 3 - 1.38) < 0.02, `${box.k} stage px per point`);
 });
 
-test('a phone opens the iPhone layout, as Safari', async () => {
+test('a phone opens the iPhone layout in Safari\'s 714 pt window, as Safari with its bar open', async () => {
   const take = phoneTake([{ do: 'hold', ms: 100 }]);
   const { browser, page } = await openTake(take);
   try {
     const seen = await page.evaluate(() => ({
       width: innerWidth,
       height: innerHeight,
+      client: document.documentElement.clientHeight,
+      visible: visualViewport!.height,
       agent: navigator.userAgent,
       hints: 'userAgentData' in navigator,
       touch: matchMedia('(pointer: coarse)').matches,
       nav: getComputedStyle(document.querySelector('.nav')!).display,
     }));
-    assert.deepEqual({ ...seen, agent: /iPhone.*Version\/\S+ Mobile\/\S+ Safari/.test(seen.agent) }, { width: 402, height: 820, agent: true, hints: false, touch: true, nav: 'none' });
+    assert.deepEqual({ ...seen, agent: /iPhone.*Version\/\S+ Mobile\/\S+ Safari/.test(seen.agent) }, { width: 402, height: 714, client: 714, visible: 714, agent: true, hints: false, touch: true, nav: 'none' });
   } finally {
     await browser.close();
   }
@@ -118,8 +122,8 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   const out = path.join(tmp, 'capture');
   const { events, capture } = await record(take, { mode: 'studio', out });
   assert.equal(events.device, 'phone');
-  assert.deepEqual(events.viewport, [402, 820]);
-  assert.deepEqual(capture.size, [402, 820]);
+  assert.deepEqual(events.viewport, [402, 812]);
+  assert.deepEqual(capture.size, [402, 812]);
   assert.deepEqual(events.cursors, [[0, 'default']]);
   const touches = events.events.filter((e) => e.type === 'down' || e.type === 'up');
   assert.deepEqual(touches.map((e) => e.type), ['down', 'up', 'down', 'up', 'down', 'up', 'down', 'up']);
@@ -128,7 +132,7 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
     assert.ok(down.type === 'down' && up.type === 'up');
     const moved = events.events.filter((e) => e.type === 'scroll' && e.frame >= down.frame && e.frame <= up.frame).reduce((sum, e) => sum + (e.type === 'scroll' ? e.dy : 0), 0);
     assert.ok(sign * (down.y - up.y) > 60 && Math.abs(down.y - up.y - moved) <= 1.5, `finger moved ${down.y - up.y}, content ${moved}`);
-    const above = 820 - PHONE.safariBar;
+    const above = PHONE.innerHeight.open;
     assert.ok(down.y - (down.y - up.y) / 2 > above * 0.4 && down.y - (down.y - up.y) / 2 < above * 0.6, 'swipes run in the middle of the page above Safari\'s bar');
     assert.ok(Math.max(down.y, up.y) < above, 'the finger never touches Safari\'s bar');
     const glide = events.events.filter((e) => e.type === 'scroll' && e.frame > up.frame && e.frame < touches[i + 2].frame);
@@ -138,7 +142,7 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   assert.deepEqual([tops[0].cover, tops[0].depth, tops[0].color], [null, 0, 'rgb(255 255 255 / 1)'], 'at rest the top of the page is its white header');
   assert.ok(Math.max(...tops.map((t) => t.scrollY)) >= 250 && tops.some((t) => t.scrollY === 0 && t !== tops[0]), 'the page scrolls down and back up');
   const backdrop = tops.find((t) => /^rgb\(\d+ \d+ \d+ \/ 0\.\d+\)$/.test(t.cover ?? ''));
-  assert.ok(backdrop && backdrop.depth === 820, 'the dialog\'s see-through backdrop covers the whole page');
+  assert.ok(backdrop && backdrop.depth === 812, 'the dialog\'s see-through backdrop covers the whole page');
   const typed = events.events.filter((e) => e.type === 'key').map((e) => (e.type === 'key' ? e.key : ''));
   assert.deepEqual(typed, ['A', 'b']);
   const video = path.join(tmp, 'phone.mp4');
@@ -167,7 +171,7 @@ test('a text field brings up the keyboard over the page: typing waits for it, th
       onStep: async (step) => void (step.do === 'type' && page_.push(await page.evaluate(() => [innerWidth, innerHeight, visualViewport!.height, document.activeElement!.getBoundingClientRect().bottom]))),
     });
     const [[width, height, visible, fieldBottom]] = page_;
-    assert.deepEqual([width, height, visible], [402, 820, 820], 'the page keeps its size while the keyboard is up, as in Safari');
+    assert.deepEqual([width, height, visible], [402, 714, 714], 'the page keeps its size while the keyboard is up, as in Safari');
     const changes = log.keyboard!;
     const [click, type, cancel] = log.steps;
     const opened = changes.find(([, up]) => up)!;
@@ -175,7 +179,7 @@ test('a text field brings up the keyboard over the page: typing waits for it, th
     const keys = log.events.filter((e) => e.type === 'key');
     assert.ok(keys[0].frame >= opened[0] + frames(PHONE.keyboard.slide), `typing starts at ${keys[0].frame}, the keyboard was up at ${opened[0] + frames(PHONE.keyboard.slide)}`);
     const { lift } = changes.filter(([frame]) => frame <= type.end).at(-1)![1]!;
-    const clear = PHONE.keyboard.top - PHONE.statusBar - PHONE.keyboard.clearance;
+    const clear = PHONE.keyboard.top - PHONE.pageTop - PHONE.keyboard.clearance;
     assert.ok(fieldBottom > clear && lift > 0, 'the field starts out under the keyboard');
     assert.ok(fieldBottom - lift <= clear + 2, `the field ends ${fieldBottom - lift} pt down, above the keyboard at ${clear}`);
     const [closed, gone] = changes.at(-1)!;
@@ -207,19 +211,19 @@ test('on the demo the keyboard lifts the page once, high enough for the field an
   const [, , create] = events.steps;
   const field = events.steps[1].target!;
   const top = Math.max(...rising);
-  const clear = PHONE.keyboard.top - PHONE.statusBar - PHONE.keyboard.clearance;
+  const clear = PHONE.keyboard.top - PHONE.pageTop - PHONE.keyboard.clearance;
   assert.ok(field.y + field.height - top <= clear + 2 && create.target!.y + create.target!.height - top <= clear + 2, 'the field and Create both sit above the keyboard');
   const toast = create.waitedFor!;
-  assert.ok(toast.y + toast.height <= 820 - PHONE.safariBar, `the toast ends at ${toast.y + toast.height} pt, above Safari's bar`);
+  assert.ok(toast.y + toast.height <= PHONE.innerHeight.open, `the toast ends at ${toast.y + toast.height} pt, above Safari's bar`);
 });
 
 test('the Safari bar folds into the address while the page scrolls down and opens again on the way up', () => {
   const scroll = (frame: number, dy: number): Event => ({ frame, type: 'scroll', dx: 0, dy });
   const events = [scroll(10, 6), scroll(11, 20), scroll(12, 40), scroll(40, -10), scroll(60, 30), scroll(80, -200)];
-  assert.deepEqual(safariCollapses(events, look.safari.collapseAfter), [[11, true], [40, false], [60, true], [80, false]]);
+  assert.deepEqual(safariCollapses(events, PHONE.fold.after), [[11, true], [40, false], [60, true], [80, false]]);
   const log = { frames: 120, events } as unknown as EventLog;
-  const bar = (f: number) => safariAt(log, look.safari, f, 0);
-  const n = look.safari.morph;
+  const bar = (f: number) => safariAt(log, f, 0);
+  const n = PHONE.fold.frames;
   assert.equal(bar(10), 0);
   assert.ok(bar(11) > 0 && bar(11) < bar(14) && bar(14) < 1, 'it folds over a few frames');
   assert.equal(bar(11 + n - 1), 1);
@@ -263,36 +267,36 @@ const at = (scrollY: number, more: Partial<PageTop> = {}): PageTop => ({ scrollY
 
 test('at rest the status bar takes the colour of the top of the page', () => {
   const tops = [at(0), at(0, { color: 'rgb(16 16 20 / 1)' })];
-  assert.deepEqual(bandAt(tops, 0), { pieces: [{ top: 0, height: 54, color: WHITE }], cover: null });
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 54, color: 'rgb(16 16 20 / 1)' }], cover: null });
+  assert.deepEqual(bandAt(tops, 0), { pieces: [{ top: 0, height: 62, color: WHITE }], cover: null });
+  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 62, color: 'rgb(16 16 20 / 1)' }], cover: null });
 });
 
 test('content that has scrolled up past the page shows behind the status bar, taken from the nearest earlier frame it was on screen', () => {
   const tops = pageTops([[0, at(0, { color: 'rgb(1 2 3 / 1)' })], [1, at(30)], [2, at(100)], [4, at(1000)]], 5);
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 24, color: 'rgb(1 2 3 / 1)' }, { top: 24, height: 30, frame: 0, row: 0 }], cover: null });
-  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 54, frame: 1, row: 16 }], cover: null }, 'still the same rows once the page stops');
-  assert.deepEqual(bandAt(tops, 4).pieces, [{ top: 0, height: 54, color: WHITE }], 'rows never on screen take the colour at the top of the page');
-  assert.deepEqual(bandAt([at(200), at(0, { scrollHeight: 2300 }), at(200, { scrollHeight: 2300 })], 2).pieces, [{ top: 0, height: 54, frame: 1, row: 146 }], 'frames from before the page grew or shrank are never used');
+  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 32, color: 'rgb(1 2 3 / 1)' }, { top: 32, height: 30, frame: 0, row: 0 }], cover: null });
+  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 1, row: 8 }], cover: null }, 'still the same rows once the page stops');
+  assert.deepEqual(bandAt(tops, 4).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows never on screen take the colour at the top of the page');
+  assert.deepEqual(bandAt([at(200), at(0, { scrollHeight: 2300 }), at(200, { scrollHeight: 2300 })], 2).pieces, [{ top: 0, height: 62, frame: 1, row: 138 }], 'frames from before the page grew or shrank are never used');
 });
 
 test('a header pinned to the top fills the status bar with its colour; a see-through one tints what is behind it', () => {
   const header = 'rgb(24 24 29 / 1)';
   const backdrop = 'rgb(20 20 30 / 0.32)';
-  const tops = [at(0), at(200), at(200, { cover: header, depth: 56 }), at(200, { cover: backdrop, depth: 820 })];
-  assert.deepEqual(bandAt(tops, 2), { pieces: [{ top: 0, height: 54, color: header }], cover: null });
-  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 54, frame: 0, row: 146 }], cover: backdrop });
-  assert.deepEqual(bandAt([at(0, { cover: header, depth: 60 }), at(30)], 1).pieces, [{ top: 0, height: 54, color: WHITE }], 'rows filmed under a pinned header are never reused');
+  const tops = [at(0), at(200), at(200, { cover: header, depth: 56 }), at(200, { cover: backdrop, depth: 812 })];
+  assert.deepEqual(bandAt(tops, 2), { pieces: [{ top: 0, height: 62, color: header }], cover: null });
+  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 0, row: 138 }], cover: backdrop });
+  assert.deepEqual(bandAt([at(0, { cover: header, depth: 60 }), at(30)], 1).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows filmed under a pinned header are never reused');
 });
 
 test('content scrolling inside a box rather than the page leaves the status bar its colour', () => {
   const inside = 'rgb(9 9 9 / 1)';
   const tops = [at(0), at(300), at(300, { inner: 40, color: inside }), at(0, { inner: 80 })];
-  assert.deepEqual(bandAt(tops, 2).pieces, [{ top: 0, height: 54, color: inside }]);
-  assert.deepEqual(bandAt(tops, 3).pieces, [{ top: 0, height: 54, color: WHITE }]);
+  assert.deepEqual(bandAt(tops, 2).pieces, [{ top: 0, height: 62, color: inside }]);
+  assert.deepEqual(bandAt(tops, 3).pieces, [{ top: 0, height: 62, color: WHITE }]);
 });
 
-test('a page that scrolls can rise 8 pt above Safari\'s bar at its end, as in iOS Safari; one that fits gets no extra room', async () => {
-  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+test('a page that scrolls ends at the bottom of Safari\'s window, and the page never sees the room that takes', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
     const body = (height: number) => `<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } div { height: ${height}px }</style><div></div>`;
@@ -302,10 +306,11 @@ test('a page that scrolls can rise 8 pt above Safari\'s bar at its end, as in iO
     await page.goto('http://long.test/');
     await settled();
     await page.evaluate(() => scrollTo(0, 1e6));
-    assert.equal(await page.evaluate(() => document.querySelector('div')!.getBoundingClientRect().bottom), 820 - PHONE.safariBar - PHONE.endGap);
+    assert.equal(await page.evaluate(() => document.querySelector('div')!.getBoundingClientRect().bottom), PHONE.innerHeight.open);
+    assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollHeight, scrollY + innerHeight]), [3000, 3000], 'the page sees its own height and knows it is at its end');
     await page.goto('http://short.test/');
     await settled();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), 820);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), PHONE.innerHeight.open);
   } finally {
     await browser.close();
   }
@@ -314,11 +319,11 @@ test('a page that scrolls can rise 8 pt above Safari\'s bar at its end, as in iO
 test('at the end of the page the Safari bar opens again', () => {
   const scroll = (frame: number, dy: number): Event => ({ frame, type: 'scroll', dx: 0, dy });
   const events = [scroll(10, 30), scroll(11, 40), scroll(30, 50)];
-  assert.deepEqual(safariCollapses(events, look.safari.collapseAfter, [[30, true]]), [[10, true], [30, false]]);
+  assert.deepEqual(safariCollapses(events, PHONE.fold.after, [[30, true]]), [[10, true], [30, false]]);
 });
 
-test('elements pinned to the bottom of the page sit above Safari\'s bar, as in iOS Safari; full-height overlays stay put', async () => {
-  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+test('elements pinned to the bottom of the page sit at the bottom of Safari\'s window, as in iOS Safari; full-height overlays stay put', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
     await page.route('http://bar.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width">
@@ -335,16 +340,82 @@ test('elements pinned to the bottom of the page sit above Safari\'s bar, as in i
       const r = document.querySelector(s)!.getBoundingClientRect();
       return [r.left, r.top, r.bottom];
     }, selector);
-    assert.deepEqual(await box('nav'), [0, 820 - 60 - PHONE.safariBar, 820 - PHONE.safariBar], 'a bottom nav sits on top of Safari\'s bar');
-    assert.deepEqual(await box('.fab'), [402 - 16 - 56 + 4, 820 - 90 - 56 - PHONE.safariBar, 820 - 90 - PHONE.safariBar], 'it moves up with its own offset kept');
-    assert.deepEqual(await box('.overlay'), [0, 0, 820], 'a full-height overlay is not moved');
+    const open = PHONE.innerHeight.open;
+    assert.deepEqual(await box('nav'), [0, open - 60, open], 'a bottom nav ends where Safari\'s window ends');
+    assert.deepEqual(await box('.fab'), [402 - 16 - 56 + 4, open - 90 - 56, open - 90], 'it moves up with its own offset kept');
+    assert.deepEqual(await box('.overlay'), [0, 0, 812], 'a full-height overlay is not moved');
     const toast = await page.evaluate(async () => {
       const el = Object.assign(document.createElement('div'), { className: 'toast' });
       document.body.append(el);
       await Promise.resolve();
       return { bottom: el.getBoundingClientRect().bottom, sliding: el.getAnimations().length };
     });
-    assert.deepEqual(toast, { bottom: 820 - 24 - PHONE.safariBar, sliding: 0 }, 'a toast is above the bar before it is first drawn, without sliding there');
+    assert.deepEqual(toast, { bottom: open - 24, sliding: 0 }, 'a toast is in place before it is first drawn, without sliding there');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the page sees Safari\'s window grow from 714 to 754 pt as the bar folds and shrink back as it opens', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
+  try {
+    const page = await context.newPage();
+    await page.route('http://grow.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width">
+      <style>body { margin: 0; height: 3000px } nav { position: fixed; left: 0; right: 0; bottom: 0; height: 60px }</style><nav></nav>
+      <script>window.seen = []; addEventListener('resize', () => seen.push(innerHeight)); visualViewport.addEventListener('resize', () => seen.push('v' + visualViewport.height))</script>` }));
+    await page.goto('http://grow.test/');
+    const now = () => page.evaluate(() => [innerHeight, document.documentElement.clientHeight, visualViewport!.height, document.querySelector('nav')!.getBoundingClientRect().bottom]);
+    assert.deepEqual(await now(), [714, 714, 714, 714]);
+    await page.evaluate(() => ((window as unknown as { seen: unknown[] }).seen.length = 0));
+    await resizeSafariWindow(page, 734);
+    assert.deepEqual(await now(), [734, 734, 734, 734], 'halfway through the fold');
+    await resizeSafariWindow(page, 754);
+    assert.deepEqual(await now(), [754, 754, 754, 754], 'folded, the bottom bar has slid down with the window');
+    await resizeSafariWindow(page, 714);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: unknown[] }).seen), [734, 'v734', 754, 'v754', 714, 'v714'], 'the page hears each resize, as in Safari');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('full-screen heights follow Safari: 100vh and 100lvh fill the folded window, 100svh the open one, and 100dvh the window as it is', async () => {
+  assert.equal(safariUnits('.a { height: calc(100vh - 2rem); margin: -50svh 0 .5dvh; inset: 10lvh } @media (min-height: 50vh) { .b { background: url(a-100vh.png) } }'),
+    '.a { height: calc(calc(100 * var(--take-lvh)) - 2rem); margin: calc(-50 * var(--take-svh)) 0 calc(.5 * var(--take-dvh)); inset: calc(10 * var(--take-lvh)) } @media (min-height: 50vh) { .b { background: url(a-100vh.png) } }');
+  assert.equal(safariUnits(safariUnits('.a { height: 100dvh }')), safariUnits('.a { height: 100dvh }'), 'rewriting twice changes nothing');
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
+  try {
+    const page = await context.newPage();
+    await rewriteSafariUnits(page);
+    await page.route('http://units.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width">
+      <link rel="stylesheet" href="http://cdn.units.test/site.css"><style>div { width: 10px } .s { height: 100svh } .d { height: 100dvh } .l { height: 100lvh }</style><style id="later"></style>
+      <div class="v"></div><div class="s"></div><div class="d"></div><div class="l"></div><div class="i" style="height: 50vh"></div><div class="r"></div>` }));
+    await page.route('http://cdn.units.test/site.css', (route) => route.fulfill({ contentType: 'text/css', body: '.v { height: 100vh }' }));
+    await page.goto('http://units.test/');
+    await safariUnitsSettled(page);
+    await page.evaluate(() => (document.getElementById('later') as HTMLStyleElement).sheet!.insertRule('.r { height: 20vh }'));
+    const heights = () => page.evaluate(() => ['v', 's', 'd', 'l', 'i', 'r'].map((c) => Math.round(document.querySelector('.' + c)!.getBoundingClientRect().height)));
+    assert.deepEqual(await heights(), [754, 714, 714, 754, 377, 151]);
+    await resizeSafariWindow(page, 754);
+    assert.deepEqual(await heights(), [754, 714, 754, 754, 377, 151], 'only 100dvh grows with the fold');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('while a phone take films, the page\'s window grows with the Safari bar as it folds', async () => {
+  const take = phoneTake([{ do: 'scroll', by: [0, 400] }, { do: 'hold', ms: 500 }]);
+  const { browser, page } = await openTake(take);
+  try {
+    await page.evaluate(() => {
+      (window as unknown as { seen: number[] }).seen = [];
+      addEventListener('resize', () => (window as unknown as { seen: number[] }).seen.push(innerHeight));
+    });
+    const log = await perform(page, take, fastClock());
+    const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
+    const growing = seen.filter((h) => h > 714 && h < 754);
+    assert.ok(growing.length >= PHONE.fold.frames / 2 && growing.every((h, i) => i === 0 || h >= growing[i - 1]), `the window grows a little each frame: ${seen.join(' ')}`);
+    assert.equal(seen.at(-1), 754);
+    assert.equal(safariAt(log, log.frames - 1, 0), 1, 'and the bar the video draws is folded too');
   } finally {
     await browser.close();
   }
@@ -353,7 +424,7 @@ test('elements pinned to the bottom of the page sit above Safari\'s bar, as in i
 const CHIN = 'rgb(20 20 21 / 1)';
 
 test('a wide fixed bottom bar with a solid background is the Safari chin, and a floating bar is not', async () => {
-  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
     const chin = async (css: string) => {
@@ -363,7 +434,7 @@ test('a wide fixed bottom bar with a solid background is the Safari chin, and a 
     };
     const solid = 'position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21)';
     assert.equal(await chin(solid), CHIN);
-    assert.equal(await page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom), 820 - PHONE.safariBar, 'the bar is lifted clear of Safari, and the chin still comes from its CSS');
+    assert.equal(await page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().bottom), PHONE.innerHeight.open, 'the bar sits at the bottom of Safari\'s window, and the chin still comes from its CSS');
     assert.equal(await chin('position: fixed; left: 0; right: 0; bottom: 16px; height: 60px; background: rgb(20, 20, 21)'), CHIN);
     assert.equal(await chin(`${solid}; backdrop-filter: blur(20px)`), null);
     assert.equal(await chin('position: fixed; left: 0; bottom: 0; width: 70%; height: 60px; background: rgb(20, 20, 21)'), null);
@@ -390,7 +461,7 @@ test('chinAt keeps the latest bottom colour for each frame, and a floating page 
 });
 
 test('a phone records the chin colour while it films', async () => {
-  const { browser, context } = await launch({ viewport: { width: 402, height: 820 }, device: 'phone' });
+  const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
     await page.route('http://chin.test/', (route) => route.fulfill({
@@ -407,9 +478,9 @@ test('a phone records the chin colour while it films', async () => {
   }
 });
 
-test('the phone stage paints that chin behind the Safari glass and leaves a floating page clear', async () => {
+test('the phone stage paints that chin from the bottom of Safari\'s window down, behind the glass, and leaves a floating page clear', async () => {
   const { dir } = loadTheme();
-  const viewport: [number, number] = [402, 820];
+  const viewport = phonePage();
   const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
@@ -421,20 +492,20 @@ test('the phone stage paints that chin behind the Safari glass and leaves a floa
       const raw = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       return [raw[0], raw[1], raw[2]];
     };
-    const sample = async (chin: string | null) => {
-      const spot = await page.evaluate(async (chin) => {
+    const sample = async (chin: string | null, bar = 0, ys = [800, 775, 770]) => {
+      const spot = await page.evaluate(async ({ chin, bar, ys }) => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 8;
         const g = canvas.getContext('2d')!;
         g.fillStyle = 'red';
         g.fillRect(0, 0, 8, 8);
         await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
-          footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 54, color: 'rgb(255 255 255 / 1)' }] } },
+          footage: { src: canvas.toDataURL(), band: { cover: null, pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
           caret: null,
           finger: null,
           dark: 0,
           lift: 0,
-          bar: 0,
+          bar,
           keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
           address: 'example.com',
           chin,
@@ -443,9 +514,10 @@ test('the phone stage paints that chin behind the Safari glass and leaves a floa
         const at = (px: number, py: number) => ({ x: screen.left + (px / 402) * screen.width, y: screen.top + (py / 874) * screen.height });
         const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
         const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
-        return { gap: at(16, 800), seam: at(16, 791), above: at(16, 760), lens: [px[0], px[1], px[2]] };
-      }, chin);
-      return { gap: await pixel(spot.gap), seam: await pixel(spot.seam), above: await pixel(spot.above), lens: spot.lens };
+        return { spots: ys.map((y) => at(16, y)), lens: [px[0], px[1], px[2]] };
+      }, { chin, bar, ys });
+      const [gap, seam, above] = await Promise.all(spot.spots.map(pixel));
+      return { gap, seam, above, lens: spot.lens };
     };
     const solid = await sample('rgb(0 0 255 / 1)');
     assert.deepEqual(solid.gap, [0, 0, 255], 'the bottom band is the chin colour');
@@ -455,6 +527,8 @@ test('the phone stage paints that chin behind the Safari glass and leaves a floa
     const floating = await sample(null);
     assert.deepEqual(floating.gap, [255, 0, 0]);
     assert.ok(floating.lens[0] > floating.lens[2] + 40, `the glass hides the page (${floating.lens.join(' ')})`);
+    const folded = await sample('rgb(0 0 255 / 1)', 1, [840, 815, 810]);
+    assert.deepEqual([folded.gap, folded.seam, folded.above], [[0, 0, 255], [0, 0, 255], [255, 0, 0]], 'with the bar folded the window is taller and the chin starts lower');
   } finally {
     await browser.close();
   }

@@ -1,6 +1,6 @@
 import type { BrowserContext, LaunchOptions as PwLaunchOptions } from 'playwright';
-import { PHONE } from '../../take/format.ts';
-import { keepAboveSafariBar } from './above-safari-bar.ts';
+import { PHONE, phonePage } from '../../take/format.ts';
+import { safariUnits, safariWindow } from './safari-window.ts';
 
 export function hardenLaunchArgs(extra: string[] = []): string[] {
   return [
@@ -97,7 +97,8 @@ const SAFARI_INIT_SCRIPT = `(() => {
 
 export async function actLikeIPhone(context: BrowserContext): Promise<void> {
   await context.addInitScript(SAFARI_INIT_SCRIPT);
-  await context.addInitScript(keepAboveSafariBar, { bar: PHONE.safariBar, endGap: PHONE.endGap });
+  const sizes = { drawn: phonePage()[1], ...PHONE.innerHeight };
+  await context.addInitScript({ content: `(${safariWindow})(${safariUnits}, ${JSON.stringify(sizes)})` });
 }
 
 export async function hardenClientHints(

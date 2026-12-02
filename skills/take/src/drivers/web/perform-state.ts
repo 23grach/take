@@ -9,6 +9,8 @@ import { pageChin } from './page-chin.ts';
 import { pageTop } from './page-top.ts';
 import { PACING, frames } from './pacing.ts';
 import { describe, locate } from './targets.ts';
+import { foldAt, safariInnerHeight } from '../../compose/phone.ts';
+import { resizeSafariWindow, safariUnitsSettled } from './safari-window.ts';
 import { TakeError } from './take-error.ts';
 
 export interface PerformState {
@@ -27,6 +29,7 @@ export interface PerformState {
   waited: number;
   keyboardDisagrees: number;
   reachLift: number | null;
+  innerHeight: number;
   path: Point[];
   events: Event[];
   steps: StepLog[];
@@ -46,7 +49,7 @@ export interface PerformState {
 }
 
 const KEYBOARD_DEBOUNCE = 2;
-const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.statusBar - PHONE.keyboard.clearance;
+const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop - PHONE.keyboard.clearance;
 const BEFORE_NEXT_TAP = new Set<Step['do']>(['type', 'press', 'hold', 'wait']);
 
 export function focusedField(): Span | null {
@@ -75,6 +78,7 @@ export async function tick(s: PerformState) {
     const caret = await measureCaret(page).catch(() => null);
     if (!carets.length || JSON.stringify(carets.at(-1)![1]) !== JSON.stringify(caret)) carets.push([clock.frame, caret]);
     if (phone) await followKeyboard(s);
+    if (phone) await followFold(s);
   }
   await clock.tick();
   if (phone && watch) await followTop(s, clock.frame - 1);
@@ -107,7 +111,16 @@ export function shown(s: PerformState): Span {
   const vh = s.viewport[1];
   if (!s.phone) return [0, vh];
   const up = keyboardNow(s);
-  return up ? [up.lift, up.lift + PHONE.keyboard.top - PHONE.statusBar] : [0, vh - PHONE.safariBar];
+  return up ? [up.lift, up.lift + PHONE.keyboard.top - PHONE.pageTop] : [0, s.innerHeight];
+}
+
+async function followFold(s: PerformState) {
+  const height = safariInnerHeight(foldAt(s.events, s.ends, s.clock.frame));
+  if (height !== s.innerHeight) {
+    s.innerHeight = height;
+    await resizeSafariWindow(s.page, height).catch(() => {});
+  }
+  await safariUnitsSettled(s.page);
 }
 
 async function followKeyboard(s: PerformState) {

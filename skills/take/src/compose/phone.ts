@@ -14,7 +14,7 @@ export interface PhoneTheme {
   statusBar: { time: string; font: string; wifi: string; battery: string };
   ink: InkRule;
   edge: { blur: number; depth: number; steps: number };
-  safari: { morph: number; collapseAfter: number; font: string; pillFont: string; pillPadding: number; pillWidth: number };
+  safari: { font: string; pillFont: string; pillPadding: number; pillWidth: number };
   glass: GlassLook;
   keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; suggestionFont: string; calloutFont: string };
   icons: Record<string, string>;
@@ -74,7 +74,7 @@ export interface PhoneLayout {
   contentLeft: number;
   contentTop: number;
   k: number;
-  statusBar: number;
+  pageTop: number;
 }
 
 export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, number]): PhoneLayout {
@@ -87,12 +87,12 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   const [x, y, w, h] = phone.screen;
   const k = (w * s) / page[0];
   const [screenLeft, screenTop, screenWidth, screenHeight] = [left + x * s, top + y * s, w * s, h * s];
-  const contentTop = screenTop + PHONE.statusBar * k;
+  const contentTop = screenTop + PHONE.pageTop * k;
   return {
     left, top, width, height,
     screenLeft, screenTop, screenWidth, screenHeight, screenRadius: phone.screenRadius * s,
     contentLeft: screenLeft, contentTop, k,
-    statusBar: PHONE.statusBar,
+    pageTop: PHONE.pageTop,
   };
 }
 
@@ -133,7 +133,7 @@ function furthest(f: number, rows: (g: number) => number | undefined, all: numbe
 }
 
 export function bandAt(tops: readonly PageTop[], f: number): Band {
-  const [height, pageHeight] = [PHONE.statusBar, phonePage()[1]];
+  const [height, pageHeight] = [PHONE.pageTop, phonePage()[1]];
   const now = tops[f];
   if (now.cover && solid(now.cover)) return { pieces: [{ top: 0, height, color: now.cover }], cover: null };
   const pieces: BandPiece[] = [];
@@ -301,8 +301,13 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   };
 }
 
-export function safariAt(log: EventLog, look: PhoneTheme['safari'], f: number, loop: number): number {
-  const changes = safariCollapses(log.events, look.collapseAfter, log.ends);
-  const end = toggled(changes, Math.min(f, log.frames - 1), look.morph);
-  return end + (toggled(changes, 0, look.morph) - end) * loop;
+export function foldAt(events: Event[], ends: [number, boolean][] | undefined, f: number): number {
+  return toggled(safariCollapses(events, PHONE.fold.after, ends), f, PHONE.fold.frames);
+}
+
+export const safariInnerHeight = (fold: number) => Math.round(PHONE.innerHeight.open + (PHONE.innerHeight.folded - PHONE.innerHeight.open) * fold);
+
+export function safariAt(log: EventLog, f: number, loop: number): number {
+  const end = foldAt(log.events, log.ends, Math.min(f, log.frames - 1));
+  return end + (foldAt(log.events, log.ends, 0) - end) * loop;
 }

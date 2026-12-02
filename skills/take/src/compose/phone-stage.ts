@@ -45,7 +45,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(--dark) * 100%));`)
     .join('\n    ');
   const { top: kbTop, accessory } = PHONE.keyboard;
-  const band = box.statusBar * box.k;
+  const band = box.pageTop * box.k;
   return `<!doctype html>
 <meta charset="utf-8">
 <style>
@@ -66,8 +66,8 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #caret { position: absolute; left: 0; top: 0; display: none; }
   .points { position: absolute; transform: scale(${box.k}); transform-origin: 0 0; pointer-events: none; }
   .ui { left: 0; top: 0; width: ${sw}px; height: ${sh}px; }
-  #chin { position: absolute; left: 0; bottom: 0; width: ${sw}px; height: ${PHONE.safariBar + 2}px; display: none; }
-  .status { position: absolute; left: 0; top: 0; width: ${sw}px; height: ${box.statusBar}px; display: flex; align-items: center; justify-content: center;
+  #chin { position: absolute; left: 0; width: ${sw}px; display: none; }
+  .status { position: absolute; left: 0; top: 0; width: ${sw}px; height: ${PHONE.statusBar}px; display: flex; align-items: center; justify-content: center;
     padding: 11px 8px 0; box-sizing: border-box; color: var(--ink); }
   .time { flex: 1; height: 13px; display: flex; align-items: center; justify-content: center; font: ${bar.font}; white-space: nowrap; }
   .island { width: 95px; align-self: stretch; }
