@@ -244,7 +244,7 @@ function hasSegments(dir: string, segments: string[]): boolean {
 }
 
 function isInside(child: string, parent: string): boolean {
-  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  const rel = path.relative(resolveDir(parent), path.resolve(child));
   return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
 }
 
