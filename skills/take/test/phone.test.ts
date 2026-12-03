@@ -851,10 +851,14 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
       }, { color, tone, dark });
     const safari: [string, number, number[]][] = [
       ['#ffffff', 0, [250, 250, 250]],
-      ['#111111', 0, [145, 145, 145]],
+      ['#666666', 0, [183, 183, 183]],
+      ['#1a1a1a', 0, [145, 145, 145]],
+      ['#000000', 0, [134, 134, 134]],
       ['#1f6feb', 0, [115, 190, 255]],
       ['#ffffff', 1, [182, 182, 182]],
-      ['#111111', 1, [55, 55, 55]],
+      ['#666666', 1, [118, 118, 118]],
+      ['#1a1a1a', 1, [56, 56, 56]],
+      ['#000000', 1, [34, 34, 34]],
     ];
     for (const [color, tone, want] of safari) {
       const { lens } = await glass(color, tone, 1 - tone);

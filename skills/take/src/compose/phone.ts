@@ -25,7 +25,7 @@ export interface PhoneTheme {
 
 interface GlassTone {
   gain: number;
-  lift: number;
+  bend: number;
   chroma: number;
   over: string;
   fill: string[];
@@ -50,11 +50,11 @@ const channels = (color: string): number[] => {
 const colorLuma = (color: string) => { const [r, g, b] = channels(color); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const alpha = (color: string) => channels(color)[3];
 
-export function glassTone({ gain, lift, chroma, over, fill, ring, specular }: GlassTone) {
+export function glassTone({ gain, bend, chroma, over, fill, ring, specular }: GlassTone) {
   const stops = fill.map((stop) => [parseFloat(stop.slice(stop.lastIndexOf(' ') + 1)) / 100, colorLuma(stop.slice(0, stop.lastIndexOf(' ')))]);
-  const seen = gain * colorLuma(over) + lift * 255;
+  const seen = gain * colorLuma(over) + bend * colorLuma(over) ** 2;
   return {
-    gain, lift, chroma,
+    gain, bend, chroma,
     glow: stops.map(([at, g]) => [at, g - seen]),
     ring: { width: ring.width, top: alpha(ring.top), side: alpha(ring.side) },
     specular: { width: specular.width, strength: alpha(specular.color), reach: specular.reach },
