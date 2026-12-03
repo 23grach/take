@@ -4,7 +4,7 @@ import type { CDPSession, Page } from 'playwright';
 import type { Take } from '../../take/format.ts';
 import { openTake, untilReady } from './browser.ts';
 import { UNTHROTTLED } from '../../browser-binary.ts';
-import { freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
+import { alignFrameGrid, freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
 import { perform, performSetup } from './driver.ts';
 import { TakeError } from './take-error.ts';
 import { pageOutline } from '../../probe/probe.ts';
@@ -103,6 +103,7 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
     const look = take.target.focus && focusLook(take.theme);
     const focus = look && (await isolate(page, take.target.focus!, take.target.viewport, look));
     if (focus) await recorder.crop?.(focus, look.light.size[0]);
+    if (studioMode) await alignFrameGrid(page);
     await sound?.start();
     const t0 = performance.now();
     let reported = Promise.resolve();
