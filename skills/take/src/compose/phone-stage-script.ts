@@ -1,5 +1,5 @@
 import { PHONE } from '../take/phone-geometry.ts';
-import { glassTone, type PhoneLayout, type PhoneTheme } from './phone.ts';
+import { glassTone, LUMA, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import type { Theme } from './stage.ts';
 
 const FROST_RES = 1;
@@ -9,6 +9,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const [sw, sh] = PHONE.screen;
   const { top: kbTop, accessory } = PHONE.keyboard;
   return `<script>
+  const lumaOf = (r, g, b) => ${LUMA[0]} * r + ${LUMA[1]} * g + ${LUMA[2]} * b;
   const k = ${box.k};
   const $ = (id) => document.getElementById(id);
   const shot = $('shot'), fade = $('fade'), band = $('band'), bandFade = $('band-fade');
@@ -60,7 +61,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     await paint(meter, band, 1);
     const px = meter.getImageData(0, 0, meter.canvas.width, meter.canvas.height).data;
     let sum = 0;
-    for (let i = 0; i < px.length; i += 4) sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255;
+    for (let i = 0; i < px.length; i += 4) sum += lumaOf(px[i], px[i + 1], px[i + 2]) / 255;
     return sum / (px.length / 4);
   };
   window.setup = async () => {
@@ -195,7 +196,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
         else ny = Math.sign(v) || 1;
         const inner = Math.max(0, depth), shift = inner < bevel ? inner - bevel * (inner / bevel) ** glassLook.curve : 0;
         sample(x0 + (u + hw + nx * shift) * grow, y0 + (v + hh + ny * shift) * grow);
-        const luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+        const luma = lumaOf(color[0], color[1], color[2]);
         const row = rows[j], bright = gain * luma + bend * luma * luma + row.glow;
         const ring = row.ring * band(depth, 0, row.ringWidth), shine = row.shine * band(depth, row.ringWidth, row.ringWidth + row.shineWidth);
         const o = 4 * (j * cw + i);

@@ -10,7 +10,7 @@ import { servePage, validTake, type TestSite } from './helpers.ts';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'take-login-'));
 process.env.TAKE_HOME = home;
 
-const { signIn, readLogin, loginPath, defaultLoginName, forgetLogin } = await import('../src/drivers/web/login.ts');
+const { signIn, readLogin, loginPath, siteHost, forgetLogin } = await import('../src/drivers/web/login.ts');
 const { openTake } = await import('../src/drivers/web/browser.ts');
 const { TakeError } = await import('../src/drivers/web/take-error.ts');
 const { validateTake } = await import('../src/take/format.ts');
@@ -37,8 +37,8 @@ const takeWith = (login: string) => {
 };
 
 test('a login is named after the site, without www', () => {
-  assert.equal(defaultLoginName('https://www.boards.app/projects'), 'boards.app');
-  assert.equal(defaultLoginName('http://127.0.0.1:4300/'), '127.0.0.1');
+  assert.equal(siteHost('https://www.boards.app/projects'), 'boards.app');
+  assert.equal(siteHost('http://127.0.0.1:4300/'), '127.0.0.1');
 });
 
 test('signing in saves the login, privately, when the window closes', async () => {

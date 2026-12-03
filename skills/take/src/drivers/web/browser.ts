@@ -6,7 +6,7 @@ import { TakeError } from './take-error.ts';
 import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
-import { defaultLoginName, readLogin, type SavedLogin } from './login.ts';
+import { siteHost, readLogin, type SavedLogin } from './login.ts';
 import { rewriteSafariUnits } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
@@ -155,5 +155,5 @@ function savedLogin(take: Take): SavedLogin | undefined {
 }
 
 export function loginCommand(url: string, name: string): string {
-  return `take login ${url}${name === defaultLoginName(url) ? '' : ` --name ${name}`}`;
+  return `take login ${url}${name === siteHost(url) ? '' : ` --name ${name}`}`;
 }

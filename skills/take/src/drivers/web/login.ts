@@ -22,9 +22,7 @@ function loginsDir(): string {
 
 export const loginPath = (name: string) => path.join(loginsDir(), `${name}.json`);
 
-export function defaultLoginName(url: string): string {
-  return new URL(url).hostname.replace(/^www\./, '');
-}
+export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./, '');
 
 export function readLogin(name: string): SavedLogin | undefined {
   const file = loginPath(name);

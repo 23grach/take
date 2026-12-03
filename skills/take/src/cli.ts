@@ -18,7 +18,7 @@ import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
 import { formatScript } from './probe/script.ts';
-import { defaultLoginName, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
+import { siteHost, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
 import { packageVersion, withUpdate } from './update.ts';
@@ -204,7 +204,7 @@ async function recordTake(takeFile: string, mode: Mode): Promise<number> {
 async function loginCommandLine(): Promise<number> {
   const url = file;
   if (!url || !/^https?:\/\//.test(url)) return fail('take login: give the page to sign in on, e.g. take login https://boards.app');
-  const name = opts.name ?? defaultLoginName(url);
+  const name = opts.name ?? siteHost(url);
   if (!isLoginName(name)) return fail(`take login: --name must be letters, digits, dots, dashes and underscores, e.g. boards.app, got "${name}"`);
   if (opts['from-chrome']) {
     process.stdout.write(`Copying your ${new URL(url).hostname} login from Chrome.\n`);

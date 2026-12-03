@@ -46,7 +46,8 @@ const channels = (color: string): number[] => {
   const [r, g, b, a = '1'] = color.match(/[\d.]+/g) ?? [];
   return [Number(r), Number(g), Number(b), Number(a)];
 };
-const colorLuma = (color: string) => { const [r, g, b] = channels(color); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const LUMA = [0.2126, 0.7152, 0.0722] as const;
+const colorLuma = (color: string) => channels(color).slice(0, 3).reduce((sum, c, i) => sum + LUMA[i] * c, 0);
 const alpha = (color: string) => channels(color)[3];
 
 export function glassTone({ gain, bend, chroma, over, fill, ring, specular }: GlassTone) {
