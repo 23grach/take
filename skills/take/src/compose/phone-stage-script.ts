@@ -128,9 +128,9 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     const fade = y < spec.reach ? 1 - y / spec.reach : y > 1 - spec.reach ? (y - 1 + spec.reach) / spec.reach : 0;
     return { glow: glowAt(look.glow, y), ring: ring.top + (ring.side - ring.top) * (1 - Math.abs(2 * y - 1)), shine: spec.strength * fade, ringWidth: ring.width, shineWidth: spec.width };
   };
-  const toneAt = (dark, y) => {
+  const toneAt = (tone, y) => {
     const [l, d] = [edgeAt(glassLook.light, y), edgeAt(glassLook.dark, y)];
-    return Object.fromEntries(Object.keys(l).map((name) => [name, lerp(l[name], d[name], dark)]));
+    return Object.fromEntries(Object.keys(l).map((name) => [name, lerp(l[name], d[name], tone)]));
   };
   const lens = ({ el, canvas }, view) => {
     const w = el.offsetWidth, h = el.offsetHeight;
@@ -154,8 +154,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       const p = 4 * (iy * iw + ix), q = p + 4 * iw;
       for (let c = 0; c < 3; c++) color[c] = (data[p + c] * (1 - tx) + data[p + 4 + c] * tx) * (1 - ty) + (data[q + c] * (1 - tx) + data[q + 4 + c] * tx) * ty;
     };
-    const [gain, raise, chroma] = ['gain', 'lift', 'chroma'].map((name) => lerp(glassLook.light[name], glassLook.dark[name], view.dark));
-    const rows = Array.from({ length: ch }, (_, j) => toneAt(view.dark, (j + 0.5) / ch));
+    const [gain, raise, chroma] = ['gain', 'lift', 'chroma'].map((name) => lerp(glassLook.light[name], glassLook.dark[name], view.tone));
+    const rows = Array.from({ length: ch }, (_, j) => toneAt(view.tone, (j + 0.5) / ch));
     const half = 0.5 / local;
     const band = (depth, from, to) => Math.max(0, Math.min(to, depth + half) - Math.max(from, depth - half)) * local;
     const pixels = new ImageData(cw, ch), px = pixels.data;
@@ -187,7 +187,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     }
     canvas.getContext('2d').putImageData(pixels, 0, 0);
   };
-  window.render = async ({ footage, caret: c, finger: t, dark, lift, bar, keyboard: kb, address, chin }) => {
+  window.render = async ({ footage, caret: c, finger: t, dark, tone, lift, bar, keyboard: kb, address, chin }) => {
     const domain = address.split('/')[0];
     if (measured !== domain) {
       big.textContent = small.textContent = measured = domain;
@@ -206,6 +206,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     if (footage.fade) await Promise.all([show(fade, footage.fade.src), paint(fit(bandFade), footage.fade.band, s)]);
     fade.style.opacity = bandFade.style.opacity = footage.fade ? footage.fade.opacity : 0;
     screen.style.setProperty('--dark', dark);
+    screen.style.setProperty('--tone', tone);
     scene.style.transform = 'translateY(' + (-lift * k) + 'px)';
 
     const folded = Math.max(bar, kb.up);
@@ -213,8 +214,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     const y = lerp(lerp(${sh - PHONE.safariBar}, 827.5, folded), ${kbTop}, kb.up);
     Object.assign(field.style, { left: (${sw} - w) / 2 + 'px', top: y + 'px', width: w + 'px', height: h + 'px', borderRadius: Math.min(24, h / 2) + 'px' });
     const loud = clamp(1 - folded * 2);
-    big.style.opacity = 1 - folded;
-    small.style.opacity = folded;
+    big.style.opacity = clamp(2 - 2 * folded);
+    small.style.opacity = clamp(2 * folded);
     big.style.transform = 'translateY(-50%) scale(' + lerp(1, 1 / grow[0], folded) + ', ' + lerp(1, 1 / grow[1], folded) + ')';
     small.style.transform = 'translateY(-50%) scale(' + lerp(grow[0], 1, folded) + ', ' + lerp(grow[1], 1, folded) + ')';
     for (const i of fieldIcons) i.style.opacity = loud;
@@ -255,7 +256,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     const floor = ${PHONE.pageTop} + lerp(${PHONE.innerHeight.open}, ${PHONE.innerHeight.folded}, bar);
     chinBand.style.display = chin ? 'block' : 'none';
     if (chin) Object.assign(chinBand.style, { background: chin.color, opacity: chin.opacity, top: floor - 2 + 'px', height: ${sh} - floor + 2 + 'px' });
-    const view = { lift, dark, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin, floor };
+    const view = { lift, tone, fade: footage.fade ? footage.fade.opacity : 0, caret: c, chin, floor };
     for (const glass of glasses) lens(glass, view);
   };
 </script>`;

@@ -577,6 +577,7 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
           caret: null,
           finger: null,
           dark: 0,
+          tone: 0,
           lift: 0,
           bar,
           keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
@@ -626,6 +627,7 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
           caret: null,
           finger: null,
           dark: 0,
+          tone: 0,
           lift: 0,
           bar,
           keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
@@ -654,8 +656,70 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
       const [big, small] = half.ink;
       assert.ok(Math.abs(big.width - small.width) < 0.5, `${address}: halfway, the two labels are one size: ${JSON.stringify(half.ink)}`);
       assert.ok(small.width > p.ink[1].width + 1 && small.width < open.ink[0].width - 1, `${address}: halfway between the open and folded sizes`);
-      assert.equal(big.opacity + small.opacity, 1, `${address}: the address never fades out`);
+      for (const at of [0.25, 0.5, 0.75]) {
+        const [big, small] = (await pill(address, at)).ink;
+        assert.equal(Math.max(big.opacity, small.opacity), 1, `${address}: at ${at} one label is fully inked, so the address never turns grey: ${big.opacity} ${small.opacity}`);
+      }
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Safari\'s glass follows the phone\'s light or dark setting, not the page, with Safari\'s brightness over every shade', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const glass = (color: string, tone: number, dark: number) =>
+      page.evaluate(async ({ color, tone, dark }) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 8, 8);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color }] } },
+          caret: null,
+          finger: null,
+          dark,
+          tone,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+          address: 'example.com',
+          chin: null,
+        });
+        const lens = document.querySelector('#field canvas') as HTMLCanvasElement;
+        const px = lens.getContext('2d')!.getImageData(lens.width >> 1, lens.height >> 1, 1, 1).data;
+        const field = document.getElementById('field')!;
+        const rgb = (css: string) => {
+          g.fillStyle = css;
+          g.fillRect(0, 0, 1, 1);
+          return [...g.getImageData(0, 0, 1, 1).data.slice(0, 3)].join(' ');
+        };
+        return { lens: [px[0], px[1], px[2]], glyph: rgb(getComputedStyle(field).color), ink: rgb(getComputedStyle(document.querySelector('.status')!).color) };
+      }, { color, tone, dark });
+    const safari: [string, number, number[]][] = [
+      ['#ffffff', 0, [250, 250, 250]],
+      ['#111111', 0, [145, 145, 145]],
+      ['#1f6feb', 0, [115, 190, 255]],
+      ['#ffffff', 1, [182, 182, 182]],
+      ['#111111', 1, [55, 55, 55]],
+    ];
+    for (const [color, tone, want] of safari) {
+      const { lens } = await glass(color, tone, 1 - tone);
+      assert.ok(lens.every((c, i) => Math.abs(c - want[i]) <= (color === '#1f6feb' ? 8 : 4)), `${tone ? 'dark' : 'light'} glass over ${color}: ${lens} instead of Safari's ${want}`);
+    }
+    const lightOverBlack = await glass('#000000', 0, 1);
+    assert.equal(lightOverBlack.glyph, '27 27 27', 'light mode keeps dark icons over a black page');
+    assert.equal(lightOverBlack.ink, '255 255 255', 'while the clock turns white over it');
+    const darkOverWhite = await glass('#ffffff', 1, 0);
+    assert.equal(darkOverWhite.glyph, '255 255 255', 'dark mode keeps white icons over a white page');
+    assert.equal(darkOverWhite.ink, '0 0 0', 'while the clock stays black over it');
   } finally {
     await browser.close();
   }

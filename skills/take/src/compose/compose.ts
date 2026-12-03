@@ -208,6 +208,7 @@ export async function compose({ capture, out, theme: themeName = 'default', appe
         caret: caretOnFrame(log, theme, f),
         finger: fingerAt(log, look.finger, f),
         dark: ease(inks[g].amount + (inks[0].amount - inks[g].amount) * loop),
+        tone: appearance === 'dark' ? 1 : 0,
         lift: keyboard.lift,
         bar: safariAt(log, f, loop),
         chin: chinAt(log, f),
