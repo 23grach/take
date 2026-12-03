@@ -3,9 +3,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { doctor } from './doctor.ts';
 import { loadTake, problems, readyTake } from './take/load.ts';
-import { record } from './drivers/web/record.ts';
+import { readCaptureFiles, record } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
-import type { Mode } from './drivers/web/capture.ts';
+import type { CaptureInfo, Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
 import { lookedAs, themeProblem } from './compose/themes.ts';
@@ -13,7 +13,7 @@ import { check, formatCheckReport } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
-import { DEFAULTS, isLoginName, type Appearance } from './take/format.ts';
+import { DEFAULTS, isLoginName } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
@@ -243,14 +243,13 @@ function logoutCommandLine(): number {
 
 async function composeCommand(): Promise<number> {
   if (!file) return fail('take compose: give a capture folder, e.g. take compose takes/create-project/capture');
-  if (!existsSync(path.join(file, 'capture.json'))) return fail(`take compose: no capture.json in ${file}. Record first: take record <take.json>`);
   const takeDir = path.dirname(path.resolve(file));
   const out = outFlag ?? videoFile(takeDir);
-  let captured: { theme?: string; appearance?: Appearance };
+  let captured: CaptureInfo;
   try {
-    captured = JSON.parse(readFileSync(path.join(file, 'capture.json'), 'utf8'));
-  } catch {
-    return fail(`take compose: ${path.join(file, 'capture.json')} is unreadable. Record again: take record <take.json>`);
+    captured = readCaptureFiles(file).info;
+  } catch (e) {
+    return fail(`✗ take compose: ${(e as Error).message}`);
   }
   const theme = themeFlag ?? captured.theme ?? DEFAULTS.theme;
   const problem = themeProblem(theme) ?? ffmpegProblem();

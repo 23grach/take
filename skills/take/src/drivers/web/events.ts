@@ -44,8 +44,10 @@ export interface StepLog {
   waitedFor?: Box;
 }
 
+export const CAPTURE_FORMAT = 1;
+
 export interface EventLog {
-  version: 0;
+  version: typeof CAPTURE_FORMAT;
   title: string;
   url: string;
   address: string;

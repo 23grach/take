@@ -5,6 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
+import { readCaptureFiles } from '../drivers/web/record.ts';
 import { DEFAULTS, type Appearance } from '../take/format.ts';
 import { stageHtml, themeFor, type Theme } from './stage.ts';
 import { stageLayout } from './stage-layout.ts';
@@ -197,15 +198,9 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
     const { log, frames, ended } = await follow.wait(1);
     return { log, recorded: frames, ended, info: { fps: log.fps, frames: [], ...(log.focus ? { shows: log.focus } : {}) } };
   }
-  const info = JSON.parse(fs.readFileSync(path.join(capture, 'capture.json'), 'utf8'));
-  const log: EventLog = JSON.parse(fs.readFileSync(path.join(capture, 'events.json'), 'utf8'));
-  log.device ??= 'desktop';
-  if (recordedByOlderTake(log)) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
+  const { info, log } = readCaptureFiles(capture);
   return { log, info, recorded: 0, ended: true };
 }
-
-const recordedByOlderTake = (log: EventLog) =>
-  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && log.safari !== false && (!log.tops || !log.folds));
 
 async function openStagePages(launches: Promise<Browser>[], browsers: Browser[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
   const started = await Promise.allSettled(

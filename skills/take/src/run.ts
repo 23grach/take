@@ -119,7 +119,7 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
 
   const loop = take.loop !== 'none';
   const report = check(video, { loop, pageVideos: recorded && pageVideoAreas(recorded.events, options.theme), exactFrames: mode === 'studio' });
-  const matches = mode === 'studio' && recorded ? compareWithRehearsal(capture, recorded.events, probeDir(file), file) : undefined;
+  const matches = mode === 'studio' && recorded ? compareWithRehearsal(capture, recorded, probeDir(file), file) : undefined;
   if (mode === 'studio' && !matches)
     report.findings.push({ name: 'rehearsal', status: 'warn', detail: 'not compared with the rehearsal: the last probe of this take.json failed, is older than it, or has other steps; probe it again to compare' });
   if (matches) {

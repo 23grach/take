@@ -10,7 +10,7 @@ import { TakeError } from './take-error.ts';
 import { pageOutline } from '../../probe/outline.ts';
 import { realtimeClock, wallPacedClock } from './clock.ts';
 import { hideCaret } from './caret.ts';
-import type { EventLog } from './events.ts';
+import { CAPTURE_FORMAT, type EventLog } from './events.ts';
 import { catchSound, type SoundCatcher } from './sound.ts';
 import { isolate } from './focus.ts';
 import { focusLook } from '../../compose/themes.ts';
@@ -44,6 +44,20 @@ export function commitCapture(out: string) {
 }
 
 export const discardRecording = (out: string) => fs.rmSync(stagingDir(out), { recursive: true, force: true });
+
+export function readCaptureFiles(dir: string): { info: CaptureInfo; log: EventLog } {
+  const record = 'Record it: take record <take.json>';
+  if (!fs.existsSync(path.join(dir, 'capture.json'))) throw new Error(`no capture.json in ${dir}. ${record}`);
+  let info: CaptureInfo, log: EventLog;
+  try {
+    info = JSON.parse(fs.readFileSync(path.join(dir, 'capture.json'), 'utf8'));
+    log = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8'));
+  } catch {
+    throw new Error(`${dir} is unreadable or half written. ${record}`);
+  }
+  if (info.version !== CAPTURE_FORMAT || log.version !== CAPTURE_FORMAT) throw new Error(`${dir} was recorded by an older version of Take. ${record}`);
+  return { info, log };
+}
 
 export interface Recording {
   capture: CaptureInfo;
@@ -120,7 +134,7 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
     const info = await recorder.finish();
     const warnings = (await sound?.finish(out)) ?? [];
     if (recorder.videos?.length) events.videos = recorder.videos;
-    const capture: CaptureInfo = { version: 0, ...info, size: info.shows && look ? look.light.size : size, theme: take.theme, ...(take.target.appearance ? { appearance: take.target.appearance } : {}), renderSeconds: +((performance.now() - t0) / 1000).toFixed(2), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
+    const capture: CaptureInfo = { version: CAPTURE_FORMAT, ...info, size: info.shows && look ? look.light.size : size, theme: take.theme, ...(take.target.appearance ? { appearance: take.target.appearance } : {}), renderSeconds: +((performance.now() - t0) / 1000).toFixed(2), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
     fs.writeFileSync(path.join(out, 'capture.json'), JSON.stringify(capture, null, 1));
     fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify(events));
     return { capture, events, warnings };

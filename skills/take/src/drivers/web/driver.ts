@@ -3,7 +3,7 @@ import { shownAddress } from '../../take/address.ts';
 import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
 import type { Clock } from './clock.ts';
 import { cursorReader } from './cursor.ts';
-import type { Box, EventLog, StepLog } from './events.ts';
+import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
 import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
@@ -61,7 +61,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     onFrame,
   };
   const eventLog: EventLog = {
-    version: 0,
+    version: CAPTURE_FORMAT,
     title: take.title,
     url: take.target.url,
     address: shownAddress(take.target),

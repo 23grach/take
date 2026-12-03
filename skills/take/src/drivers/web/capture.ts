@@ -5,7 +5,7 @@ import type { Clock } from './clock.ts';
 import { realtimeClock } from './clock.ts';
 import { downloadsDone, giveUpDownloads } from './browser.ts';
 import { stepMedia, watchMedia, type Played } from './media.ts';
-import type { Box } from './events.ts';
+import type { Box, CAPTURE_FORMAT } from './events.ts';
 import { clipToViewport } from './focus.ts';
 import type { SoundCatcher } from './sound.ts';
 import type { Appearance } from '../../take/format.ts';
@@ -13,7 +13,7 @@ import type { Appearance } from '../../take/format.ts';
 export type Mode = 'studio' | 'live';
 
 export interface CaptureInfo {
-  version: 0;
+  version: typeof CAPTURE_FORMAT;
   mode: Mode;
   fps: number;
   size: [number, number];
