@@ -885,7 +885,7 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
         return { lens: [px[0], px[1], px[2]], glyph: rgb(getComputedStyle(field).color), ink: rgb(getComputedStyle(document.querySelector('.status')!).color) };
       }, { color, tone, dark });
     const safari: [string, number, number[]][] = [
-      ['#ffffff', 0, [250, 250, 250]],
+      ['#ffffff', 0, [253, 253, 253]],
       ['#666666', 0, [183, 183, 183]],
       ['#1a1a1a', 0, [145, 145, 145]],
       ['#000000', 0, [134, 134, 134]],
@@ -893,7 +893,7 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
       ['#ffffff', 1, [182, 182, 182]],
       ['#666666', 1, [118, 118, 118]],
       ['#1a1a1a', 1, [56, 56, 56]],
-      ['#000000', 1, [34, 34, 34]],
+      ['#000000', 1, [32, 32, 32]],
     ];
     for (const [color, tone, want] of safari) {
       const { lens } = await glass(color, tone, 1 - tone);
@@ -905,6 +905,51 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
     const darkOverWhite = await glass('#ffffff', 1, 0);
     assert.equal(darkOverWhite.glyph, '255 255 255', 'dark mode keeps white icons over a white page');
     assert.equal(darkOverWhite.ink, '0 0 0', 'while the clock stays black over it');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Safari\'s glass shades smoothly from top to bottom, the same on the bar and above the keyboard: a shallow dip near the top in light, a rim in dark', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const rows = (color: string, tone: number, glass: string) =>
+      page.evaluate(async ({ color, tone, glass }) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 8, 8);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color }] } },
+          caret: null,
+          finger: null,
+          dark: 1 - tone,
+          tone,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 1, opacity: 1, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
+          address: 'example.com',
+          chin: null,
+        });
+        const lens = document.querySelector(`#${glass} canvas`) as HTMLCanvasElement;
+        const column = lens.getContext('2d')!.getImageData(Math.round(lens.width * 0.6), 0, 1, lens.height).data;
+        const box = lens.getBoundingClientRect(), own = document.getElementById(glass)!.getBoundingClientRect();
+        return [0.1, 0.17, 0.25, 0.33, 0.5, 0.8, 0.9, 0.95].map((at) => column[4 * Math.round(((own.top - box.top + at * own.height) / box.height) * lens.height)]);
+      }, { color, tone, glass });
+    const safari: [string, number, number[]][] = [
+      ['#ffffff', 0, [250, 249, 249, 251, 253, 253, 253, 253]],
+      ['#000000', 1, [34, 31, 31, 32, 32, 32, 34, 37]],
+    ];
+    for (const [color, tone, want] of safari) for (const glass of ['field', 'accessory']) {
+      const got = await rows(color, tone, glass);
+      assert.ok(got.every((v, i) => Math.abs(v - want[i]) <= 1), `${tone ? 'dark' : 'light'} ${glass} glass over ${color}, at 10% … 95% down: ${got} instead of Safari's ${want}`);
+    }
   } finally {
     await browser.close();
   }
