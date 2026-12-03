@@ -94,3 +94,13 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
     pageTop: PHONE.pageTop,
   };
 }
+
+export function plainPhoneLayout(): PhoneLayout {
+  const [width, height] = PHONE.screen;
+  return {
+    left: 0, top: 0, width, height,
+    screenLeft: 0, screenTop: 0, screenWidth: width, screenHeight: height, screenRadius: 0,
+    contentLeft: 0, contentTop: 0, k: 1,
+    pageTop: 0,
+  };
+}

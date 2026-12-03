@@ -1,6 +1,7 @@
 import type { FocusLook } from '../drivers/web/focus.ts';
 import type { EventLog } from '../drivers/web/events.ts';
-import { phoneLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
+import { phoneLayout, plainPhoneLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
+import { PHONE, PLAIN_PHONE_SCALE } from '../take/format.ts';
 import { focusLayout, layout, type Layout, type Theme } from './stage.ts';
 import { focusLook, phoneLook } from './themes.ts';
 
@@ -12,7 +13,7 @@ interface StageSize {
 
 type StageLayout = StageSize &
   (
-    | { phone: PhoneTheme; box: PhoneLayout; focus?: undefined }
+    | { phone: PhoneTheme; phoneDir: string; safari: boolean; box: PhoneLayout; focus?: undefined }
     | { phone?: undefined; box: Layout; focus?: { light: FocusLook; dark: FocusLook } }
   );
 
@@ -22,11 +23,15 @@ export function stageLayout(log: Pick<EventLog, 'device' | 'viewport' | 'focus'>
     const size = focus.light.size;
     return { size, output: size, scale: 1, focus, box: focusLayout(log.viewport, log.focus, size) };
   }
-  const { size, output } = theme.stage;
-  const scale = output[0] / size[0];
   if (log.device === 'phone') {
-    const phone = phoneLook(theme, themeName);
-    return { size, output, scale, phone, box: phoneLayout(theme, phone, log.viewport) };
+    const { phone, dir: phoneDir, safari } = phoneLook(themeName);
+    if (!safari) {
+      const size = PHONE.screen;
+      return { size, output: [size[0] * PLAIN_PHONE_SCALE, size[1] * PLAIN_PHONE_SCALE], scale: PLAIN_PHONE_SCALE, phone, phoneDir, safari, box: plainPhoneLayout() };
+    }
+    const { size, output } = theme.stage;
+    return { size, output, scale: output[0] / size[0], phone, phoneDir, safari, box: phoneLayout(theme, phone, log.viewport) };
   }
-  return { size, output, scale, box: layout(theme, log.viewport) };
+  const { size, output } = theme.stage;
+  return { size, output, scale: output[0] / size[0], box: layout(theme, log.viewport) };
 }

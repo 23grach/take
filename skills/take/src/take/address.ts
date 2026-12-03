@@ -12,7 +12,7 @@ export function isLocalUrl(url: string): boolean {
 }
 
 export function addressWarning(target: WebTarget): string | undefined {
-  if (target.address !== undefined || !isLocalUrl(target.url)) return undefined;
+  if (target.address !== undefined || target.safari === false || !isLocalUrl(target.url)) return undefined;
   return `no address: the app runs at ${new URL(target.url).host}, which isn't shown, so the address bar will be blank. Add the product's domain as target.address, e.g. "boards.app"`;
 }
 

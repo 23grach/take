@@ -16,6 +16,7 @@ export interface LaunchOptions {
   viewport?: { width: number; height: number };
   scale?: number;
   device?: Device;
+  safari?: boolean;
   headed?: boolean;
   login?: SavedLogin;
   args?: string[];
@@ -26,6 +27,7 @@ export async function launch({
   viewport = { width: 1440, height: 900 },
   scale = 1,
   device = 'desktop',
+  safari = true,
   headed = false,
   login,
   args = [],
@@ -49,7 +51,7 @@ export async function launch({
     ...(login ? { storageState: login.state } : {}),
   });
   await applyHarden(context);
-  if (phone) await actLikeIPhone(context);
+  if (phone) await actLikeIPhone(context, safari);
   return { browser, context, userAgent };
 }
 
@@ -76,10 +78,10 @@ export const VISIBLE_NOTE = "the site refused Take's hidden browser (error 403),
 async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[], quietMs: number): Promise<{ browser: Browser; page: Page }> {
   const [width, height] = take.target.viewport;
   const login = savedLogin(take);
-  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, headed, login, args, appearance: take.target.appearance });
+  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, safari: take.target.safari ?? true, headed, login, args, appearance: take.target.appearance });
   const page = await context.newPage();
   await hardenClientHints(context, page, userAgent);
-  if (take.target.device === 'phone') await rewriteSafariUnits(page);
+  if (take.target.device === 'phone' && take.target.safari !== false) await rewriteSafariUnits(page);
   const errors: string[] = [];
   const onError = (e: Error) => void (breaksApp(e, page.url()) && errors.push(e.message));
   page.on('pageerror', onError);

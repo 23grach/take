@@ -34,7 +34,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
 }
 
 function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
-  const phone = glass && phoneTrack(glass);
+  const phone = glass && phoneTrack(glass, { safari: take.target.safari ?? true, keys: take.target.keyboard ?? true });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
     take,
@@ -78,7 +78,8 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     marks: s.marks,
     loop: take.loop,
     urls: s.urls,
-    ...(phone ? { keyboard: phone.keyboard, tops: phone.tops, chins: phone.chins, folds: phone.folds } : {}),
+    ...(phone?.keys ? { keyboard: phone.keyboard } : {}),
+    ...(phone?.safari ? { tops: phone.tops, chins: phone.chins, folds: phone.folds } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
     ...(focus ? { focus } : {}),

@@ -91,7 +91,7 @@ export function composeWorkers(frames: number, cpus = os.availableParallelism(),
 }
 
 export async function compose({ capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow, workers: asked }: ComposeOptions): Promise<ComposeResult> {
-  const { theme: base, dir: themeDir } = loadTheme(themeName);
+  const { theme: base, dir: ownDir } = loadTheme(themeName);
   const t0 = performance.now();
   const workers = asked ?? (follow ? Math.min(2, composeWorkers(Infinity)) : undefined);
   const launches = follow ? Array.from({ length: workers! }, () => launchBrowser({ args: ARGS })) : [];
@@ -109,11 +109,14 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   let { recorded, ended } = source;
   const theme = themeFor(base, start);
   const stage = stageLayout(log, theme, themeName);
+  if (stage.phone && log.viewport[1] !== phonePage(stage.safari)[1])
+    throw new Error(`${capture} was recorded for ${stage.safari ? 'the plain phone look' : "the phone look with Safari's bars"}; record it again with the "${themeName}" theme`);
+  const themeDir = stage.phone ? stage.phoneDir : ownDir;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
   const bare = stage.focus && { size: stage.focus.light.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = stage.phone
-    ? phoneStageHtml(theme, stage.phone, themeDir, stage.box, log.viewport, shown)
+    ? phoneStageHtml(theme, stage.phone, themeDir, stage.box, log.viewport, shown, stage.safari)
     : log.appearances && base.dark
       ? stageHtml(base, shown, stage.box, art, themeDir, themeFor(base, 'dark'), bare)
       : stageHtml(theme, shown, stage.box, art, themeDir, undefined, bare);
@@ -137,7 +140,7 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     const queues: Promise<unknown>[] = pages.map(() => Promise.resolve());
     const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = queues[i].then(() => fn(page))));
     const frame = { log, theme, info: info as CaptureInfo, shown };
-    const stateAt = stage.phone ? phoneStates(frame, stage.phone, appearance, pages[0]) : desktopStates(frame, start, art, onEvery);
+    const stateAt = !stage.phone ? desktopStates(frame, start, art, onEvery) : stage.safari ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
     const draw = (f: number): Promise<Buffer> => {
       const state = stateAt(f);
       const i = (f - first) % pages.length;
@@ -204,7 +207,7 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
 }
 
 const recordedByOlderTake = (log: EventLog) =>
-  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && (!log.tops || !log.folds || log.viewport[1] !== phonePage()[1]));
+  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && log.viewport[1] === phonePage()[1] && (!log.tops || !log.folds));
 
 async function openStagePages(launches: Promise<Browser>[], browsers: Browser[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
   const started = await Promise.allSettled(
@@ -286,6 +289,26 @@ function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme,
       chin: chinAt(log, f),
       keyboard,
       address: addressAt(log, theme, shown, f),
+    };
+  };
+}
+
+function plainPhoneStates({ log, theme, info }: FrameSource, look: PhoneTheme, appearance: Appearance | undefined) {
+  const noBand = { pieces: [] };
+  return (f: number) => {
+    const keyboard = keyboardAt(log, look.keyboard, f, loopProgress(log, theme, f));
+    const footage = footageAt(info, log, theme, f);
+    return {
+      footage: { ...footage, band: noBand, fade: footage.fade && { ...footage.fade, band: noBand } },
+      caret: caretOnFrame(log, theme, f),
+      finger: fingerAt(log, look.finger, f),
+      dark: 0,
+      tone: appearance === 'dark' ? 1 : 0,
+      lift: keyboard.lift,
+      bar: 0,
+      chin: null,
+      keyboard,
+      address: '',
     };
   };
 }

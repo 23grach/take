@@ -83,7 +83,7 @@ export async function keyboardUp(s: PerformState, t: Target | undefined) {
   const give = s.clock.frame + limit(s, PACING.find);
   for (;;) {
     const opened = s.phone ? keyboardOpenedAt(s.phone) : null;
-    if (opened !== null && s.clock.frame >= opened + KEYBOARD_SLIDE) return;
+    if (opened !== null && s.clock.frame >= opened + (s.phone!.keys ? KEYBOARD_SLIDE : 0)) return;
     if (s.clock.frame >= give)
       throw new TakeError(s.current, `the keyboard didn't come up: ${t ? `${describe(t)} doesn't take text` : 'no text field has focus'}; on a phone, typing goes into the focused text field`);
     await idle(s);
