@@ -324,7 +324,7 @@ interface SafariFrame {
 export const SAFARI_BAR_OPEN: SafariBar = { fold: 0, folded: false, scrollY: 0, driven: false, ended: false, slide: null };
 
 export function nextSafariBar(bar: SafariBar, now: SafariFrame): SafariBar {
-  const { follow, commit, settle, spring } = PHONE.fold;
+  const { follow, unfold, commit, settle, spring } = PHONE.fold;
   const dy = now.scrollY - bar.scrollY;
   const driven = now.touching || now.swiping || (bar.driven && dy !== 0);
   const atEnd = now.scrollY > 0 && now.scrollY + safariInnerHeight(bar.fold) >= now.scrollHeight - 2;
@@ -339,7 +339,7 @@ export function nextSafariBar(bar: SafariBar, now: SafariFrame): SafariBar {
     if (folded || (fold > 0 && !slide)) settleTo(false);
   } else if (driven && dy && (!slide || against(slide))) {
     slide = null;
-    fold = Math.min(1, Math.max(0, fold + dy / follow));
+    fold = Math.min(1, Math.max(0, fold + dy / (folded ? unfold : follow)));
     if (!folded && fold >= commit) settleTo(true);
     else if (folded && fold <= 1 - commit) settleTo(false);
   } else if (!driven && !slide && fold !== +folded) settleTo(folded, spring);

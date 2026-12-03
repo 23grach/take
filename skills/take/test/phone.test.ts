@@ -290,13 +290,22 @@ test('let go before that point and the Safari bar springs back open in about 0.3
   assert.ok(Math.abs(open - 9 - frames(PHONE.fold.spring)) <= 1, `back open ${open - 9} frames after the finger lifts`);
 });
 
-test('scrolling up opens a folded Safari bar the same way: it follows the finger, then opens on its own', () => {
-  const moves = [...drag(0, 400, 20), ...hold(400, 30), ...drag(400, 340, 1), ...hold(340, 30)];
-  const fold = barTrack(moves);
-  const up = moves.findIndex((m) => m.scrollY === 399);
-  assert.equal(fold[up - 1], 1);
-  assert.ok(Math.abs(fold[up + 9] - (1 - 10 / PHONE.fold.follow)) < 0.01, `10 pt up the bar is ${fold[up + 9]} folded`);
-  assert.equal(fold.at(-1), 0);
+test('a folded Safari bar follows a scroll up at half the pace and opens only after about 70 pt, as in Safari', () => {
+  const folded = [...drag(0, 400, 20), ...hold(400, 30)];
+  const up = (by: number) => barTrack([...folded, ...drag(400, 400 - by, 1), ...hold(400 - by, 30, {})]);
+  const fold = up(60);
+  assert.equal(fold[folded.length - 1], 1);
+  const bar = (pt: number) => Math.round((1 - fold[folded.length + pt - 1]) * (PHONE.innerHeight.folded - PHONE.innerHeight.open));
+  assert.ok(Math.abs(bar(40) - 9) <= 1, `40 pt up the bar has opened ${bar(40)} pt, Safari 9`);
+  assert.ok(Math.abs(bar(60) - 13) <= 1, `60 pt up the bar has opened ${bar(60)} pt, Safari 13`);
+  assert.equal(fold.at(-1), 1, '60 pt up and let go, it folds again');
+  assert.equal(up(75).at(-1), 0, '75 pt up it opens');
+});
+
+test('an open Safari bar pulled down a little comes back up at the same pace', () => {
+  const fold = barTrack([...drag(0, 25, 1), ...drag(25, 0, 1)]);
+  assert.ok(Math.abs(fold[24] - 25 / PHONE.fold.follow) < 0.01);
+  assert.ok(fold.at(-1)! < 0.001, `back to ${fold.at(-1)}`);
 });
 
 test('a page that can\'t scroll never folds the Safari bar, and nor does the page scrolling itself', () => {
@@ -754,6 +763,38 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
         assert.equal(Math.max(big.opacity, small.opacity), 1, `${address}: at ${at} one label is fully inked, so the address never turns grey: ${big.opacity} ${small.opacity}`);
       }
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Safari\'s bar leaves "www." off the domain, before and after the page moves to another site', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'www.example.com/iphone');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const labels = () => page.$$eval('#field .address', (els) => els.map((el) => el.textContent));
+    assert.deepEqual(await labels(), ['example.com', 'example.com']);
+    await page.evaluate(async () => {
+      const blank = document.createElement('canvas');
+      blank.width = blank.height = 8;
+      await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+        footage: { src: blank.toDataURL(), band: { pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
+        caret: null,
+        finger: null,
+        dark: 0,
+        tone: 0,
+        lift: 0,
+        bar: 0,
+        keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
+        address: 'www.other.org/pricing',
+        chin: null,
+      });
+    });
+    assert.deepEqual(await labels(), ['other.org', 'other.org']);
   } finally {
     await browser.close();
   }
