@@ -41,9 +41,9 @@ export type Step = Common &
 const MAX_CLICKS = 20;
 
 const DEVICES = ['desktop', 'phone'] as const;
-type TakeDevice = (typeof DEVICES)[number];
-export type Device = TakeDevice | 'plain-phone';
-export const onPhone = (device: Device) => device !== 'desktop';
+export type Device = (typeof DEVICES)[number];
+
+export type Frame = 'safari' | 'plain';
 
 const APPEARANCES = ['light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];
@@ -66,6 +66,7 @@ export interface WebTarget {
   appearance?: Appearance;
   focus?: Focus;
   keyboard?: false;
+  frame: Frame;
 }
 
 export interface Take {
@@ -89,7 +90,7 @@ export const DEFAULTS = {
   theme: 'default',
   loop: 'crossfade-to-start' as const,
   sound: true,
-  cps: { desktop: 14, phone: 7 } satisfies Record<TakeDevice, number>,
+  cps: { desktop: 14, phone: 7 } satisfies Record<Device, number>,
   timeout: 10_000,
   room: 48,
 };
@@ -115,7 +116,7 @@ const LOOPS = ['crossfade-to-start', 'none'] as const;
 
 const appearanceChoice = () => APPEARANCES.map((a) => `"${a}"`).join(' or ');
 
-function checkStep(c: Checks, v: unknown, path: string, device: TakeDevice): Step | undefined {
+function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | undefined {
   if (!isObj(v)) return void c.fail(path, `must be an object such as { "do": "click", "target": … }, got ${show(v)}`);
   if (!('do' in v)) return void c.fail(path, `missing "do" (one of ${ACTIONS.join(', ')})`);
   const action = v.do;
@@ -180,7 +181,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: TakeDevice): Ste
   return out as unknown as Step;
 }
 
-function checkSteps(c: Checks, list: unknown[], name: string, device: TakeDevice): Step[] {
+function checkSteps(c: Checks, list: unknown[], name: string, device: Device): Step[] {
   const steps: Step[] = [];
   list.forEach((s, i) => {
     const out = checkStep(c, s, `${name}[${i}]`, device);
@@ -203,7 +204,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (!isObj(t)) return void c.fail('target', `must be an object such as { "kind": "web", "url": "http://localhost:3000" }, got ${show(t)}`);
   c.onlyKeys(t, 'target', TARGET_FIELDS);
   const device = t.device ?? 'desktop';
-  if (!DEVICES.includes(device as TakeDevice)) {
+  if (!DEVICES.includes(device as Device)) {
     const near = typeof device === 'string' ? closest(device, DEVICES) : undefined;
     c.fail('target.device', `must be ${DEVICES.map((d) => `"${d}"`).join(' or ')}, got ${show(device)}${near ? ` (did you mean "${near}"?)` : ''}`);
   }
@@ -233,6 +234,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   return {
     kind: 'web',
     device: phone ? 'phone' : 'desktop',
+    frame: 'safari',
     url: url ?? '',
     ...(typeof address === 'string' ? { address: address.trim() } : {}),
     viewport: viewport as [number, number],
@@ -278,7 +280,7 @@ export function validateTake(input: unknown): Result {
   c.optText(input, 'theme', 'take');
 
   const web = checkTarget(c, input.target);
-  const device: TakeDevice = web?.device === 'phone' ? 'phone' : 'desktop';
+  const device = web?.device ?? 'desktop';
 
   let setup: Step[] = [];
   if ('setup' in input) {

@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from 'playwright';
 import { shownAddress } from '../../take/address.ts';
-import { onPhone, showsNoCursor, type Step, type Take } from '../../take/format.ts';
+import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
 import type { Clock } from './clock.ts';
 import { cursorReader } from './cursor.ts';
 import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
@@ -34,7 +34,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
 }
 
 function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
-  const phone = glass && phoneTrack(glass, { safari: take.target.device === 'phone', keys: take.target.keyboard ?? true });
+  const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
     take,
@@ -67,6 +67,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     address: shownAddress(take.target),
     fps: clock.fps,
     device: take.target.device,
+    frame: take.target.frame,
     viewport: take.target.viewport,
     scale: take.target.scale,
     frames: clock.frame,
@@ -88,7 +89,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
 }
 
 export async function perform(page: Page, take: Take, clock: Clock, options: PerformOptions = {}): Promise<EventLog> {
-  const glass = onPhone(take.target.device) ? await page.context().newCDPSession(page) : undefined;
+  const glass = take.target.device === 'phone' ? await page.context().newCDPSession(page) : undefined;
   const s = startState(page, take, clock, glass, options);
   const onError = (e: Error) => void (breaksApp(e, page.url()) && s.pageErrors.push(e.message));
   page.on('pageerror', onError);

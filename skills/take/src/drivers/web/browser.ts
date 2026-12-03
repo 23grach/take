@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { launchBrowser } from '../../browser-binary.ts';
-import { onPhone, type Appearance, type Device, type Take } from '../../take/format.ts';
+import type { Appearance, Device, Frame, Take } from '../../take/format.ts';
 import { breaksApp } from './page-errors.ts';
 import { TakeError } from './take-error.ts';
 import { describeCondition, holds } from './targets.ts';
@@ -16,6 +16,7 @@ export interface LaunchOptions {
   viewport?: { width: number; height: number };
   scale?: number;
   device?: Device;
+  frame?: Frame;
   headed?: boolean;
   login?: SavedLogin;
   args?: string[];
@@ -26,6 +27,7 @@ export async function launch({
   viewport = { width: 1440, height: 900 },
   scale = 1,
   device = 'desktop',
+  frame = 'safari',
   headed = false,
   login,
   args = [],
@@ -37,7 +39,7 @@ export async function launch({
 }> {
   const extra = [...(scale > 1 ? [`--force-device-scale-factor=${scale}`] : []), ...args];
   const browser = await launchHardened({ headed, extra });
-  const phone = onPhone(device);
+  const phone = device === 'phone';
   const userAgent = phone ? IPHONE_USER_AGENT : login?.userAgent ?? chromeUserAgent(browser.version());
   const context = await browser.newContext({
     viewport,
@@ -49,7 +51,7 @@ export async function launch({
     ...(login ? { storageState: login.state } : {}),
   });
   await applyHarden(context);
-  if (phone) await actLikeIPhone(context, device === 'phone');
+  if (phone) await actLikeIPhone(context, frame === 'safari');
   return { browser, context, userAgent };
 }
 
@@ -76,10 +78,10 @@ export const VISIBLE_NOTE = "the site refused Take's hidden browser (error 403),
 async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[], quietMs: number): Promise<{ browser: Browser; page: Page }> {
   const [width, height] = take.target.viewport;
   const login = savedLogin(take);
-  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, headed, login, args, appearance: take.target.appearance });
+  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, frame: take.target.frame, headed, login, args, appearance: take.target.appearance });
   const page = await context.newPage();
   await hardenClientHints(context, page, userAgent);
-  if (take.target.device === 'phone') await rewriteSafariUnits(page);
+  if (take.target.device === 'phone' && take.target.frame === 'safari') await rewriteSafariUnits(page);
   const errors: string[] = [];
   const onError = (e: Error) => void (breaksApp(e, page.url()) && errors.push(e.message));
   page.on('pageerror', onError);

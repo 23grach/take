@@ -13,7 +13,7 @@ import { check, formatCheckReport } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
-import { DEFAULTS, isLoginName, onPhone } from './take/format.ts';
+import { DEFAULTS, isLoginName } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
@@ -161,7 +161,7 @@ function validateCommand(): number {
   const badTheme = themeProblem(result.take.theme);
   if (badTheme) return fail(`✗ ${file}: theme: ${badTheme}`);
   const take = lookedAs(result.take);
-  process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${onPhone(take.target.device) ? 'phone, ' : ''}${take.target.viewport.join('×')} at ${take.target.scale}×\n`);
+  process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${take.target.device === 'phone' ? 'phone, ' : ''}${take.target.viewport.join('×')} at ${take.target.scale}×\n`);
   const warning = addressWarning(take.target);
   if (warning) process.stdout.write(`⚠ ${warning}\n`);
   const name = take.target.login;

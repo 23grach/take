@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULTS, type Take } from '../take/format.ts';
+import { DEFAULTS, type Frame, type Take } from '../take/format.ts';
 import { PLAIN_PHONE_SCALE, phonePage } from '../take/phone-geometry.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import { themeFor, type Theme } from './stage.ts';
@@ -31,15 +31,17 @@ export function focusLook(name: string): { light: FocusLook; dark: FocusLook } {
   return { light, dark };
 }
 
-export function phoneLook(name: string): { phone: PhoneTheme; dir: string; safari: boolean } {
+export function phoneLook(name: string): { phone: PhoneTheme; dir: string; frame: Frame } {
   const own = loadTheme(name);
-  if (own.theme.phone) return { phone: own.theme.phone, dir: own.dir, safari: true };
+  if (own.theme.phone) return { phone: own.theme.phone, dir: own.dir, frame: own.theme.frame };
   const { theme, dir } = loadTheme(DEFAULTS.theme);
-  return { phone: theme.phone!, dir, safari: false };
+  return { phone: theme.phone!, dir, frame: own.theme.frame };
 }
 
 export function lookedAs(take: Take, name = take.theme): Take {
   const looked = { ...take, theme: name };
-  if (take.target.device !== 'phone' || themeProblem(name) || phoneLook(name).safari) return looked;
-  return { ...looked, target: { ...take.target, viewport: phonePage(false), scale: PLAIN_PHONE_SCALE, device: 'plain-phone' } };
+  if (themeProblem(name)) return looked;
+  const { frame } = loadTheme(name).theme;
+  if (take.target.device !== 'phone' || frame === 'safari') return { ...looked, target: { ...take.target, frame } };
+  return { ...looked, target: { ...take.target, viewport: phonePage(false), scale: PLAIN_PHONE_SCALE, frame } };
 }

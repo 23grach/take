@@ -1,6 +1,6 @@
 import type { Cursor } from './cursor.ts';
 import type { Caret } from './caret.ts';
-import type { Appearance, Device } from '../../take/format.ts';
+import type { Appearance, Device, Frame } from '../../take/format.ts';
 
 export interface Box {
   x: number;
@@ -53,6 +53,7 @@ export interface EventLog {
   address: string;
   fps: number;
   device: Device;
+  frame: Frame;
   viewport: [number, number];
   scale: number;
   frames: number;

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright';
-import { onPhone, type Take } from '../../take/format.ts';
+import type { Take } from '../../take/format.ts';
 import { openTake, untilReady } from './browser.ts';
 import { UNTHROTTLED } from '../../browser-binary.ts';
 import { alignFrameGrid, freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
@@ -105,7 +105,7 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
   try {
     signal?.throwIfAborted();
     await hideCaret(page);
-    const recorder: Recorder = mode === 'studio' ? await studio(page, out, cdp!, take.target.viewport, take.target.scale, { mobile: onPhone(take.target.device), sound }) : await live(page, out, size);
+    const recorder: Recorder = mode === 'studio' ? await studio(page, out, cdp!, take.target.viewport, take.target.scale, { mobile: take.target.device === 'phone', sound }) : await live(page, out, size);
     await recorder.warmup(WARMUP_MS);
     const drawn = async (ms: number) => {
       await recorder.warmup(ms);

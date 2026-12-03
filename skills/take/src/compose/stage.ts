@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CursorArt } from './cursor-art.ts';
 import type { PhoneTheme } from './phone.ts';
-import type { Appearance } from '../take/format.ts';
+import type { Appearance, Frame } from '../take/format.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
 
 export interface Theme {
+  frame: Frame;
   stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
   window: {
     radius: number;

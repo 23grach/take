@@ -51,11 +51,11 @@ test('in the plain look a phone page fills the whole 402×874 screen at 3×, and
   const phone = draft({ device: 'phone' });
   assert.ok(phone.ok);
   const plain = lookedAs(phone.take, 'plain').target;
-  assert.deepEqual([plain.viewport, plain.scale, plain.device], [[402, 874], 3, 'plain-phone']);
+  assert.deepEqual([plain.viewport, plain.scale, plain.frame], [[402, 874], 3, 'plain']);
   assert.deepEqual(lookedAs(phone.take, 'default').target, phone.take.target);
   const desktop = draft({});
   assert.ok(desktop.ok);
-  assert.deepEqual(lookedAs(desktop.take, 'plain').target, desktop.take.target);
+  assert.deepEqual(lookedAs(desktop.take, 'plain').target, { ...desktop.take.target, frame: 'plain' });
   const off = draft({ device: 'phone', keyboard: false });
   assert.ok(off.ok && off.take.target.keyboard === false);
   const on = draft({ device: 'phone', keyboard: true });
