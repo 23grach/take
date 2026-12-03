@@ -11,7 +11,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const $ = (id) => document.getElementById(id);
   const shot = $('shot'), fade = $('fade'), band = $('band'), bandFade = $('band-fade');
   const screen = $('screen'), scene = $('scene'), finger = $('finger'), field = $('field'), keys = $('keys'), keyboard = $('keyboard');
-  const back = $('back'), tabs = $('tabs'), word = $('word'), callout = $('callout'), chinBand = $('chin');
+  const back = $('back'), tabs = $('tabs'), callout = $('callout'), chinBand = $('chin'), pageEnd = $('floor');
   const big = field.querySelector('.address.big'), small = field.querySelector('.address.small');
   const fieldIcons = [...field.querySelectorAll('.icon')];
   const layouts = [...keyboard.querySelectorAll('.layout')];
@@ -225,6 +225,11 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     screen.style.setProperty('--dark', dark);
     screen.style.setProperty('--tone', tone);
     scene.style.transform = 'translateY(' + (-lift * k) + 'px)';
+    pageEnd.style.display = lift > 0 ? 'block' : 'none';
+    if (lift > 0) {
+      const ctx = fit(pageEnd);
+      ctx.drawImage(shot, 0, shot.naturalHeight - 1, shot.naturalWidth, 1, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
 
     const folded = Math.max(bar, kb.up);
     const w = lerp(218, pill, folded), h = lerp(48, 33, folded);
@@ -242,8 +247,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     keys.style.visibility = kb.up > 0 && kb.opacity > 0 ? 'visible' : 'hidden';
     keys.style.transform = 'translateY(' + (1 - kb.up) * ${sh - accessory + 20} + 'px)';
     keyboard.classList.toggle('shifted', kb.shift);
-    for (const l of layouts) l.style.display = l.dataset.layout === kb.layout ? 'flex' : 'none';
-    word.textContent = kb.word;
+    for (const l of layouts) l.style.display = l.dataset.layout === kb.layout ? 'flex' : '';
+    keyboard.dataset.language = kb.language;
     callout.style.display = 'none';
     for (const el of keyboard.querySelectorAll('.key.down')) el.classList.remove('down');
     const layout = layouts.find((l) => l.dataset.layout === kb.layout);

@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from 'playwright';
-import { PHONE, type Appearance, type Step, type Take, type Target } from '../../take/format.ts';
+import { PHONE, type Appearance, type Take, type Target } from '../../take/format.ts';
 import { measureCaret, type Caret } from './caret.ts';
 import type { Clock } from './clock.ts';
 import { sameCursor, type Cursor, type cursorReader } from './cursor.ts';
@@ -7,9 +7,9 @@ import type { Event, EventLog, KeyboardUp, PageTop, StepLog } from './events.ts'
 import { fits, round, type Point, type Span } from './geometry.ts';
 import { pageChin } from './page-chin.ts';
 import { pageTop } from './page-top.ts';
-import { PACING, frames } from './pacing.ts';
-import { describe, locate } from './targets.ts';
-import { nextSafariBar, safariInnerHeight, type SafariBar } from '../../compose/phone.ts';
+import { PACING, ease, frames } from './pacing.ts';
+import { describe } from './targets.ts';
+import { KEYBOARD_SLIDE, nextSafariBar, SAFARI_BAR_OPEN, safariInnerHeight, type SafariBar } from '../../compose/phone.ts';
 import { resizeSafariWindow, safariUnitsSettled } from './safari-window.ts';
 import { TakeError } from './take-error.ts';
 
@@ -29,6 +29,7 @@ export interface PerformState {
   waited: number;
   keyboardDisagrees: number;
   reachLift: number | null;
+  scrolledForField: number;
   innerHeight: number;
   path: Point[];
   events: Event[];
@@ -50,8 +51,7 @@ export interface PerformState {
 }
 
 const KEYBOARD_DEBOUNCE = 2;
-const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop - PHONE.keyboard.clearance;
-const BEFORE_NEXT_TAP = new Set<Step['do']>(['type', 'press', 'hold', 'wait']);
+const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop;
 
 export function focusedField(): Span | null {
   let el = document.activeElement as HTMLElement | null;
@@ -64,10 +64,54 @@ export function focusedField(): Span | null {
   return [r.top, r.bottom];
 }
 
-export function keyboardLift(field: Span, next?: Span): number {
-  const both: Span = next ? [Math.min(field[0], next[0]), Math.max(field[1], next[1])] : field;
-  const bottom = both[1] - both[0] <= ABOVE_KEYBOARD ? both[1] : field[1];
-  return Math.round(Math.min(ABOVE_KEYBOARD, Math.max(0, bottom - ABOVE_KEYBOARD)));
+export function keyboardLift(field: Span): number {
+  return Math.round(Math.min(ABOVE_KEYBOARD, Math.max(0, field[1] + PHONE.keyboard.clearance - ABOVE_KEYBOARD)));
+}
+
+interface FieldRoom {
+  centre: number;
+  up: number;
+  down: number;
+  bottom: number;
+}
+
+function fieldRoom(): FieldRoom | null {
+  let el = document.activeElement as HTMLElement | null;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const root = document.scrollingElement!;
+  let [up, down, pinned] = [0, 0, false];
+  for (let e = el.parentElement; e && e !== root && e !== document.body && !pinned; e = e.parentElement) {
+    const style = getComputedStyle(e);
+    pinned = style.position === 'fixed';
+    if (!/(auto|scroll|overlay)/.test(style.overflowY) || e.scrollHeight <= e.clientHeight) continue;
+    up += e.scrollTop;
+    down += e.scrollHeight - e.clientHeight - e.scrollTop;
+  }
+  if (!pinned) [up, down] = [up + root.scrollTop, down + root.scrollHeight - root.clientHeight - root.scrollTop];
+  return { centre: (r.top + r.bottom) / 2, up, down: Math.max(0, down), bottom: root.scrollHeight - root.scrollTop };
+}
+
+function scrollField(by: number): number {
+  let el = document.activeElement as HTMLElement | null;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
+  const root = document.scrollingElement!;
+  const chain: Element[] = [];
+  let pinned = false;
+  for (let e = el?.parentElement; e && e !== root && e !== document.body && !pinned; e = e.parentElement) {
+    const style = getComputedStyle(e);
+    pinned = style.position === 'fixed';
+    if (/(auto|scroll|overlay)/.test(style.overflowY) && e.scrollHeight > e.clientHeight) chain.push(e);
+  }
+  if (!pinned) chain.push(root);
+  let moved = 0;
+  for (const e of chain) {
+    const before = e.scrollTop;
+    e.scrollTo({ top: before + by - moved, behavior: 'instant' });
+    moved += e.scrollTop - before;
+  }
+  return moved;
 }
 
 export async function tick(s: PerformState) {
@@ -118,7 +162,9 @@ async function followFold(s: PerformState) {
   const { frame } = s.clock;
   const top = s.tops.at(-1)?.[1];
   const lastScroll = s.events.findLast((e) => e.type === 'scroll')?.frame ?? -Infinity;
-  if (top) s.bar = nextSafariBar(s.bar, { frame, scrollY: top.scrollY, scrollHeight: top.scrollHeight, touching: s.touching, swiping: lastScroll >= frame - 3 });
+  const opened = keyboardNow(s) ? s.keyboard.findLast(([, up], i) => up && !s.keyboard[i - 1]?.[1])![0] : null;
+  if (top && opened !== null) s.bar = frame >= opened + KEYBOARD_SLIDE ? { ...SAFARI_BAR_OPEN, scrollY: top.scrollY } : { ...s.bar, scrollY: top.scrollY, driven: false, slide: null };
+  else if (top) s.bar = nextSafariBar(s.bar, { frame, scrollY: top.scrollY, scrollHeight: top.scrollHeight, touching: s.touching, swiping: lastScroll >= frame - 3 });
   const fold = Math.round(s.bar.fold * 1e4) / 1e4;
   if ((s.folds.at(-1)?.[1] ?? 0) !== fold) s.folds.push([frame, fold]);
   const height = safariInnerHeight(fold);
@@ -135,23 +181,27 @@ async function followKeyboard(s: PerformState) {
   const now = keyboardNow(s);
   if (field !== null && now && s.reachLift === null) {
     const opening = keyboard.at(-1)!;
-    if (!keyboard.at(-2)?.[1] && clock.frame < opening[0] + frames(PHONE.keyboard.slide)) opening[1] = { lift: keyboardLift(field, await nextTap(s)) };
+    const k = clock.frame - opening[0] + 1;
+    if (!keyboard.at(-2)?.[1] && k <= KEYBOARD_SLIDE) opening[1] = { lift: await centreField(s, k) };
     else if (!fits(field[0], field[1] - field[0], [now.lift, now.lift + ABOVE_KEYBOARD])) keyboard.push([clock.frame, { lift: keyboardLift(field) }]);
   }
   if ((field !== null) === !!now) return void (s.keyboardDisagrees = 0);
   if (++s.keyboardDisagrees < KEYBOARD_DEBOUNCE) return;
   s.keyboardDisagrees = 0;
   s.reachLift = null;
-  keyboard.push([clock.frame, field === null ? null : { lift: keyboardLift(field, await nextTap(s)) }]);
+  s.scrolledForField = 0;
+  keyboard.push([clock.frame, field === null ? null : { lift: await centreField(s, 1) }]);
 }
 
-async function nextTap(s: PerformState): Promise<Span | undefined> {
-  const next = s.take.steps.slice(s.current + 1).find((step) => !BEFORE_NEXT_TAP.has(step.do));
-  if (next?.do !== 'click' || Array.isArray(next.target)) return undefined;
-  const loc = locate(s.page, next.target).filter({ visible: true });
-  if ((await loc.count().catch(() => 0)) !== 1) return undefined;
-  const b = await loc.boundingBox().catch(() => null);
-  return b && b.y >= 0 && b.y + b.height <= s.viewport[1] ? [b.y, b.y + b.height] : undefined;
+async function centreField(s: PerformState, k: number): Promise<number> {
+  const room = await s.page.evaluate(fieldRoom).catch(() => null);
+  if (!room) return 0;
+  const wanted = room.centre - ABOVE_KEYBOARD / 2;
+  const scrolls = Math.min(room.down, Math.max(-room.up, wanted));
+  const goal = s.scrolledForField + scrolls;
+  s.scrolledForField += await s.page.evaluate(scrollField, goal * ease(k / KEYBOARD_SLIDE) - s.scrolledForField).catch(() => 0);
+  const tail = room.bottom - Math.max(0, scrolls) - ABOVE_KEYBOARD;
+  return Math.round(Math.max(0, Math.min(wanted - scrolls, tail)));
 }
 
 async function followChin(s: PerformState, frame: number) {

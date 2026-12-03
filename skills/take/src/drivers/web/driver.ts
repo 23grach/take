@@ -51,6 +51,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     waited: 0,
     keyboardDisagrees: 0,
     reachLift: null,
+    scrolledForField: 0,
     innerHeight: PHONE.innerHeight.open,
     path: [],
     events: [],

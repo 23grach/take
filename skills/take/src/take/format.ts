@@ -52,7 +52,7 @@ export const PHONE = {
   safariBar: 82,
   fold: { follow: 93, commit: 0.35, settle: 280, spring: 300 },
   chinFade: 70,
-  keyboard: { top: 434, accessory: 472, clearance: 16, slide: 350 },
+  keyboard: { top: 472.33, accessory: 515, panel: 573, clearance: 16, slide: 250 },
 };
 export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.pageTop];
 
