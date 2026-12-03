@@ -5,7 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
-import { DEFAULTS, phonePage, type Appearance } from '../take/format.ts';
+import { DEFAULTS, type Appearance } from '../take/format.ts';
 import { stageHtml, themeFor, type Theme } from './stage.ts';
 import { stageLayout } from './stage-layout.ts';
 import type { PhoneTheme } from './phone.ts';
@@ -109,8 +109,6 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   let { recorded, ended } = source;
   const theme = themeFor(base, start);
   const stage = stageLayout(log, theme, themeName);
-  if (stage.phone && log.viewport[1] !== phonePage(stage.safari)[1])
-    throw new Error(`${capture} was recorded for ${stage.safari ? 'the plain phone look' : "the phone look with Safari's bars"}; record it again with the "${themeName}" theme`);
   const themeDir = stage.phone ? stage.phoneDir : ownDir;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
@@ -207,7 +205,7 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
 }
 
 const recordedByOlderTake = (log: EventLog) =>
-  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && log.viewport[1] === phonePage()[1] && (!log.tops || !log.folds));
+  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && log.safari !== false && (!log.tops || !log.folds));
 
 async function openStagePages(launches: Promise<Browser>[], browsers: Browser[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
   const started = await Promise.allSettled(

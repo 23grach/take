@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULTS, PLAIN_PHONE_SCALE, phonePage, type Take } from '../take/format.ts';
+import { DEFAULTS, type Take } from '../take/format.ts';
+import { PLAIN_PHONE_SCALE, phonePage } from '../take/phone-geometry.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import { themeFor, type Theme } from './stage.ts';
 import type { PhoneTheme } from './phone.ts';

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { escapeHtml } from '../escape-html.ts';
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 import type { PhoneLayout, PhoneTheme } from './phone.ts';
 import { LETTERS, NUMBERS, RUSSIAN, type KeyboardLayout } from './phone-keyboard.ts';
 import { phoneStageScript } from './phone-stage-script.ts';

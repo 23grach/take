@@ -12,7 +12,7 @@ import { phoneLayout } from '../src/compose/phone.ts';
 import { keyboardAt } from '../src/compose/phone-keyboard.ts';
 import { safariAt } from '../src/compose/phone-safari.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, phonePage } from '../src/take/format.ts';
+import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { focusedField } from '../src/drivers/web/phone-follow.ts';
 import { perform } from '../src/drivers/web/driver.ts';

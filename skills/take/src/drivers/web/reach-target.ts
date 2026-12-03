@@ -1,5 +1,6 @@
 import type { Locator } from 'playwright';
-import { PHONE, type Spot, type Target } from '../../take/format.ts';
+import { type Spot, type Target } from '../../take/format.ts';
+import { PHONE } from '../../take/phone-geometry.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
 import type { Box } from './events.ts';
 import { belowLabel, center, fits, roundedBox, type Point } from './geometry.ts';

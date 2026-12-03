@@ -80,6 +80,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     urls: s.urls,
     ...(phone?.keys ? { keyboard: phone.keyboard } : {}),
     ...(phone?.safari ? { tops: phone.tops, chins: phone.chins, folds: phone.folds } : {}),
+    ...(phone && !phone.safari ? { safari: false as const } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
     ...(focus ? { focus } : {}),

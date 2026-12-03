@@ -10,7 +10,7 @@ import { loadTheme } from '../src/compose/themes.ts';
 import { phoneLayout } from '../src/compose/phone.ts';
 import { chinAt } from '../src/compose/phone-safari.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, phonePage } from '../src/take/format.ts';
+import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
 import { perform } from '../src/drivers/web/driver.ts';

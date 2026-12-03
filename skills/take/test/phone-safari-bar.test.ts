@@ -11,7 +11,7 @@ import { phoneLayout } from '../src/compose/phone.ts';
 import { safariAt } from '../src/compose/phone-safari.ts';
 import { nextSafariBar, SAFARI_BAR_OPEN, safariInnerHeight } from '../src/drivers/web/safari-bar.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, phonePage } from '../src/take/format.ts';
+import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';

@@ -7,7 +7,7 @@ import { UNTHROTTLED } from '../../browser-binary.ts';
 import { alignFrameGrid, freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
 import { perform, performSetup } from './driver.ts';
 import { TakeError } from './take-error.ts';
-import { pageOutline } from '../../probe/probe.ts';
+import { pageOutline } from '../../probe/outline.ts';
 import { realtimeClock, wallPacedClock } from './clock.ts';
 import { hideCaret } from './caret.ts';
 import type { EventLog } from './events.ts';

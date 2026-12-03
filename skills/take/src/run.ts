@@ -7,7 +7,7 @@ import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { loadTheme, lookedAs, themeProblem } from './compose/themes.ts';
+import { loadTheme } from './compose/themes.ts';
 import { stageLayout } from './compose/stage-layout.ts';
 import type { EventLog } from './drivers/web/events.ts';
 import { check, type Report } from './check/check.ts';
@@ -48,11 +48,10 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
   const elapsed = () => +((performance.now() - t0) / 1000).toFixed(1);
   const stop = (error: string): RunResult => ({ ok: false, error, seconds: elapsed() });
 
-  const { take: read, error } = await readyTake(file);
-  if (!read) return stop(error);
-  const problem = themeProblem(theme ?? read.theme) ?? ffmpegProblem();
+  const { take, error } = await readyTake(file, theme);
+  if (!take) return stop(error);
+  const problem = ffmpegProblem();
   if (problem) return stop(`take run: ${problem}`);
-  const take = lookedAs(read, theme ?? read.theme);
 
   const dir = path.dirname(path.resolve(file));
   const capture = captureDir(path.resolve(file), mode);

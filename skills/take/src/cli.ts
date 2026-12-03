@@ -178,11 +178,8 @@ async function recordCommand(): Promise<number> {
 }
 
 async function recordTake(takeFile: string, mode: Mode): Promise<number> {
-  const { take: read, error } = await readyTake(takeFile);
-  if (!read) return fail(`✗ take record: ${error}`);
-  const badTheme = themeProblem(read.theme);
-  if (badTheme) return fail(`✗ take record: ${badTheme}`);
-  const take = lookedAs(read);
+  const { take, error } = await readyTake(takeFile);
+  if (!take) return fail(`✗ take record: ${error}`);
   const out = outFlag ?? captureDir(takeFile);
   process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
@@ -292,11 +289,8 @@ async function runCommand(): Promise<number> {
 
 async function probeCommand(): Promise<number> {
   if (!file) return fail('take probe: give a take.json, e.g. take probe takes/create-project/take.json');
-  const { take: read, error } = await readyTake(file);
-  if (!read) return fail(`✗ take probe: ${error}`);
-  const badTheme = themeProblem(themeFlag ?? read.theme);
-  if (badTheme) return fail(`✗ take probe: ${badTheme}`);
-  const take = lookedAs(read, themeFlag ?? read.theme);
+  const { take, error } = await readyTake(file, themeFlag);
+  if (!take) return fail(`✗ take probe: ${error}`);
   const out = outFlag ?? probeDir(file);
   process.stdout.write(`Probing "${take.title}"…\n`);
   const r = await probe(take, out, { headed, speed: slow ? 1 : undefined });

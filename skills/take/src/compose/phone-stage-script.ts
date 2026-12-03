@@ -1,4 +1,4 @@
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 import { glassTone, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import type { Theme } from './stage.ts';
 

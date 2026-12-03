@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../examples/demo-app/serve.mjs';
-import { describeStep, probe } from '../src/probe/probe.ts';
+import { probe } from '../src/probe/probe.ts';
+import { describeStep } from '../src/probe/script.ts';
 import { shortOutline } from '../src/probe/outline.ts';
 import { storyboard } from '../src/probe/storyboard.ts';
 import type { Take } from '../src/take/format.ts';
@@ -191,7 +192,7 @@ test('a rehearsal cuts the opening hold short, and keeps the closing hold and th
 
 test('buttons with no name are listed with a CSS target and where they are', async () => {
   const { openTake } = await import('../src/drivers/web/browser.ts');
-  const { targetHandles } = await import('../src/probe/probe.ts');
+  const { targetHandles } = await import('../src/probe/outline.ts');
   const unnamedHandles = async (p: typeof page) => targetHandles(p, await p.locator('body').ariaSnapshot());
   const { browser, page } = await openTake(take([{ do: 'hold', ms: 100 }]));
   try {
@@ -224,7 +225,7 @@ test('buttons with no name are listed with a CSS target and where they are', asy
 
 test('elements that share a name get a CSS target each, with where they are', async () => {
   const { openTake } = await import('../src/drivers/web/browser.ts');
-  const { targetHandles: sharedNameHandles } = await import('../src/probe/probe.ts');
+  const { targetHandles: sharedNameHandles } = await import('../src/probe/outline.ts');
   const { browser, page } = await openTake(take([{ do: 'hold', ms: 100 }]));
   try {
     await page.evaluate(() => {

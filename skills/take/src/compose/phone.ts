@@ -1,4 +1,4 @@
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 import type { InkRule } from './phone-status-band.ts';
 import type { Theme } from './stage.ts';
 
