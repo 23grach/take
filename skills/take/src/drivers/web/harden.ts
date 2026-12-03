@@ -95,8 +95,9 @@ const SAFARI_INIT_SCRIPT = `(() => {
   });
 })();`;
 
-export async function actLikeIPhone(context: BrowserContext): Promise<void> {
+export async function actLikeIPhone(context: BrowserContext, safari: boolean): Promise<void> {
   await context.addInitScript(SAFARI_INIT_SCRIPT);
+  if (!safari) return;
   const sizes = { drawn: phonePage()[1], ...PHONE.innerHeight };
   await context.addInitScript({ content: `(${safariWindow})(${safariUnits}, ${JSON.stringify(sizes)})` });
 }

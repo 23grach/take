@@ -7,6 +7,8 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 | The user asks | Do |
 |---|---|
 | "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone on the same 2560×1440 video. Phones have no hover, so tap instead or drop `hover` steps; probe again (the layout changes), then run. |
+| "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. Probe again (the page is taller), then run. |
+| "no keyboard", "text just appears" | `target.keyboard` → `false`. The keyboard shows by default. |
 
 ## What the phone shows
 
@@ -23,4 +25,4 @@ The phone is drawn to match iOS 27 Safari with its bar at the bottom, so the vid
 
 ## Not supported yet
 
-Multi-finger gestures; landscape; Safari's bar at the top; phones in the `plain` theme; video sizes other than 2560×1440 (phone). The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's. Safari's scroll bar and its loading states aren't drawn. Keyboards other than English and Russian.
+Multi-finger gestures; landscape; Safari's bar at the top; video sizes other than 2560×1440 (phone) and 1206×2622 (plain phone). The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's. Safari's scroll bar and its loading states aren't drawn. Keyboards other than English and Russian.

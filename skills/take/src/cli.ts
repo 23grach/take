@@ -8,7 +8,7 @@ import { TakeError } from './drivers/web/take-error.ts';
 import type { Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { themeProblem } from './compose/themes.ts';
+import { lookedAs, themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
@@ -152,9 +152,9 @@ function validateCommand(): number {
   if (!file) return fail('take validate: give a take.json, e.g. take validate takes/create-project/take.json');
   const result = loadTake(file);
   if (!result.ok) return fail(`✗ ${problems(file, result.errors)}`);
-  const { take } = result;
-  const badTheme = themeProblem(take.theme, take.target.device);
+  const badTheme = themeProblem(result.take.theme);
   if (badTheme) return fail(`✗ ${file}: theme: ${badTheme}`);
+  const take = lookedAs(result.take);
   process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${take.target.device === 'phone' ? 'phone, ' : ''}${take.target.viewport.join('×')} at ${take.target.scale}×\n`);
   const warning = addressWarning(take.target);
   if (warning) process.stdout.write(`⚠ ${warning}\n`);
@@ -178,8 +178,11 @@ async function recordCommand(): Promise<number> {
 }
 
 async function recordTake(takeFile: string, mode: Mode): Promise<number> {
-  const { take, error } = await readyTake(takeFile);
-  if (!take) return fail(`✗ take record: ${error}`);
+  const { take: read, error } = await readyTake(takeFile);
+  if (!read) return fail(`✗ take record: ${error}`);
+  const badTheme = themeProblem(read.theme);
+  if (badTheme) return fail(`✗ take record: ${badTheme}`);
+  const take = lookedAs(read);
   const out = outFlag ?? captureDir(takeFile);
   process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
@@ -289,10 +292,11 @@ async function runCommand(): Promise<number> {
 
 async function probeCommand(): Promise<number> {
   if (!file) return fail('take probe: give a take.json, e.g. take probe takes/create-project/take.json');
-  const { take, error } = await readyTake(file);
-  if (!take) return fail(`✗ take probe: ${error}`);
-  const badTheme = themeProblem(themeFlag ?? take.theme, take.target.device);
+  const { take: read, error } = await readyTake(file);
+  if (!read) return fail(`✗ take probe: ${error}`);
+  const badTheme = themeProblem(themeFlag ?? read.theme);
   if (badTheme) return fail(`✗ take probe: ${badTheme}`);
+  const take = lookedAs(read, themeFlag ?? read.theme);
   const out = outFlag ?? probeDir(file);
   process.stdout.write(`Probing "${take.title}"…\n`);
   const r = await probe(take, out, { headed, speed: slow ? 1 : undefined });

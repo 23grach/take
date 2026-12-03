@@ -2,7 +2,7 @@ import { PHONE } from '../take/format.ts';
 import { glassTone, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import type { Theme } from './stage.ts';
 
-export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number], band: number): string {
+export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number]): string {
   const { safari } = phone;
   const [sw, sh] = PHONE.screen;
   const { top: kbTop, accessory } = PHONE.keyboard;
@@ -114,7 +114,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const backdrop = (x, y, w, h, res, view) => {
     const ctx = sized(under, Math.ceil(w * res), Math.ceil(h * res));
     ctx.setTransform(res, 0, 0, res, -x * res, -y * res);
-    const top = ${PHONE.pageTop} - view.lift;
+    const top = ${box.pageTop} - view.lift;
     ctx.drawImage(shot, 0, top, ${page[0]}, ${page[1]});
     if (view.fade > 0) {
       ctx.globalAlpha = view.fade;
@@ -219,7 +219,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       pill = narrow + ${2 * safari.pillPadding};
       grow = [wide / narrow, parseFloat(getComputedStyle(big).fontSize) / parseFloat(getComputedStyle(small).fontSize)];
     }
-    const s = ${band / PHONE.pageTop} * devicePixelRatio;
+    const s = ${box.k} * devicePixelRatio;
     await Promise.all([show(shot, footage.src), paint(fit(band), footage.band, s)]);
     if (footage.fade) await Promise.all([show(fade, footage.fade.src), paint(fit(bandFade), footage.fade.band, s)]);
     fade.style.opacity = bandFade.style.opacity = footage.fade ? footage.fade.opacity : 0;

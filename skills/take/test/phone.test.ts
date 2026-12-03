@@ -8,7 +8,7 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
-import { loadTheme, themeProblem } from '../src/compose/themes.ts';
+import { loadTheme, lookedAs } from '../src/compose/themes.ts';
 import { phoneLayout } from '../src/compose/phone.ts';
 import { fingerAt } from '../src/compose/phone-finger.ts';
 import { PHONE, validateTake } from '../src/take/format.ts';
@@ -41,11 +41,28 @@ test('a take is for a desktop unless it says phone; a phone page is 402×812, th
   const typo = draft({ device: 'phon' });
   assert.ok(!typo.ok && typo.errors.includes('target.device: must be "desktop" or "phone", got "phon" (did you mean "phone"?)'), JSON.stringify(typo));
   const sized = draft({ device: 'phone', viewport: [390, 844] });
-  assert.ok(!sized.ok && sized.errors.some((e) => e.startsWith('target.viewport: a phone\'s page is always 402×812')));
+  assert.ok(!sized.ok && sized.errors.some((e) => e.startsWith('target.viewport: a phone\'s page size comes from the look (402×812')));
   const hover = draft({ device: 'phone' }, [{ do: 'hover', target: { text: 'Pricing' } }]);
   assert.ok(!hover.ok && hover.errors.some((e) => e.startsWith('steps[0].do: a phone has no hover')));
-  assert.match(themeProblem('plain', 'phone') ?? '', /no phone look/);
-  assert.equal(themeProblem('default', 'phone'), undefined);
+});
+
+test('in the plain look a phone page fills the whole 402×874 screen at 3×, and a take can turn the keyboard off', () => {
+  const phone = draft({ device: 'phone' });
+  assert.ok(phone.ok);
+  const plain = lookedAs(phone.take, 'plain').target;
+  assert.deepEqual([plain.viewport, plain.scale, plain.safari], [[402, 874], 3, false]);
+  assert.deepEqual(lookedAs(phone.take, 'default').target, phone.take.target);
+  const desktop = draft({});
+  assert.ok(desktop.ok);
+  assert.deepEqual(lookedAs(desktop.take, 'plain').target, desktop.take.target);
+  const off = draft({ device: 'phone', keyboard: false });
+  assert.ok(off.ok && off.take.target.keyboard === false);
+  const on = draft({ device: 'phone', keyboard: true });
+  assert.ok(on.ok && !('keyboard' in on.take.target));
+  const desk = draft({ keyboard: false });
+  assert.ok(!desk.ok && desk.errors.some((e) => e.startsWith('target.keyboard: only a phone')));
+  const odd = draft({ device: 'phone', keyboard: 'no' });
+  assert.ok(!odd.ok && odd.errors.some((e) => e.startsWith('target.keyboard: must be true')));
 });
 
 test('the finger shows only around a touch: it comes down, follows the touch, and lifts off', () => {

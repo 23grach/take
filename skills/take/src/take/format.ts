@@ -54,7 +54,8 @@ export const PHONE = {
   chinFade: 70,
   keyboard: { top: 472.33, accessory: 515, panel: 573, clearance: 16, slide: 250 },
 };
-export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.pageTop];
+export const phonePage = (safari = true): [number, number] => [PHONE.screen[0], safari ? PHONE.screen[1] - PHONE.pageTop : PHONE.screen[1]];
+export const PLAIN_PHONE_SCALE = 3;
 
 export type Room = [top: number, right: number, bottom: number, left: number];
 
@@ -69,10 +70,12 @@ export interface WebTarget {
   url: string;
   address?: string;
   viewport: [number, number];
-  scale: 1 | 1.5 | 2;
+  scale: 1 | 1.5 | 2 | typeof PLAIN_PHONE_SCALE;
   login?: string;
   appearance?: Appearance;
   focus?: Focus;
+  keyboard?: false;
+  safari?: false;
 }
 
 export interface Take {
@@ -292,14 +295,14 @@ function checkFocus(c: Checks, f: unknown, phone: boolean): Focus | undefined {
 
 function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (!isObj(t)) return void c.fail('target', `must be an object such as { "kind": "web", "url": "http://localhost:3000" }, got ${show(t)}`);
-  c.onlyKeys(t, 'target', ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus']);
+  c.onlyKeys(t, 'target', ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard']);
   const device = t.device ?? 'desktop';
   if (!DEVICES.includes(device as Device)) {
     const near = typeof device === 'string' ? closest(device, DEVICES) : undefined;
     c.fail('target.device', `must be ${DEVICES.map((d) => `"${d}"`).join(' or ')}, got ${show(device)}${near ? ` (did you mean "${near}"?)` : ''}`);
   }
   const phone = device === 'phone';
-  if (phone && 'viewport' in t) c.fail('target.viewport', `a phone's page is always ${phonePage().join('×')} (an iPhone screen below Safari's status band); leave "viewport" out`);
+  if (phone && 'viewport' in t) c.fail('target.viewport', `a phone's page size comes from the look (${phonePage().join('×')} below Safari's status band, ${phonePage(false).join('×')} in the plain look); leave "viewport" out`);
   if (t.kind !== 'web') c.fail('target.kind', `must be "web", got ${show(t.kind)}`);
   const url = c.text(t, 'url', 'target');
   if (url && !/^https?:\/\//.test(url)) c.fail('target.url', `must start with http:// or https://, got ${show(url)}`);
@@ -318,6 +321,9 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (appearance !== undefined && !APPEARANCES.includes(appearance as Appearance))
     c.fail('target.appearance', `must be ${appearanceChoice()}, or left out to follow the site, got ${show(appearance)}`);
   const focus = 'focus' in t ? checkFocus(c, t.focus, phone) : undefined;
+  const keyboard = t.keyboard ?? true;
+  if (typeof keyboard !== 'boolean') c.fail('target.keyboard', `must be true (the iPhone keyboard comes up for typing) or false (text just appears), got ${show(t.keyboard)}`);
+  else if (!keyboard && !phone) c.fail('target.keyboard', 'only a phone shows a keyboard; leave "keyboard" out of a desktop take');
   return {
     kind: 'web',
     device: phone ? 'phone' : 'desktop',
@@ -328,6 +334,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
     ...(typeof login === 'string' ? { login } : {}),
     ...(appearance !== undefined ? { appearance: appearance as Appearance } : {}),
     ...(focus ? { focus } : {}),
+    ...(keyboard === false ? { keyboard: false as const } : {}),
   };
 }
 

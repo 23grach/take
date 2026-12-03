@@ -10,6 +10,9 @@ import { resizeSafariWindow, safariUnitsSettled } from './safari-window.ts';
 
 export interface PhoneTrack {
   glass: CDPSession;
+  safari: boolean;
+  keys: boolean;
+  room: number;
   keyboardDisagrees: number;
   reachLift: number | null;
   scrolledForField: number;
@@ -21,12 +24,15 @@ export interface PhoneTrack {
   folds: [number, number][];
 }
 
-export const phoneTrack = (glass: CDPSession): PhoneTrack => ({
+export const phoneTrack = (glass: CDPSession, { safari, keys }: { safari: boolean; keys: boolean }): PhoneTrack => ({
   glass,
+  safari,
+  keys,
+  room: safari ? PHONE.keyboard.top - PHONE.pageTop : PHONE.keyboard.accessory,
   keyboardDisagrees: 0,
   reachLift: null,
   scrolledForField: 0,
-  innerHeight: PHONE.innerHeight.open,
+  innerHeight: safari ? PHONE.innerHeight.open : PHONE.screen[1],
   keyboard: [],
   tops: [],
   chins: [],
@@ -35,7 +41,6 @@ export const phoneTrack = (glass: CDPSession): PhoneTrack => ({
 });
 
 const KEYBOARD_DEBOUNCE = 2;
-const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop;
 
 interface FocusedField {
   span: Span;
@@ -65,8 +70,8 @@ export function focusedField(): FocusedField | null {
   return { span: [r.top, r.bottom], previous: i !== 0, next: i !== stops.length - 1 };
 }
 
-function keyboardLift(field: Span): number {
-  return Math.round(Math.min(ABOVE_KEYBOARD, Math.max(0, field[1] + PHONE.keyboard.clearance - ABOVE_KEYBOARD)));
+function keyboardLift(room: number, field: Span): number {
+  return Math.round(Math.min(room, Math.max(0, field[1] + PHONE.keyboard.clearance - room)));
 }
 
 interface Centring {
@@ -114,21 +119,22 @@ const keyboardNow = (p: PhoneTrack) => p.keyboard.at(-1)?.[1] ?? null;
 export const keyboardOpenedAt = (p: PhoneTrack) => (keyboardNow(p) ? p.keyboard[keyboardOpening(p.keyboard)][0] : null);
 
 export function phoneShown(p: PhoneTrack): Span {
-  const up = keyboardNow(p);
-  return up ? [up.lift, up.lift + ABOVE_KEYBOARD] : [0, p.innerHeight];
+  const up = p.keys && keyboardNow(p);
+  return up ? [up.lift, up.lift + p.room] : [0, p.innerHeight];
 }
 
 export function liftKeyboardOver(p: PhoneTrack, frame: number, box: Box, pageHeight: number): boolean {
-  const up = keyboardNow(p);
+  const up = p.keys && keyboardNow(p);
   if (!up || box.y < 0 || box.y + box.height > pageHeight) return false;
-  p.reachLift = box.y < up.lift ? Math.max(0, Math.round(box.y - PHONE.keyboard.clearance)) : keyboardLift([box.y, box.y + box.height]);
+  p.reachLift = box.y < up.lift ? Math.max(0, Math.round(box.y - PHONE.keyboard.clearance)) : keyboardLift(p.room, [box.y, box.y + box.height]);
   p.keyboard.push([frame, { ...up, lift: p.reachLift }]);
   return true;
 }
 
 export async function followFold(p: PhoneTrack, page: Page, frame: number, { touching, swiping }: { touching: boolean; swiping: boolean }) {
+  if (!p.safari) return;
   const top = p.tops.at(-1)?.[1];
-  const opened = keyboardOpenedAt(p);
+  const opened = p.keys ? keyboardOpenedAt(p) : null;
   if (top && opened !== null) p.bar = frame >= opened + KEYBOARD_SLIDE ? { ...SAFARI_BAR_OPEN, scrollY: top.scrollY } : { ...p.bar, scrollY: top.scrollY, driven: false, slide: null };
   else if (top) p.bar = nextSafariBar(p.bar, { frame, scrollY: top.scrollY, scrollHeight: top.scrollHeight, touching, swiping });
   const fold = Math.round(p.bar.fold * 1e4) / 1e4;
@@ -147,12 +153,12 @@ export async function followKeyboard(p: PhoneTrack, page: Page, frame: number) {
   const now = keyboardNow(p);
   if (field !== null && now) {
     const arrows = { previous: field.previous, next: field.next };
-    if (p.reachLift === null) {
+    if (p.keys && p.reachLift === null) {
       const opening = keyboard.at(-1)!;
       const k = frame - opening[0] + 1;
       const [top, bottom] = field.span;
       if (!keyboard.at(-2)?.[1] && k <= KEYBOARD_SLIDE) opening[1] = { ...arrows, lift: await centreField(p, page, k) };
-      else if (!fits(top, bottom - top, [now.lift, now.lift + ABOVE_KEYBOARD])) keyboard.push([frame, { ...arrows, lift: keyboardLift(field.span) }]);
+      else if (!fits(top, bottom - top, [now.lift, now.lift + p.room])) keyboard.push([frame, { ...arrows, lift: keyboardLift(p.room, field.span) }]);
     }
     const last = keyboard.at(-1)!;
     if (last[1] && (last[1].previous !== arrows.previous || last[1].next !== arrows.next)) {
@@ -165,22 +171,24 @@ export async function followKeyboard(p: PhoneTrack, page: Page, frame: number) {
   p.keyboardDisagrees = 0;
   p.reachLift = null;
   p.scrolledForField = 0;
-  keyboard.push([frame, field === null ? null : { previous: field.previous, next: field.next, lift: await centreField(p, page, 1) }]);
+  keyboard.push([frame, field === null ? null : { previous: field.previous, next: field.next, lift: p.keys ? await centreField(p, page, 1) : 0 }]);
 }
 
 async function centreField(p: PhoneTrack, page: Page, k: number): Promise<number> {
-  const { moved, lift } = await page.evaluate(centreFocusedField, { aboveKeyboard: ABOVE_KEYBOARD, scrolled: p.scrolledForField, progress: ease(k / KEYBOARD_SLIDE) }).catch(() => ({ moved: 0, lift: 0 }));
+  const { moved, lift } = await page.evaluate(centreFocusedField, { aboveKeyboard: p.room, scrolled: p.scrolledForField, progress: ease(k / KEYBOARD_SLIDE) }).catch(() => ({ moved: 0, lift: 0 }));
   p.scrolledForField += moved;
   return lift;
 }
 
 export async function followChin(p: PhoneTrack, page: Page, frame: number) {
+  if (!p.safari) return;
   const previous = p.chins.at(-1);
   const now = await page.evaluate(pageChin).catch(() => previous?.[1] ?? null);
   if (!previous || now !== previous[1]) p.chins.push([frame, now]);
 }
 
 export async function followTop(p: PhoneTrack, page: Page, frame: number) {
+  if (!p.safari) return;
   const last = p.tops.at(-1)?.[1];
   const now = await page.evaluate(pageTop).catch(() => last);
   if (now && JSON.stringify(now) !== JSON.stringify(last)) p.tops.push([frame, now]);

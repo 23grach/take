@@ -39,7 +39,7 @@ function softEdge(edge: PhoneTheme['edge'], k: number): string {
   }).join('');
 }
 
-export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string, box: PhoneLayout, page: [number, number], address: string): string {
+export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string, box: PhoneLayout, page: [number, number], address: string, showsSafari = true): string {
   const [W, H] = theme.stage.size;
   const { statusBar: bar, finger, safari, keyboard: kb } = phone;
   const [sw, sh] = PHONE.screen;
@@ -70,7 +70,8 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   .band { position: absolute; left: 0; top: 0; width: 100%; height: ${band + 1}px; display: block; }
   .page { position: absolute; left: 0; top: ${band}px; width: 100%; height: ${page[1] * box.k}px; overflow: hidden; }
   .page img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .floor { position: absolute; left: 0; top: ${band + page[1] * box.k}px; width: 100%; height: ${Math.ceil((PHONE.keyboard.top - PHONE.pageTop) * box.k)}px; display: none; }
+  .floor { position: absolute; left: 0; top: ${band + page[1] * box.k}px; width: 100%; height: ${Math.ceil(sh * box.k)}px; display: none; }
+  .bare .band, .bare .soft-edge, .bare #chin, .bare .status, .bare #back, .bare #tabs, .bare #field { display: none; }
   .soft-edge { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
   #caret { position: absolute; left: 0; top: 0; display: none; }
   .points { position: absolute; transform: scale(${box.k}); transform-origin: 0 0; pointer-events: none; }
@@ -136,9 +137,9 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #finger { position: absolute; left: 0; top: 0; width: ${finger.size}px; height: ${finger.size}px; margin: ${-finger.size / 2}px 0 0 ${-finger.size / 2}px;
     border-radius: 50%; box-sizing: border-box; background: ${finger.fill}; border: ${finger.border}; box-shadow: ${finger.shadow}; visibility: hidden; }
 </style>
-<img class="art shadow" src="${art}" alt="">
-<div class="backing"></div>
-<div class="screen" id="screen">
+${showsSafari ? `<img class="art shadow" src="${art}" alt="">
+<div class="backing"></div>` : ''}
+<div class="screen${showsSafari ? '' : ' bare'}" id="screen">
   <div class="viewport">
     <div class="scene" id="scene">
       <canvas class="band" id="band"></canvas><canvas class="band" id="band-fade" style="opacity: 0"></canvas>
@@ -174,7 +175,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     <div class="glass" id="field">${icon('menu')}${icon('reload')}<div class="address big">${escapeHtml(domain)}</div><div class="address small">${escapeHtml(domain)}</div></div>
   </div>
 </div>
-<img class="art" src="${art}" alt="">
+${showsSafari ? `<img class="art" src="${art}" alt="">` : ''}
 <div class="points touch"><div id="finger"></div></div>
-${phoneStageScript(theme, phone, box, page, band)}`;
+${phoneStageScript(theme, phone, box, page)}`;
 }
