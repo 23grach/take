@@ -2,6 +2,8 @@ import { PHONE } from '../take/format.ts';
 import { glassTone, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import type { Theme } from './stage.ts';
 
+const FROST_RES = 1;
+
 export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number]): string {
   const { safari } = phone;
   const [sw, sh] = PHONE.screen;
@@ -164,10 +166,11 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     const reach = 3 * glassLook.blur * grow;
     const [ax, ay] = [Math.max(0, x0 - reach), Math.max(0, y0 - reach)];
     const [bx, by] = [Math.min(${sw}, x0 + w * grow + reach), Math.min(${sh}, y0 + h * grow + reach)];
-    const img = backdrop(ax, ay, bx - ax, by - ay, res, view), data = img.data, [iw, ih] = [img.width, img.height];
+    const soft = Math.min(res, ${FROST_RES});
+    const img = backdrop(ax, ay, bx - ax, by - ay, soft, view), data = img.data, [iw, ih] = [img.width, img.height];
     const color = [0, 0, 0];
     const sample = (sx, sy) => {
-      const fx = Math.min(iw - 1.001, Math.max(0, (sx - ax) * res - 0.5)), fy = Math.min(ih - 1.001, Math.max(0, (sy - ay) * res - 0.5));
+      const fx = Math.min(iw - 1.001, Math.max(0, (sx - ax) * soft - 0.5)), fy = Math.min(ih - 1.001, Math.max(0, (sy - ay) * soft - 0.5));
       const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy;
       const p = 3 * (iy * iw + ix), q = p + 3 * iw;
       for (let c = 0; c < 3; c++) color[c] = gamma((data[p + c] * (1 - tx) + data[p + 3 + c] * tx) * (1 - ty) + (data[q + c] * (1 - tx) + data[q + 3 + c] * tx) * ty);

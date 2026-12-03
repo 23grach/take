@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
+import { setPriority } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const major = Number(process.versions.node.split('.')[0]);
@@ -18,4 +19,5 @@ if (!installed) {
   process.stderr.write(`✗ Take's packages aren't installed yet. Run this once:\n  cd "${home.replace(/\/$/, '')}" && npm ci --omit=dev\n`);
   process.exit(1);
 }
+setPriority(15);
 await import('../src/cli.ts');
