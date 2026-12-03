@@ -19,7 +19,7 @@ import { edgeLayers, phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
-import { focusedField } from '../src/drivers/web/perform-state.ts';
+import { focusedField } from '../src/drivers/web/phone-follow.ts';
 import { pageTop } from '../src/drivers/web/page-top.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
