@@ -63,7 +63,7 @@ export const themeFor = (theme: Theme, appearance: Appearance): Theme => (appear
 type WindowButton = 'close' | 'minimize' | 'zoom';
 const BUTTONS: WindowButton[] = ['close', 'minimize', 'zoom'];
 
-interface Layout {
+export interface Layout {
   left: number;
   top: number;
   width: number;
