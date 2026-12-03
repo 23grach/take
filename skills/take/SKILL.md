@@ -39,9 +39,8 @@ Before intake, read exactly one file below and follow it until the target change
 
 ### 1. Intake
 
-Get the scenario: a file the user points to, or their words in chat, which you write into `takes/<name>/scenario.md` in the [scenario format](docs/scenario-format.md). It needs a title, the app and the steps. Fill the rest from defaults. Ask once, in one message, only for what you can't find out yourself:
+Get the scenario: a file the user points to, or their words in chat, which you write into `takes/<name>/scenario.md` in the [scenario format](docs/scenario-format.md). It needs a title, the app and the steps. Fill the rest from defaults. When the app runs locally and the scenario gives no address to show in the window, pick the product's real domain yourself (from the project's name, `package.json`, the page title or the logo) and don't ask: it is listed with the settings at **Record?**, where the user can change it. Ask once, in one message, only for what you can't find out yourself:
 - the app's URL, if it isn't running and you can't tell from the project (`package.json` scripts, a dev server you can start);
-- the address to show in the window, when the app runs locally and the scenario gives none (suggest the product's real domain);
 - anything in the steps you can't map to the app after looking at it.
 
 ### 2. Prepare
@@ -77,7 +76,9 @@ Repeat until every step passes. If the same step still fails after three tries, 
 
 ### 4. Approve (the one question)
 
-Every video waits here for the user's yes, even when they asked for it in one message: the scenario is not the approval. Never start `take run` in the same turn as the probe that passed.
+Every video waits here for the user's yes, even when they asked for it in one message: the scenario is not the approval, and the video isn't delivered or called done before it.
+
+So the user doesn't wait for the recording after saying yes, start `take run takes/<name>/take.json` in the background in the same message that asks **Record?** (after you've checked the storyboard, so a run isn't wasted on a problem you'd fix first), when your host can keep a background command running after your turn ends; otherwise run it after the answer, as in step 5. The background run only prepares: say nothing about it beyond one short line ("I'm recording it meanwhile, so it'll be ready when you say Record"). If the user asks for any change instead, stop that run before you edit or probe again, and start a new one with the next **Record?**.
 
 Before showing anything, check the storyboard against the first part of [docs/review-checklist.md](docs/review-checklist.md) and fix what you can. Then show the user, in this order:
 1. **The timeline** of the video, from the timecoded script at the end of the probe's output, as a table: start, length, and one plain-language line per step (what the viewer sees, not the probe's literal labels), then the loop and the total length.
@@ -88,7 +89,7 @@ Say they can change any step's length ("make the dialog stay 3 s", "type slower"
 
 ### 5. Record
 
-`take run takes/<name>/take.json`. It records in studio mode (exact 60 fps), composes and checks; expect a few seconds of work per second of video. Don't use `--mode live` for a video you deliver: it's a quick draft and stutters on fast animations.
+When the user says Record, wait for the background `take run` from step 4 to finish (or start `take run takes/<name>/take.json` now if there is none). It records in studio mode (exact 60 fps), composes and checks; expect a few seconds of work per second of video. Don't use `--mode live` for a video you deliver: it's a quick draft and stutters on fast animations.
 
 Before it records, Take checks for a newer version. An install from `npx skills add` updates with `npx skills update take -g -y`, including when that install is what Cursor is using. A Claude Code plugin updates with `claude plugin update take@take`. This recording still runs on the version already loaded. If Take prints that it was updated, tell the user, and tell them to start a new thread so the new version loads. If it prints that a new version is available and asks to update Take in Cursor, tell the user that too.
 
