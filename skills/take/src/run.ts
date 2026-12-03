@@ -2,6 +2,7 @@ import { VISIBLE_NOTE } from './drivers/web/browser.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readyTake } from './take/load.ts';
+import { DEFAULTS } from './take/format.ts';
 import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record, stagingDir } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
@@ -147,8 +148,8 @@ function pageVideoAreas(log: EventLog, theme?: string): ((f: number) => [number,
   if (!list?.length) return undefined;
   const look = loadTheme(theme).theme;
   const box = log.focus
-    ? focusLayout(log.viewport, log.focus, focusLook(theme ?? 'default').light.size)
-    : log.device === 'phone' ? phoneLayout(look, phoneLook(look, theme ?? 'default'), log.viewport) : layout(look, log.viewport);
+    ? focusLayout(log.viewport, log.focus, focusLook(theme ?? DEFAULTS.theme).light.size)
+    : log.device === 'phone' ? phoneLayout(look, phoneLook(look, theme ?? DEFAULTS.theme), log.viewport) : layout(look, log.viewport);
   const z = log.focus ? 1 : look.stage.output[0] / look.stage.size[0];
   return (f) => {
     let i = list.length - 1;

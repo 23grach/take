@@ -12,7 +12,7 @@ import { themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
 import { contactSheet } from './check/contact.ts';
 import { run } from './run.ts';
-import { isLoginName, type Appearance } from './take/format.ts';
+import { DEFAULTS, isLoginName, type Appearance } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
@@ -245,7 +245,7 @@ async function composeCommand(): Promise<number> {
   } catch {
     return fail(`take compose: ${path.join(file, 'capture.json')} is unreadable. Record again: take record <take.json>`);
   }
-  const theme = themeFlag ?? captured.theme ?? 'default';
+  const theme = themeFlag ?? captured.theme ?? DEFAULTS.theme;
   const problem = themeProblem(theme) ?? ffmpegProblem();
   if (problem) return fail(`✗ take compose: ${problem}`);
   process.stdout.write(`Composing ${file}…\n`);
