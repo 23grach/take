@@ -119,6 +119,18 @@ export async function alignFrameGrid(page: Page): Promise<void> {
   if (lead) await page.clock.runFor(lead);
 }
 
+export const stepAnimations = (page: Page, ms: number, startNew: boolean) =>
+  page.evaluate(([ms, startNew]) => {
+    const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
+    for (const a of document.getAnimations()) {
+      const seen = a as Animation & { __take?: boolean };
+      if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + ms;
+      if (!startNew || seen.__take) continue;
+      seen.__take = true;
+      if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
+    }
+  }, [ms, startNew] as const);
+
 export async function freezePage(page: Page, unthrottled = false): Promise<CDPSession> {
   const now = Math.floor(Date.now() / 1000) * 1000;
   await page.clock.install({ time: now });
@@ -166,13 +178,7 @@ export async function studio(
     },
     async tick() {
       if (writeError) throw writeError;
-      await page.evaluate((dt) => {
-        const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-        for (const a of document.getAnimations()) {
-          const seen = a as Animation & { __take?: boolean };
-          if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + dt;
-        }
-      }, dt);
+      await stepAnimations(page, dt, false);
       const ms = Math.round((frame + 1) * dt) - Math.round(frame * dt);
       await page.clock.runFor(ms);
       const { boxes, played } = await stepPlaying(page, ms);
@@ -189,15 +195,7 @@ export async function studio(
       const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
       const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
       const jpeg = Buffer.from((await picture(page, cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) }))).data, 'base64');
-      await page.evaluate(() => {
-        const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-        for (const a of document.getAnimations()) {
-          const seen = a as Animation & { __take?: boolean };
-          if (seen.__take) continue;
-          seen.__take = true;
-          if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
-        }
-      });
+      await stepAnimations(page, 0, true);
       writes[frame] = fs.promises.writeFile(path.join(dir, frameFile(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
       frame++;
     },
@@ -206,15 +204,7 @@ export async function studio(
     clock,
     async warmup(ms: number) {
       for (let t = 0; t < ms; t += dt) {
-        await page.evaluate((dt) => {
-          const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-          for (const a of document.getAnimations()) {
-            const seen = a as Animation & { __take?: boolean };
-            if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + dt;
-            if (!seen.__take && onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
-            seen.__take = true;
-          }
-        }, dt);
+        await stepAnimations(page, dt, true);
         await page.clock.runFor(Math.round(dt));
         checkDrawing(page);
         const { played } = await stepPlaying(page, Math.round(dt));
