@@ -12,6 +12,7 @@ The tool lives in `skills/take/` (`SKILL.md`, `references/`, CLI, docs, tests, t
 ## Rules
 
 - No comments anywhere in code, tests, themes or CI. Names and structure explain the code; reasons go in the commit message. `test/rules.test.ts` enforces it.
+- Never hide a failure. No retries, longer timeouts or skipped tests to make a check pass: a test that fails only sometimes has a bug, so find it.
 - No dead code. `npm run typecheck` rejects unused locals and parameters; delete unused exports and fallbacks too. `test/rules.test.ts` catches exports no other file uses.
 - Never use Playwright's built-in video (`recordVideo`, or `page.screencast` with `path`). Frames come from the browser engine through `src/drivers/web/capture.ts`. `test/rules.test.ts` checks it.
 - Output stays H.264 MP4, constant 60 fps, yuv420p, `+faststart`.
