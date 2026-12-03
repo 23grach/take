@@ -52,6 +52,12 @@ Commands:
             --no-loop (the video isn't meant to loop)
   run       all of the above: take.json → recorded, composed and checked MP4
             --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed  --no-update (skip the version check)
+
+Examples:
+  take validate takes/new-project/take.json
+  take probe takes/new-project/take.json --theme plain
+  take run takes/new-project/take.json
+  take compose takes/new-project/capture --theme plain --out takes/new-project/out/plain.mp4
 `;
 
 let parsed;

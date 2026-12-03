@@ -9,9 +9,10 @@ import { mediaTool } from '../src/media-tools.ts';
 
 const bin = fileURLToPath(new URL('../bin/take', import.meta.url));
 
-test('take --help prints usage', () => {
+test('take --help prints usage with commands to copy', () => {
   const out = execFileSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
   assert.match(out, /Usage: take <command>/);
+  assert.match(out, /Examples:\n(  take \S+ \S+.*\n)+/);
 });
 
 test('take --version prints the package version', () => {
