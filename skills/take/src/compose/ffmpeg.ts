@@ -22,7 +22,7 @@ export function encoder(out: string, fps: number) {
     '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
     '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv:flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p,'
       + 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1',
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-profile:v', 'high',
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-profile:v', 'high', '-threads', '4',
     '-r', String(fps), '-fps_mode', 'cfr',
     '-movflags', '+faststart', '-f', 'mp4', out,
   ], { stdio: ['pipe', 'ignore', 'pipe'] });
