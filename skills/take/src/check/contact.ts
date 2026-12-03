@@ -10,6 +10,12 @@ import { mediaTool } from '../media-tools.ts';
 const COLS = 6;
 const TILE = 300;
 
+export async function saveCheck(report: Report, video: string, options: Parameters<typeof contactSheet>[2] = {}): Promise<string> {
+  const base = video.replace(/\.[^./]+$/, '');
+  fs.writeFileSync(`${base}.check.json`, JSON.stringify(report, null, 1));
+  return contactSheet(report, `${base}.contact.jpg`, options);
+}
+
 export async function contactSheet(report: Report, out: string, { loop = true, rehearsal = [] as StepMatch[] | undefined } = {}): Promise<string> {
   const n = report.frames;
   const picks = Array.from({ length: 24 }, (_, i) => Math.round((i * (n - 1)) / 23));
