@@ -158,3 +158,22 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
   assert.match(probe, /^2560,1440/);
 });
+
+test('a plain phone take records the whole screen with no Safari parts and composes to a 1206×2622 video', async () => {
+  const take = lookedAs(phoneTake(app.url, [
+    { do: 'click', target: { role: 'button', name: 'New project' }, waitFor: { visible: { role: 'dialog', name: 'New project' } } },
+    { do: 'type', target: { label: 'Name' }, text: 'Ab', cps: 30 },
+  ]), 'plain');
+  const out = path.join(tmp, 'plain-capture');
+  const { events, capture } = await record(take, { mode: 'studio', out });
+  assert.deepEqual(events.viewport, [402, 874]);
+  assert.deepEqual(capture.size, [1206, 2622]);
+  assert.deepEqual([events.tops, events.folds, events.chins], [undefined, undefined, undefined], 'no Safari bar, chin or status band to follow');
+  assert.ok(events.keyboard?.length, 'the keyboard still comes up for typing');
+  const video = path.join(tmp, 'plain.mp4');
+  const c = await compose({ capture: out, out: video, theme: 'plain', range: [0, 5] });
+  assert.deepEqual(c.size, [1206, 2622]);
+  const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
+  assert.match(probe, /^1206,2622/);
+  await assert.rejects(compose({ capture: out, out: path.join(tmp, 'safari.mp4'), range: [0, 5] }), /recorded for the plain phone look/);
+});
