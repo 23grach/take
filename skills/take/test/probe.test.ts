@@ -182,10 +182,10 @@ test('a phone storyboard shows a fingertip where steps touched, never a desktop 
   assert.doesNotMatch(html, /class="cursor"/);
 });
 
-test('a rehearsal cuts the opening and closing holds short, and keeps the ones between steps', async () => {
+test('a rehearsal cuts the opening hold short, and keeps the closing hold and the ones between steps', async () => {
   const { rehearsal } = await import('../src/probe/probe.ts');
   const t = take([{ do: 'hold', ms: 2000 }, { do: 'click', target: { role: 'button', name: 'New project' } }, { do: 'hold', ms: 1500 }, { do: 'press', key: 'Escape' }, { do: 'hold', ms: 2000 }]);
-  assert.deepEqual(rehearsal(t).steps.map((s) => (s.do === 'hold' ? s.ms : s.do)), [500, 'click', 1500, 'press', 500]);
+  assert.deepEqual(rehearsal(t).steps.map((s) => (s.do === 'hold' ? s.ms : s.do)), [500, 'click', 1500, 'press', 2000]);
   assert.equal(t.steps[0].do === 'hold' && t.steps[0].ms, 2000, 'the take itself is unchanged');
 });
 
