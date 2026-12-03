@@ -9,8 +9,8 @@ import { TakeError } from '../src/drivers/web/take-error.ts';
 import { realtimeClock, type Clock } from '../src/drivers/web/clock.ts';
 import { loadTake } from '../src/take/load.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { withShortFind } from './short-find.ts';
 import { frames, PACING, scrollMs } from '../src/drivers/web/pacing.ts';
+import { fastClock, servePage, validTake, withShortFind } from './helpers.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let browser: Browser | undefined;
@@ -25,15 +25,8 @@ async function open(take: Take): Promise<Page> {
 }
 after(async () => browser?.close());
 
-function fastClock(): Clock {
-  let frame = 0;
-  return { fps: 60, get frame() { return frame; }, async tick() { frame++; await new Promise((r) => setImmediate(r)); } };
-}
-
 function takeOf(steps: unknown[]): Take {
-  const r = validateTake({ version: 0, title: 't', target: { kind: 'web', url: 'http://x/' }, steps });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 't', target: { kind: 'web', url: 'http://x/' }, steps });
 }
 
 const openDialog = { do: 'click', target: { role: 'button', name: 'New project' }, waitFor: { visible: { role: 'dialog' } } };
@@ -165,24 +158,20 @@ test('a shortcut letter is sent lowercase, as a real keyboard does, unless Shift
 });
 
 test('Meta+K reaches a site that listens for "k", and a radio hidden under its label is clicked through the label', async () => {
-  const http = await import('node:http');
-  const { validateTake } = await import('../src/take/format.ts');
   const html = `<!doctype html><style>.opt{position:relative;display:inline-block;margin:40px}.opt input{position:absolute;inset:0;opacity:0}
     .opt label{position:relative;display:block;padding:20px 40px;border:1px solid #888}</style>
     <div class="opt"><input type="radio" name="c" id="blue" aria-label="Blue"><label for="blue">Blue</label></div>
     <p id="out">waiting</p>
     <script>addEventListener('keydown', (e) => { if (e.metaKey && e.key === 'k') out.textContent = 'search open'; });</script>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const r = validateTake({ version: 0, title: 'Keys', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [
+  const server = await servePage(html);
+  const url = server.url;
+  const take = validTake({ version: 0, title: 'Keys', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [
     { do: 'press', key: 'Meta+K', waitFor: { text: 'search open' } },
     { do: 'click', target: { role: 'radio', name: 'Blue' } },
   ] });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  const { browser, page } = await openTake(r.take);
+  const { browser, page } = await openTake(take);
   try {
-    await perform(page, r.take, realtimeClock());
+    await perform(page, take, realtimeClock());
     assert.equal(await page.isChecked('#blue'), true);
   } finally {
     await browser.close();
@@ -208,21 +197,14 @@ test('page errors: other sites\' scripts are ignored, the app\'s own still stop 
     stack: 'Error: Minified React error #310; visit https://react.dev/errors/310\n    at f (https://example.com/_next/static/chunks/app.js:1:2)',
   });
   assert.equal(breaksApp(react310, 'https://example.com/'), true);
-
-  const http = await import('node:http');
-  const { validateTake } = await import('../src/take/format.ts');
-  const widget = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/javascript' }).end('setTimeout(() => { throw new Error("widget broke"); }, 10);'));
-  await new Promise<void>((r) => widget.listen(0, '127.0.0.1', r));
-  const wport = (widget.address() as { port: number }).port;
-  const app = http.createServer((_req, res) =>
+  const widget = await servePage((_, res) => res.writeHead(200, { 'content-type': 'text/javascript' }).end('setTimeout(() => { throw new Error("widget broke"); }, 10);'));
+  const wport = new URL(widget.url).port;
+  const app = await servePage((_req, res) =>
     res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><button onclick="setTimeout(() => { throw new Error('app broke'); })">Break</button><script src="http://localhost:${wport}/w.js"></script>`),
   );
-  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(app.address() as { port: number }).port}/`;
+  const url = app.url;
   const make = (steps: unknown[]) => {
-    const r = validateTake({ version: 0, title: 'E', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-    return r.take;
+    return validTake({ version: 0, title: 'E', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps });
   };
   try {
     const quiet = make([{ do: 'hold', ms: 300 }]);
@@ -246,22 +228,18 @@ test('page errors: other sites\' scripts are ignored, the app\'s own still stop 
 });
 
 test('a double-click selects a word; a scroll with nothing to move says so', async () => {
-  const http = await import('node:http');
-  const { validateTake } = await import('../src/take/format.ts');
   const html = `<!doctype html><p style="font:20px sans-serif;margin:100px"><span>Get</span> <span id="w">started</span></p><h2>Examples</h2>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const r = validateTake({ version: 0, title: 'D', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [
+  const server = await servePage(html);
+  const url = server.url;
+  const take = validTake({ version: 0, title: 'D', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [
     { do: 'click', target: { css: '#w' }, clicks: 2 },
     { do: 'scroll', target: { role: 'heading', name: 'Examples' } },
     { do: 'scroll', by: [0, 300] },
   ] });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
   assert.ok(!validateTake({ version: 0, title: 'D', target: { kind: 'web', url }, steps: [{ do: 'click', target: { css: 'p' }, clicks: 21 }] }).ok);
-  const { browser, page } = await openTake(r.take);
+  const { browser, page } = await openTake(take);
   try {
-    const log = await perform(page, r.take, realtimeClock());
+    const log = await perform(page, take, realtimeClock());
     assert.equal(await page.evaluate(() => String(getSelection()).trim()), 'started');
     assert.match(log.steps[1].note ?? '', /already on screen/);
     assert.match(log.steps[2].note ?? '', /didn't scroll/);
@@ -272,18 +250,14 @@ test('a double-click selects a word; a scroll with nothing to move says so', asy
 });
 
 test('a click can aim at a point on the page', async () => {
-  const http = await import('node:http');
-  const { validateTake } = await import('../src/take/format.ts');
   const html = `<!doctype html><div id="lock" style="position:absolute;left:300px;top:200px;width:40px;height:40px;background:#333" onclick="this.dataset.locked='yes'"></div>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const r = validateTake({ version: 0, title: 'P', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'click', target: [320, 220] }] });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+  const server = await servePage(html);
+  const url = server.url;
+  const take = validTake({ version: 0, title: 'P', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'click', target: [320, 220] }] });
   assert.ok(!validateTake({ version: 0, title: 'P', target: { kind: 'web', url, viewport: [800, 600] }, steps: [{ do: 'click', target: [900, 220] }] }).ok, 'a point off the page is caught');
-  const { browser, page } = await openTake(r.take);
+  const { browser, page } = await openTake(take);
   try {
-    const log = await perform(page, r.take, realtimeClock());
+    const log = await perform(page, take, realtimeClock());
     assert.equal(await page.getAttribute('#lock', 'data-locked'), 'yes');
     assert.equal(log.events.filter((e) => e.type === 'down').length, 1);
   } finally {

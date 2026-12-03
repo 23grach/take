@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Clock } from '../src/drivers/web/clock.ts';
+import { PACING } from '../src/drivers/web/pacing.ts';
+import { validateTake, type Take } from '../src/take/format.ts';
+
+export function validTake(input: unknown): Take {
+  const r = validateTake(input);
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+  return r.take;
+}
+
+export function fastClock(): Clock {
+  let frame = 0;
+  return { fps: 60, get frame() { return frame; }, async tick() { frame++; await new Promise((r) => setImmediate(r)); } };
+}
+
+export interface TestSite {
+  url: string;
+  close: () => Promise<void>;
+}
+
+export async function servePage(page: string | http.RequestListener): Promise<TestSite> {
+  const server = http.createServer(typeof page === 'string' ? (_, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page) : page);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    close: () => new Promise<void>((r) => {
+      server.close(() => r());
+      server.closeAllConnections();
+    }),
+  };
+}
+
+export async function withShortFind<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = PACING.find;
+  PACING.find = 1500;
+  try {
+    return await fn();
+  } finally {
+    PACING.find = saved;
+  }
+}

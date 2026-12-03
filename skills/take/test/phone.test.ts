@@ -24,8 +24,8 @@ import { pageTop } from '../src/drivers/web/page-top.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
-import type { Clock } from '../src/drivers/web/clock.ts';
 import { mediaTool } from '../src/media-tools.ts';
+import { fastClock, validTake } from './helpers.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;
@@ -44,9 +44,7 @@ const draft = (target: Record<string, unknown>, steps: unknown[] = [{ do: 'hold'
   validateTake({ version: 0, title: 't', target: { kind: 'web', url: 'http://x.test/', ...target }, steps });
 
 function phoneTake(steps: unknown[]): Take {
-  const r = validateTake({ version: 0, title: 'Phone', loop: 'none', sound: false, target: { kind: 'web', device: 'phone', url: app.url, scale: 1 }, steps });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 'Phone', loop: 'none', sound: false, target: { kind: 'web', device: 'phone', url: app.url, scale: 1 }, steps });
 }
 
 test('a take is for a desktop unless it says phone; a phone page is 402×812, the screen below Safari\'s status band, and has no hover', () => {
@@ -158,11 +156,6 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
   assert.match(probe, /^2560,1440/);
 });
-
-function fastClock(): Clock {
-  let frame = 0;
-  return { fps: 60, get frame() { return frame; }, async tick() { frame++; await new Promise((r) => setImmediate(r)); } };
-}
 
 const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop;
 const middleOf = (r: { top: number; bottom: number }) => (r.top + r.bottom) / 2;
@@ -663,9 +656,8 @@ test('a phone records the chin colour while it films', async () => {
       body: '<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } nav { position: fixed; left: 0; bottom: 0; width: 100%; height: 60px; background: rgb(20, 20, 21) }</style><nav></nav>',
     }));
     await page.goto('http://chin.test/');
-    const parsed = validateTake({ version: 0, title: 'Phone', loop: 'none', sound: false, target: { kind: 'web', device: 'phone', url: 'http://chin.test/', scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
-    assert.ok(parsed.ok, parsed.ok ? '' : parsed.errors.join('\n'));
-    const log = await perform(page, parsed.take, fastClock());
+    const take = validTake({ version: 0, title: 'Phone', loop: 'none', sound: false, target: { kind: 'web', device: 'phone', url: 'http://chin.test/', scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
+    const log = await perform(page, take, fastClock());
     assert.deepEqual(log.chins, [[0, CHIN]]);
   } finally {
     await browser.close();
