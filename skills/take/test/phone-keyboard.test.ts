@@ -16,6 +16,7 @@ import { PHONE, phonePage } from '../src/take/format.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { focusedField } from '../src/drivers/web/phone-follow.ts';
 import { perform } from '../src/drivers/web/driver.ts';
+import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { fastClock } from './helpers.ts';
@@ -74,7 +75,7 @@ test('a text field brings up the keyboard over the page: typing waits for it, th
   const { browser, page } = await openTake(take);
   try {
     const seen: number[][] = [];
-    const log = await perform(page, take, fastClock(), {
+    const log = await perform(page, take, realtimeClock(), {
       onStep: async (step) => void (step.do === 'type' && seen.push(await page.evaluate(() => [innerWidth, innerHeight, visualViewport!.height, document.activeElement!.getBoundingClientRect().top, document.activeElement!.getBoundingClientRect().bottom]))),
     });
     const [[width, height, visible, top, bottom]] = seen;
