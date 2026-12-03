@@ -11,15 +11,17 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    name: test (${{ matrix.runner.os }}, ${{ matrix.runner.node }}, ${{ matrix.shard }}/5)
+    runs-on: ${{ matrix.runner.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
+        runner:
           - { os: ubuntu-latest, node: 24 }
           - { os: ubuntu-latest, node: 26 }
           - { os: macos-latest, node: 26 }
+        shard: [1, 2, 3, 4, 5]
     defaults:
       run:
         working-directory: skills/take
@@ -27,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.runner.node }}
           cache: npm
           cache-dependency-path: skills/take/package-lock.json
       - run: npm ci
@@ -44,7 +46,8 @@ jobs:
           set +e
           if [ "$RUNNER_OS" = "Linux" ]; then limit="timeout"; screen="xvfb-run -a"; else limit="gtimeout"; screen=""; fi
           failed=0
-          for f in test/*.test.ts; do
+          files=$(node test/shards.ts ${{ matrix.shard }} 5) || exit 1
+          for f in $files; do
             echo "::group::$f"
             start=$SECONDS
             $limit --kill-after=10 240 $screen node --test --test-timeout=180000 "$f"
