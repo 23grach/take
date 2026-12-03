@@ -46,7 +46,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   const icon = (name: string) => `<i class="icon ${kebab(name)}">${file(phone.icons[name])}</i>`;
   const art = `/theme/${encodeURIComponent(phone.art)}`;
   const place = (l: number, t: number, w: number, h: number) => `left: ${l}px; top: ${t}px; width: ${w}px; height: ${h}px;`;
-  const domain = address.split('/')[0];
+  const domain = address.split('/')[0].replace(/^www\./, '');
   const colors = Object.keys(phone.light)
     .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(${name === 'ink' ? '--dark' : '--tone'}) * 100%));`)
     .join('\n    ');

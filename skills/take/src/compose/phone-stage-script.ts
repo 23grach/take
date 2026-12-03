@@ -206,7 +206,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     canvas.getContext('2d').putImageData(pixels, 0, 0);
   };
   window.render = async ({ footage, caret: c, finger: t, dark, tone, lift, bar, keyboard: kb, address, chin }) => {
-    const domain = address.split('/')[0];
+    const domain = address.split('/')[0].replace(/^www\\./, '');
     if (measured !== domain) {
       big.textContent = small.textContent = measured = domain;
       const width = (el) => {
