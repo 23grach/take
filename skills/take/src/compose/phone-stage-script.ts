@@ -1,10 +1,11 @@
 import { PHONE } from '../take/phone-geometry.ts';
-import { glassTone, LUMA, type PhoneLayout, type PhoneTheme } from './phone.ts';
+import type { PhoneLayout, PhoneTheme } from './phone.ts';
+import { glassTone, LUMA, type GlassLook } from './glass.ts';
 import type { Theme } from './stage.ts';
 
 const FROST_RES = 1;
 
-export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayout, page: [number, number]): string {
+export function phoneStageScript(theme: Theme, phone: PhoneTheme, glass: GlassLook, box: PhoneLayout, page: [number, number]): string {
   const { safari } = phone;
   const [sw, sh] = PHONE.screen;
   const { top: kbTop, accessory } = PHONE.keyboard;
@@ -79,7 +80,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       + 'H' + (L + r) + 'Q' + L + ' ' + Hh + ' ' + L + ' ' + (Hh - r) + 'V' + lift
       + 'C' + L + ' ' + (T + neck * 0.45) + ' 0 ' + (T + neck * 0.55) + ' 0 ' + T + 'V' + top + 'Q0 0 ' + top + ' 0Z';
   };
-  const glassLook = ${JSON.stringify({ ...phone.glass, light: glassTone(phone.glass.light), dark: glassTone(phone.glass.dark) })};
+  const glassLook = ${JSON.stringify({ ...glass, light: glassTone(glass.light), dark: glassTone(glass.dark) })};
   const glasses = [back, tabs, field, $('accessory')].map((el) => {
     const canvas = document.createElement('canvas');
     canvas.className = 'lens';

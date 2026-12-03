@@ -115,10 +115,10 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   const art = cursorArt(theme, themeDir);
   const bare = stage.focus && { size: stage.focus.light.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = stage.phone
-    ? phoneStageHtml(theme, stage.phone, themeDir, stage.box, log.viewport, shown, stage.frame === 'safari')
+    ? phoneStageHtml(theme, stage.phone, stage.glass, themeDir, stage.box, log.viewport, shown, stage.frame === 'safari')
     : log.appearances && base.dark
-      ? stageHtml(base, shown, stage.box, art, themeDir, themeFor(base, 'dark'), bare)
-      : stageHtml(theme, shown, stage.box, art, themeDir, undefined, bare);
+      ? stageHtml(base, shown, stage.box, art, themeDir, { dark: themeFor(base, 'dark') }, bare)
+      : stageHtml(theme, shown, stage.box, art, themeDir, { start }, bare);
   const first = range?.[0] ?? 0;
   const lookAhead = stage.phone ? Math.max(stage.phone.finger.lead, KEYBOARD_SLIDE) : 0;
   const ready = async (f: number): Promise<boolean> => {

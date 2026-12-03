@@ -209,7 +209,7 @@ test('Russian text is typed on the Russian keyboard, which starts a sentence in 
 test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page, in light and dark, with a filled emoji key in dark', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -262,7 +262,7 @@ test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page,
 test('Safari greys an accessory arrow with nowhere to go to a third of its ink in light and a quarter in dark', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();

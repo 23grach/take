@@ -97,7 +97,7 @@ test('a phone records the chin colour while it films', async () => {
 test('the phone stage paints that chin from the bottom of Safari\'s window down, behind the glass, and leaves a floating page clear', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();

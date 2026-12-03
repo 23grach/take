@@ -24,7 +24,7 @@ after(() => {
 test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom, as wide as its address plus 18 pt each side, and its address shrinks into it without fading out', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -80,7 +80,7 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
 test('Safari\'s bar leaves "www." off the domain, before and after the page moves to another site', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'www.example.com/iphone');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'www.example.com/iphone');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -112,7 +112,7 @@ test('Safari\'s bar leaves "www." off the domain, before and after the page move
 test('Safari\'s glass frosts the page under it: thin dark lines melt into a bright, nearly even surface', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -157,7 +157,7 @@ test('Safari\'s glass frosts the page under it: thin dark lines melt into a brig
 test('Safari leaves the page sharp under its bar: no fade or blur at the bottom, open or folded', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -200,7 +200,7 @@ test('Safari leaves the page sharp under its bar: no fade or blur at the bottom,
 test('Safari\'s glass follows the phone\'s light or dark setting, not the page, with Safari\'s brightness over every shade', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -263,7 +263,7 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
 test('Safari\'s glass shades smoothly from top to bottom, the same on the bar and above the keyboard: a shallow dip near the top in light, a rim in dark', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();

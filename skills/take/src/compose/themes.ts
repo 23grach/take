@@ -6,6 +6,7 @@ import { PLAIN_PHONE_SCALE, phonePage } from '../take/phone-geometry.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import { themeFor, type Theme } from './stage.ts';
 import type { PhoneTheme } from './phone.ts';
+import type { GlassLook } from './glass.ts';
 
 const THEMES = fileURLToPath(new URL('../../themes/', import.meta.url));
 
@@ -21,7 +22,7 @@ export function loadTheme(name = DEFAULTS.theme): { theme: Theme; dir: string } 
   const problem = themeProblem(name);
   if (problem) throw new Error(problem);
   const theme: Theme = JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'), 'utf8'));
-  if (theme.frame === 'safari' ? !theme.window : theme.frame !== 'plain') throw new Error(`the "${name}" theme needs "frame": "safari" with a "window", or "frame": "plain" (themes/${name}/tokens.json)`);
+  if (theme.frame === 'safari' ? !theme.window || !theme.glass : theme.frame !== 'plain') throw new Error(`the "${name}" theme needs "frame": "safari" with a "window" and a "glass", or "frame": "plain" (themes/${name}/tokens.json)`);
   return { theme, dir };
 }
 
@@ -33,11 +34,10 @@ export function focusLook(name: string): { light: FocusLook; dark: FocusLook } {
   return { light, dark };
 }
 
-export function phoneLook(name: string): { phone: PhoneTheme; dir: string; frame: Frame } {
+export function phoneLook(name: string): { phone: PhoneTheme; glass: GlassLook; dir: string; frame: Frame } {
   const own = loadTheme(name);
-  if (own.theme.phone) return { phone: own.theme.phone, dir: own.dir, frame: own.theme.frame };
-  const { theme, dir } = loadTheme(DEFAULTS.theme);
-  return { phone: theme.phone!, dir, frame: own.theme.frame };
+  const { theme, dir } = own.theme.phone && own.theme.glass ? own : loadTheme(DEFAULTS.theme);
+  return { phone: theme.phone!, glass: theme.glass!, dir, frame: own.theme.frame };
 }
 
 export function lookedAs(take: Take, name = take.theme): Take {
