@@ -111,6 +111,14 @@ function idleWithTime(): void {
   w.cancelIdleCallback = (id) => w.clearTimeout(id);
 }
 
+const FAKE_FRAME_GRID_MS = 16;
+
+export async function alignFrameGrid(page: Page): Promise<void> {
+  const now = await page.evaluate(() => performance.now());
+  const lead = (FAKE_FRAME_GRID_MS - (now % FAKE_FRAME_GRID_MS)) % FAKE_FRAME_GRID_MS;
+  if (lead) await page.clock.runFor(lead);
+}
+
 export async function freezePage(page: Page, unthrottled = false): Promise<CDPSession> {
   const now = Math.floor(Date.now() / 1000) * 1000;
   await page.clock.install({ time: now });
@@ -170,15 +178,6 @@ export async function studio(
       const { boxes, played } = await stepPlaying(page, ms);
       await sound?.moved(played, true, ms);
       if (JSON.stringify(videos.at(-1)?.[1] ?? []) !== JSON.stringify(boxes)) videos.push([frame, boxes]);
-      await page.evaluate(() => {
-        const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-        for (const a of document.getAnimations()) {
-          const seen = a as Animation & { __take?: boolean };
-          if (seen.__take) continue;
-          seen.__take = true;
-          if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
-        }
-      });
       const until = Date.now() + 3000;
       while (!(await downloadsDone(page))) {
         if (Date.now() >= until) {
@@ -190,6 +189,15 @@ export async function studio(
       const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
       const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
       const jpeg = Buffer.from((await picture(page, cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) }))).data, 'base64');
+      await page.evaluate(() => {
+        const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
+        for (const a of document.getAnimations()) {
+          const seen = a as Animation & { __take?: boolean };
+          if (seen.__take) continue;
+          seen.__take = true;
+          if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
+        }
+      });
       writes[frame] = fs.promises.writeFile(path.join(dir, frameFile(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
       frame++;
     },
