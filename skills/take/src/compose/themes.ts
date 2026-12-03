@@ -41,5 +41,5 @@ export function phoneLook(name: string): { phone: PhoneTheme; dir: string; safar
 export function lookedAs(take: Take, name = take.theme): Take {
   const looked = { ...take, theme: name };
   if (take.target.device !== 'phone' || themeProblem(name) || phoneLook(name).safari) return looked;
-  return { ...looked, target: { ...take.target, viewport: phonePage(false), scale: PLAIN_PHONE_SCALE, safari: false } };
+  return { ...looked, target: { ...take.target, viewport: phonePage(false), scale: PLAIN_PHONE_SCALE, device: 'plain-phone' } };
 }

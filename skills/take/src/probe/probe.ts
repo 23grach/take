@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { showsNoCursor, type Take } from '../take/format.ts';
+import { onPhone, showsNoCursor, type Take } from '../take/format.ts';
 import { openTake, untilReady } from '../drivers/web/browser.ts';
 import { rehearsePage, type Rehearsal } from './rehearsal-clock.ts';
 import { perform, performSetup } from '../drivers/web/driver.ts';
@@ -114,7 +114,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     }
     await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     let pointer: [number, number] = startPoint(take.target.viewport, focus);
-    if (take.target.device !== 'phone') await page.mouse.move(...pointer);
+    if (!onPhone(take.target.device)) await page.mouse.move(...pointer);
     await shoot(0, 'First screen', pointer, error ? { error } : {});
     if (!error) try {
       const log = await perform(page, rehearsal(take), clock, {
@@ -144,7 +144,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   } finally {
     await browser.close();
   }
-  const result: ProbeResult = { ok: !error, title: take.title, viewport: take.target.viewport, shots, error, ...(focus ? { focus } : {}), ...(script ? { script } : {}), ...(take.target.device === 'phone' ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
+  const result: ProbeResult = { ok: !error, title: take.title, viewport: take.target.viewport, shots, error, ...(focus ? { focus } : {}), ...(script ? { script } : {}), ...(onPhone(take.target.device) ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
   fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify(result, null, 1));
   return result;
 }

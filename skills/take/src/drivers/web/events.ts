@@ -53,7 +53,6 @@ export interface EventLog {
   address: string;
   fps: number;
   device: Device;
-  safari?: false;
   viewport: [number, number];
   scale: number;
   frames: number;
