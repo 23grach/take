@@ -16,7 +16,7 @@ import { pageChin } from '../src/drivers/web/page-chin.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { fastClock, validTake } from './helpers.ts';
+import { fastClock, validTake } from './fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;

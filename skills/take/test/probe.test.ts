@@ -9,7 +9,7 @@ import { describeStep } from '../src/probe/script.ts';
 import { shortOutline } from '../src/probe/outline.ts';
 import { storyboard } from '../src/probe/storyboard.ts';
 import type { Take } from '../src/take/format.ts';
-import { validTake, withShortFind } from './helpers.ts';
+import { validTake, withShortFind } from './fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;

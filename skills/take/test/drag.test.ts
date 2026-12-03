@@ -5,7 +5,7 @@ import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { servePage, validTake, withShortFind, type TestSite } from './helpers.ts';
+import { servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } #pad { position: absolute; left: 0; top: 0; width: 800px; height: 600px; background: #eee; }

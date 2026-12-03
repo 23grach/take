@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch } from '../src/drivers/web/browser.ts';
-import { servePage } from './helpers.ts';
+import { servePage } from './fixtures.ts';
 import {
   automationSignals,
   chromeUserAgent,

@@ -1,6 +1,6 @@
 import type { PageTop } from '../src/drivers/web/events.ts';
 import type { Take } from '../src/take/format.ts';
-import { validTake } from './helpers.ts';
+import { validTake } from './fixtures.ts';
 
 export const WHITE = 'rgb(255 255 255 / 1)';
 

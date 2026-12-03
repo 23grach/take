@@ -15,7 +15,7 @@ import { validateTake } from '../src/take/format.ts';
 import { PHONE } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { phoneTake } from './phone-helpers.ts';
+import { phoneTake } from './phone-fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;

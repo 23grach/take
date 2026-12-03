@@ -8,7 +8,7 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { record } from '../src/drivers/web/record.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { servePage, validTake, withShortFind } from './helpers.ts';
+import { servePage, validTake, withShortFind } from './fixtures.ts';
 import type { ServerResponse } from 'node:http';
 
 let app: { url: string; close: () => Promise<unknown> };

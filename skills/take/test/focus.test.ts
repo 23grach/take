@@ -9,7 +9,7 @@ import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
-import { servePage, validTake, type TestSite } from './helpers.ts';
+import { servePage, validTake, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8">
 <style>

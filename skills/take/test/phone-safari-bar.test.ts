@@ -12,8 +12,8 @@ import type { EventLog } from '../src/drivers/web/events.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
-import { fastClock } from './helpers.ts';
-import { phoneTake } from './phone-helpers.ts';
+import { fastClock } from './fixtures.ts';
+import { phoneTake } from './phone-fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;

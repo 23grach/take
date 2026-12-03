@@ -19,8 +19,8 @@ import { perform } from '../src/drivers/web/driver.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { fastClock } from './helpers.ts';
-import { phoneTake, rows } from './phone-helpers.ts';
+import { fastClock } from './fixtures.ts';
+import { phoneTake, rows } from './phone-fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;

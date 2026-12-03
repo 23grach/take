@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { servePage, validTake, type TestSite } from './helpers.ts';
+import { servePage, validTake, type TestSite } from './fixtures.ts';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'take-login-'));
 process.env.TAKE_HOME = home;

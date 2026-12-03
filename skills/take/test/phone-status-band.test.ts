@@ -5,7 +5,7 @@ import { loadTheme } from '../src/compose/themes.ts';
 import { bandAt, nextInk, pageTops, type Ink } from '../src/compose/phone-status-band.ts';
 import { edgeLayers } from '../src/compose/phone-stage.ts';
 import { pageTop } from '../src/drivers/web/page-top.ts';
-import { pageTopAt, WHITE } from './phone-helpers.ts';
+import { pageTopAt, WHITE } from './phone-fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;

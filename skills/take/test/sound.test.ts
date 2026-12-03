@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { run } from '../src/run.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { servePage, type TestSite } from './helpers.ts';
+import { servePage, type TestSite } from './fixtures.ts';
 
 const page = `<!doctype html><body style="font:24px sans-serif">
 <button id="later" onclick="setTimeout(() => state.textContent = 'later done', 1500)">Later</button> <button id="chime">Chime</button> <button id="tone">Tone</button> <button id="stream">Stream</button> <button id="busy">Busy</button>
