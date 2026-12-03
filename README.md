@@ -4,7 +4,8 @@ Describe a demo video in plain words. Take plays it in your real web app and giv
 
 You write a few lines: the app's address and the steps (click "New project", type "Moodboard", click "Create"). Your AI agent tries the steps in the app, shows you a storyboard with one picture per step, and after you say yes, Take records it. The result is a finished video, ready for a landing page or a release note.
 
-![A Take video: a click on New project, a name typed in, the new card appears](assets/demo.gif)
+https://github.com/user-attachments/assets/6abd1ecb-aa6e-4b67-bc14-46f586841005
+
 
 ## Features
 
