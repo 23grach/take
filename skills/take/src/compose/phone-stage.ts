@@ -45,7 +45,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   const place = (l: number, t: number, w: number, h: number) => `left: ${l}px; top: ${t}px; width: ${w}px; height: ${h}px;`;
   const domain = address.split('/')[0];
   const colors = Object.keys(phone.light)
-    .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(--dark) * 100%));`)
+    .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(${name === 'ink' ? '--dark' : '--tone'}) * 100%));`)
     .join('\n    ');
   const { top: kbTop, accessory } = PHONE.keyboard;
   const band = box.pageTop * box.k;
@@ -59,6 +59,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   .backing { position: absolute; ${place(box.screenLeft - 1, box.screenTop - 1, box.screenWidth + 2, box.screenHeight + 2)} border-radius: ${box.screenRadius + 1}px; background: #000; }
   .screen { position: absolute; ${place(box.screenLeft, box.screenTop, box.screenWidth, box.screenHeight)} border-radius: ${box.screenRadius}px; overflow: hidden;
     --dark: 0;
+    --tone: 0;
     ${colors} }
   .viewport { position: absolute; inset: 0; filter: opacity(1); }
   .scene { position: absolute; inset: 0; }
