@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement or new recording option
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to record?
+      description: Describe the demo or workflow you want and what gets in the way today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested behavior
+      description: How you expect it to work, if you have an idea in mind.
+    validations:
+      required: false

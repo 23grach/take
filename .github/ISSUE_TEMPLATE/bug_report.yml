@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a recording, storyboard, or install issue
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Plain description of the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario or steps to reproduce
+      description: URL (if public) and the steps or scenario that triggered it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target look
+      options:
+        - Desktop (Safari 26)
+        - Plain (1920x1080)
+        - Phone (iPhone)
+        - Component
+    validations:
+      required: false
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How Take is installed
+      options:
+        - npx skills add 23grach/take
+        - Claude Code plugin
+        - Cursor plugin
+        - From source
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of take doctor
+      description: Paste the output of running take doctor (shows Take version, OS, Chrome, and ffmpeg).
+      render: shell
+    validations:
+      required: false
