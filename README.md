@@ -9,16 +9,14 @@ You write a few lines: the app's address and the steps (click "New project", typ
 ## Features
 
 - **Real app, real frames.** Every frame comes from the browser itself, one at a time at 60 fps, so nothing stutters, however busy the page is.
-- **Finished look.** A browser window with your product's address, a soft background and shadow (light or dark, matching your site, or your pick), a smooth cursor that presses on every click, and a text caret while typing. You can also film just the page, one component, or the site in an iPhone.
+- **Finished look.** A browser window with your product's address, a soft background and shadow, a cursor that moves like a person's and presses on every click, and a text caret while typing. You can also record with no cursor.
+- **Desktop and phone.** On desktop, the site is shown in a macOS Safari window. On a phone, it is shown in an iPhone with Safari's bar and keyboard. You can also film just the page with no window, or one component.
+- **Light and dark.** Matching your site, or your pick.
 - **Seamless loop.** The video ends by fading back into its first frame.
 - **Easy to change.** "Type slower", "no loop", "show the result longer", "the app changed, record it again". Ask in chat; the scenario stays in your project.
+- **Always up to date.** Before each recording, Take checks GitHub for a newer version and updates itself. The recording in progress keeps the version it started with. The Cursor plugin can't update itself, so Take tells you when a new version is out. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 - Videos on the page record at their true speed.
 - Cookie banners and welcome pop-ups are closed before filming. A video ad can be skipped so the recording starts on the real video.
-- Desktop and mobile. On desktop, the site is shown in a macOS Safari window. On a phone, it is shown in an iPhone with Safari's bar and keyboard.
-- You can film only a component, or just the page with no browser window.
-- Light and dark themes, matching the site or your pick.
-- You can record with no cursor.
-- The cursor moves like a person's, with the behaviour of the macOS cursor.
 
 ## Install
 
@@ -53,10 +51,6 @@ claude plugin update take@take
 Open **Customize** in the sidebar, add a plugin **From GitHub Repository**, paste `https://github.com/23grach/take`, and install **Take**.
 
 Or copy the folder [`skills/take`](skills/take) (`SKILL.md` and `references/`) to where your agent looks for skills (for example `~/.agents/skills/take`).
-
-### Updates
-
-Before each recording, Take checks GitHub for a newer version. If you installed it with `npx skills add`, Take runs `npx skills update take -g -y`. If you installed the Claude Code plugin, Take runs `claude plugin update take@take`. The recording already in progress keeps the version it started with. The new version is used the next time you record. If you installed the Cursor plugin from Cursor's plugin UI, Take does not update itself. It prints the new version and asks you to update Take in Cursor. If the check cannot reach GitHub, recording continues as usual. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 
 ## How to use
 
