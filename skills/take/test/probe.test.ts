@@ -42,6 +42,18 @@ test('steps are described in plain words', () => {
   ]);
 });
 
+test('a wait for something the app times itself lasts in the rehearsal as long as in the video', async () => {
+  const r = await probe(take([
+    { do: 'click', target: { role: 'button', name: 'New project' }, waitFor: { visible: { role: 'dialog', name: 'New project' } } },
+    { do: 'type', target: { label: 'Name' }, text: 'A', cps: 30 },
+    { do: 'click', target: { role: 'button', name: 'Create', exact: true }, waitFor: { visible: { role: 'heading', name: 'A', exact: true } } },
+    { do: 'wait', for: { hidden: { role: 'status' } } },
+  ]), path.join(tmp, 'app-timed'));
+  assert.equal(r.ok, true, r.error ?? '');
+  const toastGone = r.script!.lines.at(-1)!.length;
+  assert.ok(toastGone > 2.2 && toastGone < 2.4, `the toast stays 2.5 s after the save, 0.45 s of it in the pause after Create: ${toastGone} s`);
+});
+
 test('probe screenshots the first screen and every step, and makes a storyboard', async () => {
   const out = path.join(tmp, 'ok');
   const r = await probe(take([

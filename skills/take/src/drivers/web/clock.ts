@@ -4,6 +4,7 @@ export interface Clock {
   readonly speed?: number;
   tick(): Promise<void>;
   resume?(): void;
+  serverBusy?(): boolean;
 }
 
 interface RealtimeClock extends Clock {

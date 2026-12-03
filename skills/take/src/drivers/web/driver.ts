@@ -7,7 +7,7 @@ import type { Box, EventLog, StepLog } from './events.ts';
 import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
-import { since, tick, wait, type PerformState } from './perform-state.ts';
+import { since, tick, type PerformState } from './perform-state.ts';
 import { phoneTrack } from './phone-follow.ts';
 import { runStep } from './run-step.ts';
 import { TakeError } from './take-error.ts';
@@ -15,7 +15,7 @@ import { TakeError } from './take-error.ts';
 const offCameraWait = (s: Step | undefined) => s?.do === 'wait' && s.film === false;
 
 interface PerformOptions {
-  onStep?: (log: StepLog, pointer: [number, number]) => Promise<void>;
+  onStep?: (log: StepLog, pointer: [number, number], room: number) => Promise<void>;
   onFrame?: (log: EventLog) => void;
   watch?: boolean;
   unfilmed?: Clock;
@@ -111,9 +111,10 @@ export async function perform(page: Page, take: Take, clock: Clock, options: Per
     }
     if (s.waited) log.waited = s.waited;
     s.steps.push(log);
-    await options.onStep?.(log, s.pointer);
+    const gapEnd = length === undefined && step.do !== 'hold' && !offCameraWait(step) && !offCameraWait(take.steps[i + 1]) && i < take.steps.length - 1 ? clock.frame + frames(PACING.gap) : undefined;
+    await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, Math.floor(length - since(s, log.start))) : 0);
     if (length !== undefined) while (since(s, log.start) < length) await tick(s);
-    else if (step.do !== 'hold' && !offCameraWait(step) && !offCameraWait(take.steps[i + 1]) && i < take.steps.length - 1) await wait(s, PACING.gap);
+    else if (gapEnd !== undefined) while (clock.frame < gapEnd) await tick(s);
   }
   page.off('pageerror', onError);
   fillSkipped(s.path);
