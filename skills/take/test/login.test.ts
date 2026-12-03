@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { spawnSync } from 'node:child_process';
+import { servePage, validTake, type TestSite } from './helpers.ts';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'take-login-'));
 process.env.TAKE_HOME = home;
@@ -22,22 +21,19 @@ const SITE = `<!doctype html><meta charset="utf-8"><main id="who"></main><button
   document.getElementById('in').onclick = () => { document.cookie = 'session=s3cret; max-age=3600'; localStorage.setItem('name', 'Sam'); location.reload(); };
 </script>`;
 
-let server: http.Server;
+let server: TestSite;
 let base: string;
 before(async () => {
-  server = http.createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(SITE));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  server = await servePage(SITE);
+  base = server.url;
 });
 after(() => {
   fs.rmSync(home, { recursive: true, force: true });
-  return new Promise((r) => server.close(r));
+  return server.close();
 });
 
 const takeWith = (login: string) => {
-  const r = validateTake({ version: 0, title: 't', target: { kind: 'web', url: base, viewport: [800, 600], scale: 1, login }, steps: [{ do: 'hold', ms: 100 }] });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 't', target: { kind: 'web', url: base, viewport: [800, 600], scale: 1, login }, steps: [{ do: 'hold', ms: 100 }] });
 };
 
 test('a login is named after the site, without www', () => {

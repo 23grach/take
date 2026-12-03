@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { doctor } from './doctor.ts';
@@ -10,17 +10,17 @@ import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
 import { themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
-import { contactSheet } from './check/contact.ts';
+import { saveCheck } from './check/contact.ts';
+import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
-import type { Appearance } from './take/format.ts';
+import { DEFAULTS, isLoginName, type Appearance } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
 import { formatScript } from './probe/script.ts';
-import { defaultLoginName, forgetLogin, isLoginName, loginPath, readLogin, savedLogins, signIn } from './drivers/web/login.ts';
+import { defaultLoginName, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
-import { writeLogin } from './drivers/web/login.ts';
 import { packageVersion, withUpdate } from './update.ts';
 
 const pkg = { version: packageVersion() };
@@ -180,7 +180,7 @@ async function recordCommand(): Promise<number> {
 async function recordTake(takeFile: string, mode: Mode): Promise<number> {
   const { take, error } = await readyTake(takeFile);
   if (!take) return fail(`✗ take record: ${error}`);
-  const out = outFlag ?? path.join(path.dirname(takeFile), 'capture');
+  const out = outFlag ?? captureDir(takeFile);
   process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
     const { capture, warnings } = await record(take, { mode, out, headed });
@@ -239,14 +239,14 @@ async function composeCommand(): Promise<number> {
   if (!file) return fail('take compose: give a capture folder, e.g. take compose takes/create-project/capture');
   if (!existsSync(path.join(file, 'capture.json'))) return fail(`take compose: no capture.json in ${file}. Record first: take record <take.json>`);
   const takeDir = path.dirname(path.resolve(file));
-  const out = outFlag ?? path.join(takeDir, 'out', `${path.basename(takeDir)}.mp4`);
+  const out = outFlag ?? videoFile(takeDir);
   let captured: { theme?: string; appearance?: Appearance };
   try {
     captured = JSON.parse(readFileSync(path.join(file, 'capture.json'), 'utf8'));
   } catch {
     return fail(`take compose: ${path.join(file, 'capture.json')} is unreadable. Record again: take record <take.json>`);
   }
-  const theme = themeFlag ?? captured.theme ?? 'default';
+  const theme = themeFlag ?? captured.theme ?? DEFAULTS.theme;
   const problem = themeProblem(theme) ?? ffmpegProblem();
   if (problem) return fail(`✗ take compose: ${problem}`);
   process.stdout.write(`Composing ${file}…\n`);
@@ -265,9 +265,7 @@ async function checkCommand(): Promise<number> {
   if (!existsSync(file)) return fail(`take check: ${file} not found`);
   const loop = !opts['no-loop'];
   const report = check(file, { loop });
-  const base = file.replace(/\.[^./]+$/, '');
-  writeFileSync(`${base}.check.json`, JSON.stringify(report, null, 1));
-  const sheet = await contactSheet(report, `${base}.contact.jpg`, { loop });
+  const sheet = await saveCheck(report, file, { loop });
   process.stdout.write(formatCheckReport(report) + `Contact sheet: ${sheet}\n`);
   return report.ok ? 0 : 1;
 }
@@ -295,7 +293,7 @@ async function probeCommand(): Promise<number> {
   if (!take) return fail(`✗ take probe: ${error}`);
   const badTheme = themeProblem(themeFlag ?? take.theme, take.target.device);
   if (badTheme) return fail(`✗ take probe: ${badTheme}`);
-  const out = outFlag ?? path.join(path.dirname(file), 'probe');
+  const out = outFlag ?? probeDir(file);
   process.stdout.write(`Probing "${take.title}"…\n`);
   const r = await probe(take, out, { headed, speed: slow ? 1 : undefined });
   if (r.visibleWindow) process.stdout.write(`⚠ ${VISIBLE_NOTE}\n`);

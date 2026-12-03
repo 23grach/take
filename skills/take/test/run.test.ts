@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { run } from '../src/run.ts';
-import { withShortFind } from './short-find.ts';
+import { withShortFind } from './helpers.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;

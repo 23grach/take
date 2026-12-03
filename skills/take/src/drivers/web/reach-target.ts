@@ -4,7 +4,8 @@ import { botCheck, botCheckMessage } from './bot-check.ts';
 import type { Box } from './events.ts';
 import { belowLabel, center, fits, roundedBox, type Point } from './geometry.ts';
 import { PACING } from './pacing.ts';
-import { idle, keyboardLift, keyboardNow, limit, shown, tick, wait, type PerformState } from './perform-state.ts';
+import { idle, limit, shown, tick, wait, type PerformState } from './perform-state.ts';
+import { liftKeyboardOver } from './phone-follow.ts';
 import { clickHere, moveTo, press, release } from './pointer.ts';
 import { scroll } from './scroll.ts';
 import { describe, describeMatches, locate } from './targets.ts';
@@ -47,10 +48,7 @@ export const toMiddle = (s: PerformState, b: Box) => {
 async function bringIntoView(s: PerformState, loc: Locator, t: Target) {
   let box = await boxOf(s, loc, t);
   if (inView(s, box)) return;
-  const up = keyboardNow(s);
-  if (up && box.y >= 0 && box.y + box.height <= s.viewport[1]) {
-    s.reachLift = box.y < up.lift ? Math.max(0, Math.round(box.y - PHONE.keyboard.clearance)) : keyboardLift([box.y, box.y + box.height]);
-    s.keyboard.push([s.clock.frame, { ...up, lift: s.reachLift }]);
+  if (s.phone && liftKeyboardOver(s.phone, s.clock.frame, box, s.viewport[1])) {
     await wait(s, PHONE.keyboard.slide);
     return;
   }

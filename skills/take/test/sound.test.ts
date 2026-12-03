@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { run } from '../src/run.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { mediaTool } from '../src/media-tools.ts';
+import { servePage, type TestSite } from './helpers.ts';
 
 const page = `<!doctype html><body style="font:24px sans-serif">
 <button id="later" onclick="setTimeout(() => state.textContent = 'later done', 1500)">Later</button> <button id="chime">Chime</button> <button id="tone">Tone</button> <button id="stream">Stream</button>
@@ -40,20 +40,19 @@ const page = `<!doctype html><body style="font:24px sans-serif">
 </script>`;
 
 let tmp: string;
-let server: http.Server;
+let server: TestSite;
 let url: string;
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-sound-'));
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=1000:d=0.2', '-ar', '48000', path.join(tmp, 'chime.wav')]);
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=600:d=0.3', '-c:a', 'libopus', '-output_ts_offset', '10', path.join(tmp, 'stream.webm')]);
   const files: Record<string, string> = { '/chime.wav': 'audio/wav', '/stream.webm': 'audio/webm' };
-  server = http.createServer((req, res) => {
+  server = await servePage((req, res) => {
     const type = files[req.url ?? ''];
     if (type) res.writeHead(200, { 'content-type': type }).end(fs.readFileSync(path.join(tmp, req.url!)));
     else res.writeHead(200, { 'content-type': 'text/html' }).end(page);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  url = server.url;
 });
 after(() => {
   server.close();

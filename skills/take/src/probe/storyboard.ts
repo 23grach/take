@@ -6,11 +6,12 @@ import { cursorArt } from '../compose/cursor-art.ts';
 import type { ProbeResult } from './probe.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
+import { DEFAULTS } from '../take/format.ts';
 
 const COLS = 3;
 const W = 560;
 
-export async function storyboard(result: ProbeResult, dir: string, out: string, { theme = 'default' } = {}): Promise<string> {
+export async function storyboard(result: ProbeResult, dir: string, out: string, { theme = DEFAULTS.theme } = {}): Promise<string> {
   const html = storyboardHtml(result, dir, theme);
   const browser = await launchBrowser();
   try {
