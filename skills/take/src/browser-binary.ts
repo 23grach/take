@@ -27,7 +27,10 @@ const isMissing = (e: unknown) => /Executable doesn.t exist/i.test(String((e as 
 const chromes = new WeakSet<Browser>();
 let chromeFailed = false;
 
-export async function launchBrowser(options: LaunchOptions = {}, { chrome = true } = {}): Promise<Browser> {
+const NO_SPARE_RENDERER = '--disable-features=SpareRendererForSitePerProcess';
+
+export async function launchBrowser(given: LaunchOptions = {}, { chrome = true } = {}): Promise<Browser> {
+  const options = { ...given, args: [...(given.args ?? []), NO_SPARE_RENDERER] };
   let chromeError: unknown;
   if (chrome && hasChrome()) {
     try {
