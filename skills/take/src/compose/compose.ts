@@ -5,7 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
-import { phonePage, type Appearance } from '../take/format.ts';
+import { DEFAULTS, phonePage, type Appearance } from '../take/format.ts';
 import { stageHtml, focusLayout, layout, themeFor, type Theme } from './stage.ts';
 import { bandAt, chinAt, fingerAt, keyboardAt, KEYBOARD_SLIDE, nextInk, pageTops, phoneLayout, safariAt, type Ink, type PhoneTheme } from './phone.ts';
 import { ease } from '../drivers/web/pacing.ts';
@@ -85,7 +85,7 @@ export function composeWorkers(frames: number, cpus = os.availableParallelism(),
   return Math.max(1, Math.min(4, Math.floor(cpus / 2), Math.floor(memory / 3 / 2 ** 30), Math.ceil(frames / 120)));
 }
 
-export async function compose({ capture, out, theme: themeName = 'default', appearance, address, range, follow, workers: asked }: ComposeOptions): Promise<ComposeResult> {
+export async function compose({ capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow, workers: asked }: ComposeOptions): Promise<ComposeResult> {
   const { theme: base, dir: themeDir } = loadTheme(themeName);
   const t0 = performance.now();
   const workers = asked ?? (follow ? Math.min(2, composeWorkers(Infinity)) : undefined);
