@@ -37,7 +37,6 @@ export interface Recorder {
 
 const QUALITY = 92;
 export const frameFile = (i: number) => `frames/f${String(i).padStart(5, '0')}.jpg`;
-const name = frameFile;
 
 export function quickTimerYield(): boolean {
   type Embedder = { setTimeout: (task: () => void, ms?: number) => () => void };
@@ -191,7 +190,7 @@ export async function studio(
       const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
       const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
       const jpeg = Buffer.from((await picture(page, cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) }))).data, 'base64');
-      writes[frame] = fs.promises.writeFile(path.join(dir, name(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
+      writes[frame] = fs.promises.writeFile(path.join(dir, frameFile(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
       frame++;
     },
   };
@@ -218,7 +217,7 @@ export async function studio(
       await Promise.all(writes);
       if (writeError) throw writeError;
       const shows = clip && { x: clip.x, y: clip.y, width: clip.width, height: clip.height };
-      return { mode: 'studio', fps, frames: Array.from({ length: frame }, (_, i) => name(i)), images: frame, ...(shows ? { shows } : {}) };
+      return { mode: 'studio', fps, frames: Array.from({ length: frame }, (_, i) => frameFile(i)), images: frame, ...(shows ? { shows } : {}) };
     },
     async crop(region, size) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: size / region.width, mobile });
@@ -234,7 +233,7 @@ export async function live(page: Page, dir: string, size: [number, number], fps 
   const shots: { file: string; at: number }[] = [];
   const writes: Promise<void>[] = [];
   const save = (data: Buffer, at: number) => {
-    const file = name(shots.length);
+    const file = frameFile(shots.length);
     shots.push({ file, at });
     writes.push(fs.promises.writeFile(path.join(dir, file), data));
   };

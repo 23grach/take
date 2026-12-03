@@ -12,15 +12,14 @@ import { themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
 import { contactSheet } from './check/contact.ts';
 import { run } from './run.ts';
-import type { Appearance } from './take/format.ts';
+import { isLoginName, type Appearance } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
 import { formatScript } from './probe/script.ts';
-import { defaultLoginName, forgetLogin, isLoginName, loginPath, readLogin, savedLogins, signIn } from './drivers/web/login.ts';
+import { defaultLoginName, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
-import { writeLogin } from './drivers/web/login.ts';
 import { packageVersion, withUpdate } from './update.ts';
 
 const pkg = { version: packageVersion() };
