@@ -171,7 +171,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       const p = 3 * (iy * iw + ix), q = p + 3 * iw;
       for (let c = 0; c < 3; c++) color[c] = gamma((data[p + c] * (1 - tx) + data[p + 3 + c] * tx) * (1 - ty) + (data[q + c] * (1 - tx) + data[q + 3 + c] * tx) * ty);
     };
-    const [gain, raise, chroma] = ['gain', 'lift', 'chroma'].map((name) => lerp(glassLook.light[name], glassLook.dark[name], view.tone));
+    const [gain, bend, chroma] = ['gain', 'bend', 'chroma'].map((name) => lerp(glassLook.light[name], glassLook.dark[name], view.tone));
     const rows = Array.from({ length: ch }, (_, j) => toneAt(view.tone, (j + 0.5) / ch));
     const half = 0.5 / local;
     const band = (depth, from, to) => Math.max(0, Math.min(to, depth + half) - Math.max(from, depth - half)) * local;
@@ -192,7 +192,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
         const inner = Math.max(0, depth), shift = inner < bevel ? inner - bevel * (inner / bevel) ** glassLook.curve : 0;
         sample(x0 + (u + hw + nx * shift) * grow, y0 + (v + hh + ny * shift) * grow);
         const luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
-        const row = rows[j], bright = gain * luma + raise * 255 + row.glow;
+        const row = rows[j], bright = gain * luma + bend * luma * luma + row.glow;
         const ring = row.ring * band(depth, 0, row.ringWidth), shine = row.shine * band(depth, row.ringWidth, row.ringWidth + row.shineWidth);
         const o = 4 * (j * cw + i);
         for (let c = 0; c < 3; c++) {
