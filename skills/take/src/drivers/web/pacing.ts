@@ -18,6 +18,7 @@ export const PACING = {
   scroll: { base: 300, perPx: 0.6, min: 400, max: 1400 },
   swipe: { lift: 0.35, reach: 0.45, slower: 1.3 },
   fittedTyping: { min: 5, max: 40 },
+  keyReach: { near: 0.6, perDoubling: 0.45 },
   find: 8000,
 };
 
@@ -49,6 +50,22 @@ export function spring(t: number, stiffness = PACING.stiffness): number {
   return settled(stiffness * t) / settled(stiffness);
 }
 
+const KEY_ROWS: [string, number][][] = [
+  [['1234567890', -0.5]],
+  [['qwertyuiop', 0], ['йцукенгшщзх', 0]],
+  [['asdfghjkl', 0.5], ['фывапролджэ', 0]],
+  [['zxcvbnm', 1.5], ['ячсмитьбю', 1]],
+];
+const SPACE: [number, number] = [4.5, 4];
+
+const KEYS = new Map<string, [number, number]>(KEY_ROWS.flatMap((layouts, row) => layouts.flatMap(([keys, offset]) => [...keys].map((k, i): [string, [number, number]] => [k, [i + offset, row]]))));
+KEYS.set(' ', SPACE);
+
+function keyReach(from: string, to: string): number | undefined {
+  const [a, b] = [KEYS.get(from.toLowerCase()), KEYS.get(to.toLowerCase())];
+  return a && b && Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
 export function typingSchedule(text: string, cps: number, fps = PACING.fps): number[] {
   const chars = [...text];
   if (chars.length <= 1) return chars.map(() => 0);
@@ -68,8 +85,9 @@ export function typingSchedule(text: string, cps: number, fps = PACING.fps): num
     if (ch === ' ') w *= 0.85;
     else if (ch !== ch.toLowerCase()) w *= 1.3;
     else if (/[0-9#@$%&*()_+=\-[\]{}<>/\\|]/.test(ch)) w *= 1.2;
-    if (ch === prev) w *= 0.8;
-    return w * (0.75 + 0.5 * random());
+    const reach = keyReach(prev, ch);
+    if (reach !== undefined) w *= PACING.keyReach.near + PACING.keyReach.perDoubling * Math.log2(1 + reach);
+    return w * (0.85 + 0.3 * random());
   });
   const total = ((chars.length - 1) * fps) / cps;
   const sum = weights.reduce((a, b) => a + b, 0);

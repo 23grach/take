@@ -22,6 +22,15 @@ test('typing is uneven like a person, the same every retake, and as long as cps 
   assert.deepEqual(typingSchedule('A', 14), [0]);
 });
 
+test('keys close together on the keyboard follow faster than keys far apart, in English and Russian', () => {
+  for (const word of ['aspl', 'фыжэ']) {
+    const at = typingSchedule(word.repeat(12), 8);
+    const gaps = at.slice(1).map((v, i) => v - at[i]);
+    const mean = (odd: number) => { const g = gaps.filter((_, i) => i % 2 === odd); return g.reduce((a, b) => a + b, 0) / g.length; };
+    assert.ok(mean(1) > 1.7 * mean(0), `${word}: far ${mean(1)} vs near ${mean(0)}`);
+  }
+});
+
 let app: { url: string; close: () => Promise<unknown> };
 let browser: Browser;
 let page: Page;
