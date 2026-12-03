@@ -1,6 +1,6 @@
-import type { Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright';
 import { shownAddress } from '../../take/address.ts';
-import { PHONE, showsNoCursor, type Step, type Take } from '../../take/format.ts';
+import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
 import type { Clock } from './clock.ts';
 import { cursorReader } from './cursor.ts';
 import type { Box, EventLog, StepLog } from './events.ts';
@@ -8,7 +8,7 @@ import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
 import { since, tick, wait, type PerformState } from './perform-state.ts';
-import { SAFARI_BAR_OPEN } from './safari-bar.ts';
+import { phoneTrack } from './phone-follow.ts';
 import { runStep } from './run-step.ts';
 import { TakeError } from './take-error.ts';
 
@@ -33,8 +33,8 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
   return true;
 }
 
-function startState(page: Page, take: Take, clock: Clock, glass: PerformState['glass'], { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
-  const phone = take.target.device === 'phone';
+function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
+  const phone = glass && phoneTrack(glass);
   const s: Omit<PerformState, 'eventLog'> = {
     page,
     take,
@@ -42,17 +42,12 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     unfilmed,
     watch,
     phone,
-    glass,
     viewport: take.target.viewport,
     speed: clock.speed ?? 1,
     pointer: startPoint(take.target.viewport, focus),
     touching: false,
     current: 0,
     waited: 0,
-    keyboardDisagrees: 0,
-    reachLift: null,
-    scrolledForField: 0,
-    innerHeight: PHONE.innerHeight.open,
     path: [],
     events: [],
     steps: [],
@@ -60,11 +55,6 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     cursors: [],
     cursorAt: cursorReader(page),
     carets: [],
-    keyboard: [],
-    tops: [],
-    chins: [],
-    bar: SAFARI_BAR_OPEN,
-    folds: [],
     urls: [[clock.frame, page.url()]],
     appearances: [],
     pageErrors: [],
@@ -88,7 +78,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: PerformState['g
     marks: s.marks,
     loop: take.loop,
     urls: s.urls,
-    ...(phone ? { keyboard: s.keyboard, tops: s.tops, chins: s.chins, folds: s.folds } : {}),
+    ...(phone ? { keyboard: phone.keyboard, tops: phone.tops, chins: phone.chins, folds: phone.folds } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
     ...(focus ? { focus } : {}),

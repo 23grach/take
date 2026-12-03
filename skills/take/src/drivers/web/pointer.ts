@@ -27,7 +27,7 @@ export const contact = (s: PerformState, type: 'down' | 'up') =>
   s.events.push({ frame: s.clock.frame, type, x: round(s.pointer[0]), y: round(s.pointer[1]) });
 
 async function touch(s: PerformState, type: 'touchStart' | 'touchMove' | 'touchEnd') {
-  await s.glass!.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: s.pointer[0], y: s.pointer[1] }] });
+  await s.phone!.glass.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: s.pointer[0], y: s.pointer[1] }] });
 }
 
 export async function press(s: PerformState, clickCount = 1) {
