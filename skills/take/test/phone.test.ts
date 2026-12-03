@@ -666,6 +666,49 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
   }
 });
 
+test('Safari leaves the page sharp under its bar: no fade or blur at the bottom, open or folded', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    for (const bar of [0, 1]) {
+      const strip = await page.evaluate(async ({ viewport, bar }) => {
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = viewport;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.fillStyle = '#000';
+        for (let x = 0; x < canvas.width; x += 24) g.fillRect(x, 0, 12, canvas.height);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
+          caret: null,
+          finger: null,
+          dark: 0,
+          tone: 0,
+          lift: 0,
+          bar,
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+          address: 'example.com',
+          chin: null,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const pt = screen.width / 402;
+        return { x: screen.left + 100 * pt, y: screen.top + 866 * pt, width: 48 * pt };
+      }, { viewport, bar });
+      const file = path.join(tmp, 'bottom-strip.png');
+      fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(strip.x), y: Math.round(strip.y), width: Math.round(strip.width), height: 1 }, type: 'png' }));
+      const row = [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+      assert.ok(Math.min(...row) < 10 && Math.max(...row) > 245, `bar ${bar ? 'folded' : 'open'}: the stripes at the bottom are softened to ${Math.min(...row)}–${Math.max(...row)}`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Safari\'s glass follows the phone\'s light or dark setting, not the page, with Safari\'s brightness over every shade', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
