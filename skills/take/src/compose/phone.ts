@@ -16,7 +16,7 @@ export interface PhoneTheme {
   edge: { blur: number; full: number; depth: number; steps: number };
   safari: { font: string; pillFont: string; pillPadding: number };
   glass: GlassLook;
-  keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; suggestionFont: string; calloutFont: string };
+  keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; languageFont: string; calloutFont: string };
   icons: Record<string, string>;
   light: Colors;
   dark: Colors;
@@ -224,16 +224,27 @@ export function nextInk(ink: Ink | undefined, luma: number, rule: InkRule): Ink 
   return { dark, amount: dark ? Math.min(1, ink.amount + step) : Math.max(0, ink.amount - step) };
 }
 
-export type KeyboardLayout = 'letters' | 'numbers';
+export type KeyboardLayout = 'letters' | 'russian' | 'numbers';
+type KeyboardLanguage = 'en' | 'ru';
 export const LETTERS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-export const NUMBERS = ['1234567890', '-/:;()€&@"', ".,?!'"];
+export const RUSSIAN = ['йцукенгшщзх', 'фывапролджэ', 'ячсмитьбю'];
+export const NUMBERS = ['1234567890', '-/:;()$&@"', ".,?!'"];
 const ON_NUMBERS = new Set([...NUMBERS.join('')]);
 const NAMED: Record<string, string> = { ' ': 'space', Enter: 'return', Backspace: 'delete' };
 
-function keyFor(key: string): { key: string; layout: KeyboardLayout; shift: boolean; callout: boolean } | null {
-  if (NAMED[key]) return { key: NAMED[key], layout: 'letters', shift: false, callout: false };
-  if (/^[a-z]$/.test(key)) return { key, layout: 'letters', shift: false, callout: true };
-  if (/^[A-Z]$/.test(key)) return { key: key.toLowerCase(), layout: 'letters', shift: true, callout: true };
+interface Key {
+  key: string;
+  layout: KeyboardLayout | null;
+  shift: boolean;
+  callout: boolean;
+}
+
+function keyFor(key: string): Key | null {
+  if (NAMED[key]) return { key: NAMED[key], layout: null, shift: false, callout: false };
+  const lower = key.toLowerCase();
+  const shift = key !== lower;
+  if (/^[a-z]$/.test(lower)) return { key: lower, layout: 'letters', shift, callout: true };
+  if (/^[а-яё]$/.test(lower)) return { key: lower === 'ё' ? 'е' : lower, layout: 'russian', shift, callout: true };
   if (ON_NUMBERS.has(key)) return { key, layout: 'numbers', shift: false, callout: true };
   return null;
 }
@@ -243,10 +254,10 @@ interface KeyboardFrame {
   opacity: number;
   lift: number;
   layout: KeyboardLayout;
+  language: KeyboardLanguage;
   shift: boolean;
   pressed: string | null;
   callout: boolean;
-  word: string;
 }
 
 export const KEYBOARD_SLIDE = frames(PHONE.keyboard.slide);
@@ -261,28 +272,30 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   const end = at(g);
   const start = loop > 0 ? at(0) : end;
   const shown = (s: { up: number }) => (s.up > 0 ? 1 : 0);
-  const keys = log.events.filter((e): e is Extract<Event, { type: 'key' }> => e.type === 'key' && e.frame <= g + look.lead);
-  const pressed = [...keys].reverse().find((e) => e.frame <= g && g < e.frame + look.pressFrames);
-  const coming = keys.find((e) => e.frame > g && e.frame - look.lead <= g && keyFor(e.key));
-  const pressedKey = pressed ? keyFor(pressed.key) : null;
-  const mode = pressedKey ?? (coming ? keyFor(coming.key) : null);
-  const opened = changes.findLast(([frame, up], i) => frame <= g && up && !changes[i - 1]?.[1])?.[0] ?? Infinity;
-  let word = '';
-  for (const e of keys) {
-    if (e.frame < opened || e.frame > g) continue;
-    if (e.key === 'Backspace') word = word.slice(0, -1);
-    else if ([...e.key].length === 1 && e.key !== ' ') word += e.key;
-    else word = '';
-  }
+  const i = changes.findLastIndex(([frame, up], j) => frame <= g + look.lead && up && !changes[j - 1]?.[1]);
+  const [opened, closed] = i < 0 ? [Infinity, Infinity] : [changes[i][0], changes.slice(i).find(([, up]) => !up)?.[0] ?? Infinity];
+  const session = log.events
+    .filter((e): e is Extract<Event, { type: 'key' }> => e.type === 'key' && e.frame >= opened && e.frame < closed)
+    .map((e) => ({ frame: e.frame, typed: e.key, ...keyFor(e.key) }));
+  const typed = session.filter((e) => e.frame <= g);
+  const next = session.find((e) => e.frame > g && e.key !== undefined);
+  const pressed = typed.findLast((e) => g < e.frame + look.pressFrames && e.key !== undefined);
+  const coming = next && next.frame - look.lead <= g ? next : undefined;
+  const lettered = (e?: { layout?: KeyboardLayout | null }) => e?.layout === 'letters' || e?.layout === 'russian';
+  const language = (typed.findLast(lettered) ?? session.find(lettered))?.layout === 'russian' ? 'ru' : 'en';
+  const text = typed.map((e) => (e.typed.length === 1 ? e.typed : ' ')).join('');
+  const sentence = text === '' || /[.!?]\s$/.test(text);
+  const shift = pressed ? !!pressed.shift : (coming?.shift ?? false) || (sentence && (!next || (lettered(next) && !!next.shift)));
+  const mode = pressed?.layout ?? coming?.layout;
   return {
     up: Math.max(end.up, start.up),
     opacity: shown(end) + (shown(start) - shown(end)) * loop,
     lift: end.lift + (start.lift - end.lift) * loop,
-    layout: mode?.layout ?? 'letters',
-    shift: mode?.shift ?? false,
-    pressed: pressedKey?.key ?? null,
-    callout: pressedKey?.callout ?? false,
-    word,
+    layout: mode === 'numbers' ? 'numbers' : language === 'ru' ? 'russian' : 'letters',
+    language,
+    shift,
+    pressed: pressed?.key ?? null,
+    callout: pressed?.callout ?? false,
   };
 }
 

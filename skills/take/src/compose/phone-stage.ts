@@ -2,24 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { escapeHtml } from '../escape-html.ts';
 import { PHONE } from '../take/format.ts';
-import { LETTERS, NUMBERS, type KeyboardLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
+import { LETTERS, NUMBERS, RUSSIAN, type KeyboardLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import { phoneStageScript } from './phone-stage-script.ts';
 import type { Theme } from './stage.ts';
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 function keyboardHtml(icon: (name: string) => string, layout: KeyboardLayout): string {
-  const rows = layout === 'letters' ? LETTERS : NUMBERS;
+  const rows = { letters: LETTERS, russian: RUSSIAN, numbers: NUMBERS }[layout];
   const chars = (keys: string) => [...keys].map((c) => `<div class="key char" data-key="${escapeHtml(c)}"><span>${escapeHtml(c)}</span></div>`).join('');
-  const toggle = layout === 'letters' ? '<span class="label">123</span>' : '<span class="label">ABC</span>';
-  const side = layout === 'letters'
-    ? `<div class="key side" data-key="shift">${icon('shift')}${icon('shiftOn')}</div>`
-    : `<div class="key side" data-key="symbols">${icon('symbols')}</div>`;
+  const toggle = layout === 'numbers' ? '<span class="label en">ABC</span><span class="label ru">АБВ</span>' : '<span class="label">123</span>';
+  const side = layout === 'numbers'
+    ? `<div class="key side" data-key="symbols">${icon('symbols')}</div>`
+    : `<div class="key side" data-key="shift">${icon('shift')}${icon('shiftOn')}</div>`;
+  const third = layout === 'russian'
+    ? `<div class="row even">${side}${chars(rows[2])}<div class="key side" data-key="delete">${icon('delete')}</div></div>`
+    : `<div class="row third">${side}<div class="center">${chars(rows[2])}</div><div class="key side" data-key="delete">${icon('delete')}</div></div>`;
   return `<div class="layout" data-layout="${layout}">
       <div class="row">${chars(rows[0])}</div>
       <div class="row${layout === 'letters' ? ' inset' : ''}">${chars(rows[1])}</div>
-      <div class="row third">${side}<div class="center">${chars(rows[2])}</div><div class="key side" data-key="delete">${icon('delete')}</div></div>
-      <div class="row bottom"><div class="key wide" data-key="toggle">${toggle}</div><div class="key space" data-key="space"></div><div class="key wide" data-key="return">${icon('return')}</div></div>
+      ${third}
+      <div class="row bottom"><div class="key toggle" data-key="toggle">${toggle}</div><div class="key toggle" data-key="emoji">${icon('emoji')}</div><div class="key space" data-key="space"><span class="language en">EN</span><span class="language ru">ру</span></div><div class="key return" data-key="return">${icon('return')}</div></div>
     </div>`;
 }
 
@@ -47,7 +50,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   const colors = Object.keys(phone.light)
     .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(${name === 'ink' ? '--dark' : '--tone'}) * 100%));`)
     .join('\n    ');
-  const { top: kbTop, accessory } = PHONE.keyboard;
+  const { accessory, panel } = PHONE.keyboard;
   const band = box.pageTop * box.k;
   return `<!doctype html>
 <meta charset="utf-8">
@@ -66,6 +69,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   .band { position: absolute; left: 0; top: 0; width: 100%; height: ${band + 1}px; display: block; }
   .page { position: absolute; left: 0; top: ${band}px; width: 100%; height: ${page[1] * box.k}px; overflow: hidden; }
   .page img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .floor { position: absolute; left: 0; top: ${band + page[1] * box.k}px; width: 100%; height: ${Math.ceil((PHONE.keyboard.top - PHONE.pageTop) * box.k)}px; display: none; }
   .soft-edge { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
   #caret { position: absolute; left: 0; top: 0; display: none; }
   .points { position: absolute; transform: scale(${box.k}); transform-origin: 0 0; pointer-events: none; }
@@ -95,31 +99,30 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #keys { position: absolute; left: 0; top: ${accessory}px; width: ${sw}px; }
   #accessory { left: 17px; top: 0; width: 368px; height: 48px; color: var(--accessory-glyph); }
   #accessory .up { left: 14.73px; } #accessory .down { left: 68.73px; } #accessory .done { left: 333px; }
-  .keyboard { position: absolute; left: 0; top: ${kbTop + 95 - accessory}px; width: ${sw}px; height: ${sh - kbTop - 95}px; box-sizing: border-box; padding: 8px 4px 0;
+  .keyboard { position: absolute; left: 0; top: ${panel - accessory}px; width: ${sw}px; height: ${sh - panel}px; box-sizing: border-box; padding: 25px 6.33px 0 6.67px;
     border-radius: 27px 27px 62.16px 62.16px; background: var(--kb-background); backdrop-filter: blur(${kb.blur}px);
     box-shadow: inset 0 0 0 1px var(--kb-border), inset 0 1px 2px var(--kb-inset-soft), inset 0 0 1px var(--kb-inset-hair); }
-  .suggestions { height: 39px; display: flex; align-items: center; font: ${kb.suggestionFont}; color: var(--suggestion); }
-  .suggestions span { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; }
-  .suggestions i { width: 1px; height: 24px; border-radius: 1px; background: var(--divider); }
-  .layout { padding-top: 8px; display: flex; flex-direction: column; gap: 10px; position: relative; }
-  .layout + .layout { display: none; }
-  .row { display: flex; gap: 6px; height: 45px; }
-  .row.inset { padding: 0 16px; }
-  .row.third { gap: 14px; }
+  .layout { display: none; flex-direction: column; gap: 11px; position: relative; }
+  .row { display: flex; gap: 6px; height: 43px; }
+  .row.inset { padding: 0 19.83px; }
+  .row.third { gap: 13.67px; }
   .center { flex: 1; display: flex; gap: 6px; }
   .key { position: relative; flex: 1; min-width: 0; border-radius: 8.5px; background: var(--key); color: var(--key-text);
     display: flex; align-items: center; justify-content: center; }
   .key.down { background: var(--key-pressed); }
-  .key.char span { font: ${kb.letterFont}; margin-top: -5px; }
-  .shifted .layout[data-layout="letters"] .key.char span { text-transform: uppercase; }
-  .key.side { flex: 0 0 42px; }
-  .key.wide { flex: 0 0 91px; }
+  .key.char span { font: ${kb.letterFont}; margin-top: -2px; }
+  .shifted .layout:not([data-layout="numbers"]) .key.char span { text-transform: uppercase; }
+  .key.side { flex: 0 0 45.33px; }
+  .key.toggle { flex: 0 0 43.33px; }
+  .key.return { flex: 0 0 93px; }
   .key .icon { position: static; }
-  .key .label { font: ${kb.labelFont}; letter-spacing: -0.32px; }
+  .key .label { font: ${kb.labelFont}; margin-top: -2.67px; }
+  .key .language { position: absolute; right: 5.67px; bottom: 4px; font: ${kb.languageFont}; color: var(--kb-language); }
+  .keyboard[data-language="en"] .ru, .keyboard[data-language="ru"] .en { display: none; }
   .key .shift-on, .shifted .key .shift { display: none; }
   .shifted .key .shift-on { display: block; }
   .kb-icon { color: var(--kb-icon); }
-  .kb-icon.emoji { left: 29px; bottom: 26px; } .kb-icon.mic { left: 350.07px; bottom: 25.4px; }
+  .kb-icon.globe { left: 29px; bottom: 26px; } .kb-icon.mic { left: 350.07px; bottom: 25.4px; }
   .callout { position: absolute; display: none; filter: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.25)) drop-shadow(0 4px 10px rgb(0 0 0 / 0.18)); }
   .callout svg { position: absolute; inset: 0; overflow: visible; }
   .callout path { fill: var(--callout); }
@@ -135,6 +138,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     <div class="scene" id="scene">
       <canvas class="band" id="band"></canvas><canvas class="band" id="band-fade" style="opacity: 0"></canvas>
       <div class="page"><img id="shot" alt=""><img id="fade" alt="" style="opacity: 0"><div id="caret"></div></div>
+      <canvas class="floor" id="floor"></canvas>
     </div>
     ${softEdge(phone.edge, box.k)}
   </div>
@@ -154,10 +158,10 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
     <div id="keys">
       <div class="glass" id="accessory">${icon('up')}${icon('down')}${icon('done')}</div>
       <div class="keyboard" id="keyboard">
-        <div class="suggestions"><span></span><i></i><span id="word"></span><i></i><span></span></div>
         ${keyboardHtml(icon, 'letters')}
+        ${keyboardHtml(icon, 'russian')}
         ${keyboardHtml(icon, 'numbers')}
-        <div class="kb-icon emoji icon">${file(phone.icons.emoji)}</div>
+        <div class="kb-icon globe icon">${file(phone.icons.globe)}</div>
         <div class="kb-icon mic icon">${file(phone.icons.mic)}</div>
         <div class="callout" id="callout"><svg><path></path></svg><span></span></div>
       </div>
