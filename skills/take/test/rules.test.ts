@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const TOOL = path.resolve(import.meta.dirname, '..');
 const REPO = path.resolve(TOOL, '../..');
@@ -177,4 +178,26 @@ test('a release bumps the version in package.json and both plugin manifests toge
   const versionOf = (file: string) => (JSON.parse(fs.readFileSync(path.join(REPO, file), 'utf8')) as { version?: string }).version;
   const versions = files.map((file) => `${file}: ${versionOf(file)}`);
   assert.equal(new Set(files.map(versionOf)).size, 1, `Versions differ (AGENTS.md): set the same "version" in all three files:\n  ${versions.join('\n  ')}`);
+});
+
+test('every commit has a short imperative title, a blank line, a plain body and no credits', () => {
+  const COMMIT_STYLE = 'Commit message off the format (AGENTS.md): a title under 65 characters with no "feat:"-style prefix or trailing period, a blank line, one or two sentences, no co-author or bot lines. Reword it with git commit --amend or git rebase';
+  const log = execFileSync('git', ['log', '--no-merges', '--format=%h%x00%B%x1e'], { cwd: REPO, encoding: 'utf8' });
+  const found = log
+    .split('\x1e')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .flatMap((entry) => {
+      const [sha, message] = entry.split('\0');
+      const [title, gap, body] = message.trimEnd().split('\n');
+      const problems = [
+        title.length >= 65 ? 'title is 65 characters or more' : '',
+        /^\w+(\([^)]*\))?!?:/.test(title) ? 'title has a prefix' : '',
+        title.endsWith('.') ? 'title ends with a period' : '',
+        gap !== '' || !body ? 'no blank line and body after the title' : '',
+        /^(co-authored-by:|generated with|🤖)/im.test(message) ? 'carries a credit line' : '',
+      ].filter(Boolean);
+      return problems.map((problem) => `${sha} ${title}: ${problem}`);
+    });
+  assert.deepEqual(found, [], `${COMMIT_STYLE}:\n  ${found.join('\n  ')}`);
 });
