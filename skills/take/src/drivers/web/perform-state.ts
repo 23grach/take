@@ -7,9 +7,9 @@ import type { Event, EventLog, KeyboardUp, PageTop, StepLog } from './events.ts'
 import { fits, round, type Point, type Span } from './geometry.ts';
 import { pageChin } from './page-chin.ts';
 import { pageTop } from './page-top.ts';
-import { PACING, ease, frames } from './pacing.ts';
+import { KEYBOARD_SLIDE, PACING, ease, frames } from './pacing.ts';
 import { describe } from './targets.ts';
-import { KEYBOARD_SLIDE, nextSafariBar, SAFARI_BAR_OPEN, safariInnerHeight, type SafariBar } from '../../compose/phone.ts';
+import { nextSafariBar, SAFARI_BAR_OPEN, safariInnerHeight, type SafariBar } from './safari-bar.ts';
 import { resizeSafariWindow, safariUnitsSettled } from './safari-window.ts';
 import { TakeError } from './take-error.ts';
 
@@ -244,10 +244,9 @@ async function followTop(s: PerformState, frame: number) {
 
 export async function keyboardUp(s: PerformState, t: Target | undefined) {
   const give = s.clock.frame + limit(s, PACING.find);
-  const slide = frames(PHONE.keyboard.slide);
   for (;;) {
     const opened = s.keyboard.findLast(([, up], i) => up && !s.keyboard[i - 1]?.[1]);
-    if (keyboardNow(s) && opened && s.clock.frame >= opened[0] + slide) return;
+    if (keyboardNow(s) && opened && s.clock.frame >= opened[0] + KEYBOARD_SLIDE) return;
     if (s.clock.frame >= give)
       throw new TakeError(s.current, `the keyboard didn't come up: ${t ? `${describe(t)} doesn't take text` : 'no text field has focus'}; on a phone, typing goes into the focused text field`);
     await idle(s);

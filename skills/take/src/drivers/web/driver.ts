@@ -8,7 +8,7 @@ import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
 import { since, tick, wait, type PerformState } from './perform-state.ts';
-import { SAFARI_BAR_OPEN } from '../../compose/phone.ts';
+import { SAFARI_BAR_OPEN } from './safari-bar.ts';
 import { runStep } from './run-step.ts';
 import { TakeError } from './take-error.ts';
 

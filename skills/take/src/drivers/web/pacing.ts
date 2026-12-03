@@ -1,3 +1,4 @@
+import { PHONE } from '../../take/format.ts';
 import type { Box } from './events.ts';
 export const PACING = {
   fps: 60,
@@ -22,6 +23,8 @@ export const PACING = {
 
 export const frames = (ms: number) => Math.max(1, Math.round((ms * PACING.fps) / 1000));
 
+export const KEYBOARD_SLIDE = frames(PHONE.keyboard.slide);
+
 export function travelMs(distance: number): number {
   const t = PACING.travel;
   return Math.min(t.max, Math.max(t.min, t.base + t.perDoubling * Math.log2(1 + distance / t.unit)));
@@ -38,6 +41,8 @@ export const swipeProgress = (t: number, lift = PACING.swipe.lift) =>
   t < lift ? (t * t) / lift : 1 - (1 - lift) * (1 - (t - lift) / (1 - lift)) ** 2;
 
 export const ease = (t: number) => t * t * t * (10 - 15 * t + 6 * t * t);
+
+export const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
 export function spring(t: number, stiffness = PACING.stiffness): number {
   const settled = (x: number) => 1 - (1 + x) * Math.exp(-x);
