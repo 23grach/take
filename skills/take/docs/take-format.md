@@ -129,7 +129,7 @@ A take with `"login": "boards.app"` in its target then starts every probe and re
 ✗ take.json: 3 problems
   steps[1].taget: unknown field (did you mean "target"?)
   steps[1]: missing "target" (what to click)
-  steps[3].do: unknown action "clik" (did you mean "click"?); use one of click, hover, drag, type, press, scroll, wait, hold
+  steps[3].do: unknown action "clik" (did you mean "click"?); use one of click, hover, drag, type, press, scroll, wait, hold, appearance
 ```
 
 It checks the shape of the take only. Whether each target exists in the app is checked by running the take (`take probe`).

@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { validateTake, DEFAULTS } from '../src/take/format.ts';
+import { readFileSync } from 'node:fs';
+import { validateTake, DEFAULTS, ACTIONS, STEP_COMMON, STEP_FIELDS, TAKE_FIELDS, TARGET_FIELDS } from '../src/take/format.ts';
+import { CONDITION_KINDS, TARGET_KINDS } from '../src/take/checks.ts';
 import { followedAddress } from '../src/take/address.ts';
 import { loadTake } from '../src/take/load.ts';
 
@@ -144,4 +146,58 @@ test('the address follows the page: same site keeps the shown domain with the ne
   assert.equal(followedAddress('code.example.com/acme/app', 'https://code.example.com/acme-inc/app', 'https://code.example.com/acme-inc/app#readme'), 'code.example.com/acme/app');
   assert.equal(followedAddress('boards.app', 'http://localhost:5173/', 'https://docs.example.com/start'), 'docs.example.com/start');
   assert.equal(followedAddress('', 'http://localhost:5173/', 'http://localhost:5173/projects'), '');
+});
+
+const formatDoc = readFileSync(fileURLToPath(new URL('../docs/take-format.md', import.meta.url)), 'utf8');
+const docSection = (heading: string) => formatDoc.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? '';
+const tableRows = (section: string) =>
+  section
+    .split('\n')
+    .filter((line) => line.startsWith('| `') && !line.startsWith('| `do` |'))
+    .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
+const codeNames = (cell: string) => [...cell.matchAll(/`(\w+)/g)].map((match) => match[1]);
+const sorted = (names: Iterable<string>) => [...names].sort();
+
+test('docs/take-format.md lists every field the take accepts, and no others', () => {
+  const documented = tableRows(docSection('Top level')).map(([field]) => field.replaceAll('`', ''));
+  const accepted = [...TAKE_FIELDS.filter((field) => field !== 'target'), ...TARGET_FIELDS.map((field) => `target.${field}`)];
+  assert.deepEqual(sorted(documented), sorted(accepted));
+});
+
+test('docs/take-format.md lists every step and its fields, and no others', () => {
+  const steps = docSection('Steps');
+  const documented = Object.fromEntries(tableRows(steps).map(([action, fields]) => [action.replaceAll('`', ''), sorted(codeNames(fields).filter((f) => !(STEP_COMMON as readonly string[]).includes(f)))]));
+  const accepted = Object.fromEntries(ACTIONS.map((action) => [action, sorted(STEP_FIELDS[action])]));
+  assert.deepEqual(documented, accepted);
+  const shared = steps.split('\n').find((line) => line.startsWith('Every step has')) ?? '';
+  assert.deepEqual(sorted(codeNames(shared)), sorted(STEP_COMMON));
+});
+
+test('docs/take-format.md lists every kind of target and condition', () => {
+  assert.deepEqual(tableRows(docSection('Targets')).map(([target]) => codeNames(target)[0]), [...TARGET_KINDS]);
+  assert.deepEqual([...docSection('Conditions').matchAll(/^- `\{ "(\w+)"/gm)].map((match) => match[1]), [...CONDITION_KINDS]);
+});
+
+test('docs/take-format.md gives the defaults the validator fills in', () => {
+  const inline = (value: unknown) => `\`${JSON.stringify(value).replaceAll(',', ', ')}\``;
+  const defaultOf = Object.fromEntries(tableRows(docSection('Top level')).map(([field, , fallback]) => [field.replaceAll('`', ''), fallback]));
+  assert.deepEqual(
+    [defaultOf['target.viewport'], defaultOf['target.scale'], defaultOf.theme, defaultOf.loop, defaultOf.sound],
+    [DEFAULTS.viewport, DEFAULTS.scale, DEFAULTS.theme, DEFAULTS.loop, DEFAULTS.sound].map(inline),
+  );
+  const focusRow = tableRows(docSection('Top level')).find(([field]) => field === '`target.focus`')?.join(' | ') ?? '';
+  assert.match(focusRow, new RegExp(`default ${inline(DEFAULTS.room)}`));
+  const stepFields = Object.fromEntries(tableRows(docSection('Steps')).map(([action, fields]) => [action.replaceAll('`', ''), fields]));
+  assert.match(stepFields.type ?? '', new RegExp(`= ${DEFAULTS.cps.desktop} \\(${DEFAULTS.cps.phone} on a phone\\)`));
+  assert.match(stepFields.wait ?? '', new RegExp(`= ${DEFAULTS.timeout}\\b`));
+});
+
+test('the take and the errors shown in docs/take-format.md are what the validator says', () => {
+  const shown = JSON.parse(formatDoc.match(/```json\n([\s\S]*?)```/)![1]);
+  const r = validateTake(shown);
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+  const button = { role: 'button', name: 'New project' };
+  const broken = { ...minimal(), steps: [{ do: 'hold', ms: 1000 }, { do: 'click', taget: button }, { do: 'hold', ms: 1000 }, { do: 'clik', target: button }] };
+  const printed = docSection('Validation').match(/```\n✗[^\n]*\n([\s\S]*?)```/)![1];
+  assert.deepEqual(printed.trimEnd().split('\n').map((line) => line.trim()), errorsOf(broken));
 });

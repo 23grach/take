@@ -1,7 +1,9 @@
 import { closest } from './closest.ts';
 import type { Condition, Target } from './format.ts';
 
-const TARGET_KINDS = ['role', 'label', 'text', 'placeholder', 'css'] as const;
+export const TARGET_KINDS = ['role', 'label', 'text', 'placeholder', 'css'] as const;
+
+export const CONDITION_KINDS = ['text', 'visible', 'hidden'] as const;
 
 export type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -79,11 +81,10 @@ export class Checks {
   }
 
   condition(v: unknown, path: string): Condition | undefined {
-    const kinds = ['text', 'visible', 'hidden'];
     if (!isObj(v)) return void this.fail(path, `must be { "text": … }, { "visible": target } or { "hidden": target }, got ${show(v)}`);
-    const given = kinds.filter((k) => k in v);
+    const given = CONDITION_KINDS.filter((k) => k in v);
     if (given.length !== 1) {
-      this.fail(path, `give exactly one of text, visible, hidden${given.length ? ` (got ${given.join(' and ')})` : ''}`);
+      this.fail(path, `give exactly one of ${CONDITION_KINDS.join(', ')}${given.length ? ` (got ${given.join(' and ')})` : ''}`);
       return undefined;
     }
     this.onlyKeys(v, path, given);

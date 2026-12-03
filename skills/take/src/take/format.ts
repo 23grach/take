@@ -96,7 +96,21 @@ export const DEFAULTS = {
 
 export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
-const ACTIONS = ['click', 'hover', 'drag', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
+export const ACTIONS = ['click', 'hover', 'drag', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
+export const STEP_COMMON = ['do', 'mark', 'waitFor', 'ms'] as const;
+export const STEP_FIELDS = {
+  click: ['target', 'clicks'],
+  hover: ['target'],
+  drag: ['from', 'to'],
+  type: ['target', 'text', 'cps'],
+  press: ['key'],
+  scroll: ['target', 'by'],
+  wait: ['for', 'timeout', 'film'],
+  hold: [],
+  appearance: ['to'],
+} satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
+export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'sound'] as const;
+export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
 
 const appearanceChoice = () => APPEARANCES.map((a) => `"${a}"`).join(' or ');
@@ -109,30 +123,27 @@ function checkStep(c: Checks, v: unknown, path: string, device: TakeDevice): Ste
     const near = typeof action === 'string' ? closest(action, ACTIONS) : undefined;
     return void c.fail(`${path}.do`, `unknown action ${show(action)}${near ? ` (did you mean "${near}"?)` : ''}; use one of ${ACTIONS.join(', ')}`);
   }
-  const common = ['do', 'mark', 'waitFor', 'ms'];
   c.optText(v, 'mark', path);
   if (action !== 'hold' && 'ms' in v) c.positive(v, 'ms', path);
   if ('waitFor' in v) c.condition(v.waitFor, `${path}.waitFor`);
   const out: Obj = { ...v };
+  c.onlyKeys(v, path, [...STEP_COMMON, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
 
   switch (action) {
     case 'click':
     case 'hover':
-      c.onlyKeys(v, path, [...common, 'target', ...(action === 'click' ? ['clicks'] : [])]);
       if (!('target' in v)) c.fail(path, `missing "target" (what to ${action})`);
       else c.spot(v.target, `${path}.target`);
       if ('clicks' in v && !(Number.isInteger(v.clicks) && (v.clicks as number) >= 2 && (v.clicks as number) <= MAX_CLICKS))
         c.fail(`${path}.clicks`, `must be a whole number from 2 to ${MAX_CLICKS}: 2 double-clicks (selects a word), 3 triple-clicks (selects a line), more clicks that many times in quick succession, got ${show(v.clicks)}`);
       break;
     case 'drag':
-      c.onlyKeys(v, path, [...common, 'from', 'to']);
       for (const k of ['from', 'to']) {
         if (!(k in v)) c.fail(path, `missing "${k}" (where the drag ${k === 'from' ? 'starts' : 'ends'}: a target or a point [x, y])`);
         else c.spot(v[k], `${path}.${k}`);
       }
       break;
     case 'type':
-      c.onlyKeys(v, path, [...common, 'target', 'text', 'cps']);
       if ('target' in v) c.target(v.target, `${path}.target`);
       if (!('text' in v)) c.fail(path, 'missing "text" (what to type)');
       else if (typeof v.text !== 'string' || v.text === '') c.fail(`${path}.text`, `must be non-empty text, got ${show(v.text)}`);
@@ -140,21 +151,18 @@ function checkStep(c: Checks, v: unknown, path: string, device: TakeDevice): Ste
       out.cps = c.positive(v, 'cps', path, DEFAULTS.cps[device]);
       break;
     case 'press': {
-      c.onlyKeys(v, path, [...common, 'key']);
       const key = c.text(v, 'key', path);
       const bad = key === undefined ? undefined : keyProblem(key);
       if (bad) c.fail(`${path}.key`, bad);
       break;
     }
     case 'scroll':
-      c.onlyKeys(v, path, [...common, 'target', 'by']);
       if ('target' in v === 'by' in v) c.fail(path, 'give either "target" (scroll it into view) or "by": [x, y] in pixels');
       else if ('target' in v) c.target(v.target, `${path}.target`);
       else if (!Array.isArray(v.by) || v.by.length !== 2 || !v.by.every((n) => typeof n === 'number' && Number.isFinite(n)))
         c.fail(`${path}.by`, `must be [x, y] in pixels, e.g. [0, 600], got ${show(v.by)}`);
       break;
     case 'wait':
-      c.onlyKeys(v, path, [...common, 'for', 'timeout', 'film']);
       if (!('for' in v)) c.fail(path, 'missing "for" (what to wait for)');
       else c.condition(v.for, `${path}.for`);
       out.timeout = c.positive(v, 'timeout', path, DEFAULTS.timeout);
@@ -162,11 +170,9 @@ function checkStep(c: Checks, v: unknown, path: string, device: TakeDevice): Ste
       if (v.film === false && 'ms' in v) c.fail(path, '"ms" sets how long a step shows, and a wait with "film": false isn\'t shown; leave out "ms"');
       break;
     case 'hold':
-      c.onlyKeys(v, path, common);
       c.positive(v, 'ms', path);
       break;
     case 'appearance':
-      c.onlyKeys(v, path, [...common, 'to']);
       if (!('to' in v)) c.fail(path, `missing "to" (${appearanceChoice()}: the mode the computer switches to)`);
       else if (!APPEARANCES.includes(v.to as Appearance)) c.fail(`${path}.to`, `must be ${appearanceChoice()}, got ${show(v.to)}`);
       break;
@@ -195,7 +201,7 @@ function checkFocus(c: Checks, f: unknown, phone: boolean): Focus | undefined {
 
 function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (!isObj(t)) return void c.fail('target', `must be an object such as { "kind": "web", "url": "http://localhost:3000" }, got ${show(t)}`);
-  c.onlyKeys(t, 'target', ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard']);
+  c.onlyKeys(t, 'target', TARGET_FIELDS);
   const device = t.device ?? 'desktop';
   if (!DEVICES.includes(device as TakeDevice)) {
     const near = typeof device === 'string' ? closest(device, DEVICES) : undefined;
@@ -262,7 +268,7 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
 export function validateTake(input: unknown): Result {
   if (!isObj(input)) return { ok: false, errors: ['the take must be a JSON object'] };
   const c = new Checks();
-  c.onlyKeys(input, '', ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'sound']);
+  c.onlyKeys(input, '', TAKE_FIELDS);
   const ready = 'ready' in input ? (Array.isArray(input.ready) ? input.ready : [input.ready]) : undefined;
   if (ready?.length === 0) c.fail('ready', 'give a condition, e.g. { "visible": { "role": "button", "name": "Deposit" } }, or a list of them');
   ready?.forEach((r, i) => c.condition(r, Array.isArray(input.ready) ? `ready[${i}]` : 'ready'));
