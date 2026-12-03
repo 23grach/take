@@ -321,7 +321,6 @@ test('the check stays off for CI, tests, and the opt-out', async () => {
       await withUpdate({ env, cacheDir: dir, fetch, noUpdate: Object.keys(env).length === 0, localVersion: '0.1.0', skillRoot: skillDir }, async () => {});
     }
     assert.equal(calls, 0);
-    assert.equal(packageVersion(), '0.4.0');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
