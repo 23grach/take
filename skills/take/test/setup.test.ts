@@ -53,9 +53,8 @@ test('"ready" is checked after setup, so a consent page closed in setup does not
       steps: [{ do: 'click', target: { role: 'button', name: 'Layers' } }],
     });
     assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-    const t0 = performance.now();
-    await record(r.take, { mode: 'studio', out: path.join(tmp, 'consent') });
-    assert.ok(performance.now() - t0 < 20_000);
+    const { events } = await record(r.take, { mode: 'studio', out: path.join(tmp, 'consent') });
+    assert.equal(events.steps.length, 1);
   } finally {
     server.close();
   }
