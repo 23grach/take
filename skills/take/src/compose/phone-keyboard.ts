@@ -1,4 +1,4 @@
-import type { Event, EventLog } from '../drivers/web/events.ts';
+import { keyboardOpening, type Event, type EventLog } from '../drivers/web/events.ts';
 import { ease, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
 import type { PhoneTheme } from './phone.ts';
 
@@ -62,7 +62,7 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   const end = at(g);
   const start = loop > 0 ? at(0) : end;
   const shown = (s: { up: number }) => (s.up > 0 ? 1 : 0);
-  const i = changes.findLastIndex(([frame, up], j) => frame <= g + look.lead && up && !changes[j - 1]?.[1]);
+  const i = keyboardOpening(changes, g + look.lead);
   const [opened, closed] = i < 0 ? [Infinity, Infinity] : [changes[i][0], changes.slice(i).find(([, up]) => !up)?.[0] ?? Infinity];
   const session = log.events
     .filter((e): e is Extract<Event, { type: 'key' }> => e.type === 'key' && e.frame >= opened && e.frame < closed)
