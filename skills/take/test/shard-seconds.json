@@ -15,7 +15,7 @@
   "harden.test.ts": 2,
   "login.test.ts": 13,
   "phone-chin.test.ts": 6,
-  "phone-keyboard.test.ts": 29,
+  "phone-keyboard.test.ts": 32,
   "phone-safari-bar.test.ts": 25,
   "phone-status-band.test.ts": 2,
   "phone.test.ts": 17,
