@@ -172,8 +172,7 @@ const REHEARSAL_QUIET_MS = 3000;
 const REHEARSAL_HOLD_MS = 500;
 
 export function rehearsal(take: Take): Take {
-  const last = take.steps.length - 1;
-  const steps = take.steps.map((s, i) => (s.do === 'hold' && (i === 0 || i === last) && s.ms > REHEARSAL_HOLD_MS ? { ...s, ms: REHEARSAL_HOLD_MS } : s));
+  const steps = take.steps.map((s, i) => (s.do === 'hold' && i === 0 && s.ms > REHEARSAL_HOLD_MS ? { ...s, ms: REHEARSAL_HOLD_MS } : s));
   return { ...take, steps };
 }
 
