@@ -569,6 +569,21 @@ test('full-screen heights follow Safari: 100vh and 100lvh fill the folded window
   }
 });
 
+test('a page that locks its root and scrolls its body folds the Safari bar, as Safari does', async () => {
+  const take = phoneTake([{ do: 'scroll', by: [0, 400] }, { do: 'hold', ms: 500 }]);
+  const { browser, page } = await openTake(take);
+  try {
+    await page.route('http://body.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width">
+      <style>html { overflow: hidden; height: 100% } body { margin: 0; overflow: auto; height: 100% } div { height: 3000px; background: linear-gradient(#fff, #888) }</style><div></div>` }));
+    await page.goto('http://body.test/');
+    const log = await perform(page, take, fastClock());
+    assert.ok((await page.evaluate(() => document.body.scrollTop)) > 300, 'the body scrolled');
+    assert.equal(safariAt(log, log.frames - 1, 0), 1, 'and the bar folded');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('while a phone take films, the page\'s window grows with the Safari bar as it folds', async () => {
   const take = phoneTake([{ do: 'scroll', by: [0, 400] }, { do: 'hold', ms: 500 }]);
   const { browser, page } = await openTake(take);
