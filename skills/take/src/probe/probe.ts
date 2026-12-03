@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from 'playwright';
 import { showsNoCursor, type Spot, type Step, type Take } from '../take/format.ts';
 import { openTake, untilReady } from '../drivers/web/browser.ts';
-import { realtimeClock } from '../drivers/web/clock.ts';
+import { rehearsePage, type Rehearsal } from './rehearsal-clock.ts';
 import { perform, performSetup } from '../drivers/web/driver.ts';
 import { TakeError } from '../drivers/web/take-error.ts';
 import { cursorReader, type Cursor } from '../drivers/web/cursor.ts';
@@ -159,11 +159,11 @@ export function describeStep(s: Step): string {
 
 const describeSpot = (s: Spot) => (Array.isArray(s) ? `${s[0]}, ${s[1]}` : describe(s));
 
-async function settle(page: Page) {
-  await page
-    .waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), undefined, { timeout: 1500 })
-    .catch(() => {});
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const SETTLE_FRAMES = 90;
+
+async function settle(page: Page, frames: number, advance: () => Promise<void>) {
+  const moving = () => page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)).catch(() => false);
+  for (let f = 0; f < frames && (await moving()); f++) await advance();
 }
 
 const REHEARSAL_SPEED = 2;
@@ -188,8 +188,9 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   fs.mkdirSync(out, { recursive: true });
   const t0 = performance.now();
   let opened;
+  let rehearsed: Rehearsal | undefined;
   try {
-    opened = await openTake({ ...take, target: { ...take.target, scale: 1 } }, { headed, quietMs: REHEARSAL_QUIET_MS });
+    opened = await openTake({ ...take, target: { ...take.target, scale: 1 } }, { headed, quietMs: REHEARSAL_QUIET_MS, prepare: async (p) => (rehearsed = await rehearsePage(p, speed)) });
   } catch (e) {
     if (!(e instanceof TakeError)) throw e;
     const result: ProbeResult = { ok: false, title: take.title, viewport: take.target.viewport, shots: [], error: e.message, seconds: +((performance.now() - t0) / 1000).toFixed(1) };
@@ -198,7 +199,8 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   }
   const { browser, page, visible } = opened;
   const shots: ProbeShot[] = [];
-  const clock = realtimeClock(60, speed);
+  const timing = rehearsed!;
+  const clock = timing.clock();
   const cursorAt = cursorReader(page);
   const shoot = async (step: number, label: string, pointer: [number, number], extra: Partial<ProbeShot> = {}) => {
     const name = `step-${String(step).padStart(2, '0')}`;
@@ -214,8 +216,8 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   try {
     await page.waitForLoadState('load');
     try {
-      if (await performSetup(page, take, realtimeClock(60, speed))) await page.waitForTimeout(600 / speed);
-      await untilReady(page, take.ready, (ms) => page.waitForTimeout(ms));
+      if (await performSetup(page, take, timing.clock())) await timing.pause(600);
+      await untilReady(page, take.ready, timing.pause);
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;
       error = e.message;
@@ -227,18 +229,19 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
       if (!(e instanceof TakeError)) throw e;
       error = e.message;
     }
-    await settle(page);
+    await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     let pointer: [number, number] = startPoint(take.target.viewport, focus);
     if (take.target.device !== 'phone') await page.mouse.move(...pointer);
     await shoot(0, 'First screen', pointer, error ? { error } : {});
     if (!error) try {
       const log = await perform(page, rehearsal(take), clock, {
-        unfilmed: realtimeClock(60, speed),
+        unfilmed: timing.clock(),
         ...(focus ? { focus } : {}),
         watch: false,
-        onStep: async (log, p) => {
+        onStep: async (log, p, room) => {
           pointer = p;
-          await settle(page);
+          await settle(page, room, () => clock.tick());
+          if (log.index === take.steps.length - 1) await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
           const s = take.steps[log.index];
           let target: Box | undefined;
           if ('target' in s && s.target && !Array.isArray(s.target)) {

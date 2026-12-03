@@ -65,7 +65,7 @@ export async function tick(s: PerformState) {
 
 export async function idle(s: PerformState) {
   await tick(s);
-  s.waited++;
+  if (s.clock.serverBusy?.() ?? true) s.waited++;
 }
 
 export async function wait(s: PerformState, ms: number) {
