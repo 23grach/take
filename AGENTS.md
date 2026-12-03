@@ -16,3 +16,10 @@ The tool lives in `skills/take/` (`SKILL.md`, `references/`, CLI, docs, tests, t
 - Output stays H.264 MP4, constant 60 fps, yuv420p, `+faststart`.
 - Keep captures and renders out of git. The one exception is `assets/`: the README demo GIF and the plugin icon.
 - A release bumps `version` in `skills/take/package.json`, `.claude-plugin/plugin.json` and `.cursor-plugin/plugin.json` together. `test/rules.test.ts` checks they match.
+
+## Commits
+
+- A commit title is a short imperative under 65 characters, with no conventional-commit prefix (`feat:`, `fix:`, etc.) and no trailing period.
+- A blank line follows, then one or two plain sentences on what changed in the code.
+- Commits and pull requests carry no co-author trailers and no AI, Claude, or bot credits.
+- Pull request titles and descriptions follow the same format.
