@@ -870,3 +870,56 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
     await browser.close();
   }
 });
+
+test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page, in light and dark, with a filled emoji key in dark', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const grey = async (color: string, tone: number, [x, y]: [number, number]) => {
+      const at = await page.evaluate(async ({ viewport, color, tone, x, y }) => {
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = viewport;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color }] } },
+          caret: null,
+          finger: null,
+          dark: 1 - tone,
+          tone,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 1, opacity: 1, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          address: 'example.com',
+          chin: null,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const pt = screen.width / 402;
+        const fill = getComputedStyle(document.querySelector('.layout[data-layout="letters"] .emoji-fill')!).opacity;
+        return { x: screen.left + x * pt, y: screen.top + y * pt, fill };
+      }, { viewport, color, tone, x, y });
+      const file = path.join(tmp, 'keyboard-tint.png');
+      fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: 1, height: 1 }, type: 'png' }));
+      return { grey: execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])[0], fill: at.fill };
+    };
+    const back: [number, number] = [200, 812];
+    const key: [number, number] = [33, 636];
+    const safari: [string, number, [number, number], number][] = [
+      ['#000000', 0, back, 196], ['#ffffff', 0, back, 228], ['#000000', 0, key, 248], ['#ffffff', 0, key, 255],
+      ['#000000', 1, back, 32], ['#ffffff', 1, back, 55], ['#000000', 1, key, 68], ['#ffffff', 1, key, 87],
+    ];
+    for (const [color, tone, at, want] of safari) {
+      const { grey: got } = await grey(color, tone, at);
+      assert.ok(Math.abs(got - want) <= 4, `${tone ? 'dark' : 'light'} keyboard ${at === key ? 'key' : 'background'} over ${color}: ${got} instead of Safari's ${want}`);
+    }
+    assert.equal((await grey('#ffffff', 0, back)).fill, '0', 'light mode draws the emoji key as an outline');
+    assert.equal((await grey('#ffffff', 1, back)).fill, '1', 'dark mode draws it filled, as Safari does');
+  } finally {
+    await browser.close();
+  }
+});

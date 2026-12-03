@@ -22,7 +22,7 @@ function keyboardHtml(icon: (name: string) => string, layout: KeyboardLayout): s
       <div class="row">${chars(rows[0])}</div>
       <div class="row${layout === 'letters' ? ' inset' : ''}">${chars(rows[1])}</div>
       ${third}
-      <div class="row bottom"><div class="key toggle" data-key="toggle">${toggle}</div><div class="key toggle" data-key="emoji">${icon('emoji')}</div><div class="key space" data-key="space"><span class="language en">EN</span><span class="language ru">ру</span></div><div class="key return" data-key="return">${icon('return')}</div></div>
+      <div class="row bottom"><div class="key toggle" data-key="toggle">${toggle}</div><div class="key toggle" data-key="emoji">${icon('emoji')}${icon('emojiFill')}</div><div class="key space" data-key="space"><span class="language en">EN</span><span class="language ru">ру</span></div><div class="key return" data-key="return">${icon('return')}</div></div>
     </div>`;
 }
 
@@ -116,6 +116,9 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   .key.toggle { flex: 0 0 43.33px; }
   .key.return { flex: 0 0 93px; }
   .key .icon { position: static; }
+  .key[data-key="emoji"] { display: grid; place-items: center; }
+  .key[data-key="emoji"] .icon { grid-area: 1 / 1; }
+  .key .emoji { opacity: calc(1 - var(--tone)); } .key .emoji-fill { opacity: var(--tone); }
   .key .label { font: ${kb.labelFont}; margin-top: -2.67px; }
   .key .language { position: absolute; right: 5.67px; bottom: 4px; font: ${kb.languageFont}; color: var(--kb-language); }
   .keyboard[data-language="en"] .ru, .keyboard[data-language="ru"] .en { display: none; }
