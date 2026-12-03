@@ -36,6 +36,19 @@ export function watchMedia(): void {
     const s = el.__take;
     return s?.set !== undefined && Math.abs(el.currentTime - s.set) < 0.05 ? s.time : el.currentTime;
   };
+  const setRate = (el: Held, rate: number) => {
+    if (el.playbackRate === rate) return;
+    el.__take!.rates = (el.__take!.rates ?? 0) + 1;
+    el.playbackRate = rate;
+  };
+  const freeze = (el: Held) => {
+    const s = el.__take!;
+    if (el.playbackRate === 0) return;
+    s.time = now(el);
+    s.rate = el.playbackRate;
+    setRate(el, 0);
+    s.set = el.currentTime;
+  };
   const started = (el: Held) => {
     if (!el.__take) {
       const s: NonNullable<Held['__take']> = (el.__take = { id: `${token}-${media.size}`, time: el.currentTime, rate: el.playbackRate || 1 });
@@ -51,6 +64,7 @@ export function watchMedia(): void {
       el.__take.set = undefined;
     }
     el.__take.since ??= { page: Date.now(), media: now(el) };
+    freeze(el);
   };
   const hidden = (e: Event) => {
     const el = e.target as Held;
@@ -65,11 +79,6 @@ export function watchMedia(): void {
     if (mine) e.stopImmediatePropagation();
   };
   for (const type of ['seeking', 'waiting', 'seeked', 'playing', 'ratechange']) addEventListener(type, hidden, true);
-  const setRate = (el: Held, rate: number) => {
-    if (el.playbackRate === rate) return;
-    el.__take!.rates = (el.__take!.rates ?? 0) + 1;
-    el.playbackRate = rate;
-  };
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (this: Held) {
     if (this.paused || this.__take?.ended) started(this);
@@ -85,12 +94,7 @@ export function watchMedia(): void {
     for (const v of media) {
       const s = v.__take!;
       if (v.paused || v.ended || s.ended || v.readyState < 1) continue;
-      if (v.playbackRate !== 0) {
-        s.time = now(v);
-        s.rate = v.playbackRate;
-        setRate(v, 0);
-        s.set = v.currentTime;
-      }
+      freeze(v);
       const at = s.since ? Math.min(s.since.page, end) : end - ms;
       const from = s.since?.media ?? now(v);
       s.since = undefined;

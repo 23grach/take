@@ -10,7 +10,7 @@ import { mediaTool } from '../src/media-tools.ts';
 import { servePage, type TestSite } from './helpers.ts';
 
 const page = `<!doctype html><body style="font:24px sans-serif">
-<button id="later" onclick="setTimeout(() => state.textContent = 'later done', 1500)">Later</button> <button id="chime">Chime</button> <button id="tone">Tone</button> <button id="stream">Stream</button>
+<button id="later" onclick="setTimeout(() => state.textContent = 'later done', 1500)">Later</button> <button id="chime">Chime</button> <button id="tone">Tone</button> <button id="stream">Stream</button> <button id="busy">Busy</button>
 <p id="state">loading</p><audio id="player"></audio>
 <script>
   chime.onclick = () => new Audio('/chime.wav').play();
@@ -37,6 +37,12 @@ const page = `<!doctype html><body style="font:24px sans-serif">
     state.textContent = 'stream ready';
   });
   stream.onclick = () => player.play();
+  busy.onclick = () => {
+    player.play();
+    const slow = new XMLHttpRequest();
+    slow.open('GET', '/slow', false);
+    slow.send();
+  };
 </script>`;
 
 let tmp: string;
@@ -50,6 +56,7 @@ before(async () => {
   server = await servePage((req, res) => {
     const type = files[req.url ?? ''];
     if (type) res.writeHead(200, { 'content-type': type }).end(fs.readFileSync(path.join(tmp, req.url!)));
+    else if (req.url === '/slow') setTimeout(() => res.writeHead(200).end(), 800);
     else res.writeHead(200, { 'content-type': 'text/html' }).end(page);
   });
   url = server.url;
@@ -106,6 +113,14 @@ test('after a wait that isn\'t filmed, sounds still land on their frames', async
   const starts = soundStarts(video, events.frames / events.fps);
   assert.equal(starts.length, 1, `sound starts at ${starts.join(', ')} s`);
   assert.ok(Math.abs(starts[0] - chime) <= 1 / 60, `the chime starts at ${starts[0]} s, its click is at ${chime.toFixed(3)} s`);
+});
+
+test('a sound that ends while the page is busy still lands on its frames', async () => {
+  const { video, events } = await runTake('busy', [{ do: 'hold', ms: 300 }, click('Busy'), { do: 'hold', ms: 600 }]);
+  const busy = events.events.filter((e) => e.type === 'up').at(-1)!.frame / events.fps;
+  const starts = soundStarts(video, events.frames / events.fps);
+  assert.equal(starts.length, 1, `sound starts at ${starts.join(', ')} s`);
+  assert.ok(Math.abs(starts[0] - busy) <= 1 / 60, `the stream starts at ${starts[0]} s, its click is at ${busy.toFixed(3)} s`);
 });
 
 test('"sound": false leaves the video silent, and catches nothing', async () => {
