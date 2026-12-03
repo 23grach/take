@@ -2,15 +2,13 @@ import { VISIBLE_NOTE } from './drivers/web/browser.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readyTake } from './take/load.ts';
-import { DEFAULTS } from './take/format.ts';
 import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record, stagingDir } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { focusLook, loadTheme, phoneLook, themeProblem } from './compose/themes.ts';
-import { phoneLayout } from './compose/phone.ts';
-import { focusLayout, layout } from './compose/stage.ts';
+import { loadTheme, themeProblem } from './compose/themes.ts';
+import { stageLayout } from './compose/stage-layout.ts';
 import type { EventLog } from './drivers/web/events.ts';
 import { check, type Report } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
@@ -141,14 +139,10 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
   return { ok: report.ok, capture, video, report, sheet, script, seconds: elapsed() };
 }
 
-function pageVideoAreas(log: EventLog, theme?: string): ((f: number) => [number, number, number, number][]) | undefined {
+function pageVideoAreas(log: EventLog, theme: string): ((f: number) => [number, number, number, number][]) | undefined {
   const list = log.videos;
   if (!list?.length) return undefined;
-  const look = loadTheme(theme).theme;
-  const box = log.focus
-    ? focusLayout(log.viewport, log.focus, focusLook(theme ?? DEFAULTS.theme).light.size)
-    : log.device === 'phone' ? phoneLayout(look, phoneLook(look, theme ?? DEFAULTS.theme), log.viewport) : layout(look, log.viewport);
-  const z = log.focus ? 1 : look.stage.output[0] / look.stage.size[0];
+  const { box, scale: z } = stageLayout(log, loadTheme(theme).theme, theme);
   return (f) => {
     let i = list.length - 1;
     while (i > 0 && list[i][0] > f) i--;
