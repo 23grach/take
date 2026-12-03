@@ -2,15 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CursorArt } from './cursor-art.ts';
 import type { PhoneTheme } from './phone.ts';
-import type { Appearance, Frame } from '../take/format.ts';
+import type { Appearance } from '../take/format.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
 
-export interface Theme {
-  frame: Frame;
-  stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
-  window: {
+type Window = {
     radius: number;
     background: string;
     shadow: string;
@@ -19,15 +16,20 @@ export interface Theme {
     dots: { size: number; gap: number; outlineWidth: number } & Record<WindowButton, { fill: string; outline: string }>;
     address: { show: boolean; width: number; color: string; font: string };
     toolbar?: Toolbar;
-  };
+};
+
+type Frames = { frame: 'safari'; window: Window } | { frame: 'plain'; window?: undefined };
+
+export type Theme = Frames & {
+  stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
   cursor: { art?: 'system'; size: number; pressScale: number; morph: number; hideFade: number; shapes: Record<'arrow' | 'hand' | 'text', { file: string; hotspot: [number, number] }> };
   caret: { width: number; solidFrames: number; blinkFrames: number };
   loop: { frames: number };
   appearance: { frames: number };
   focus?: FocusLook;
   phone?: PhoneTheme;
-  dark?: Overrides<Pick<Theme, 'stage' | 'window' | 'focus'>>;
-}
+  dark?: Overrides<{ stage: Theme['stage']; window: Window; focus: FocusLook }>;
+};
 
 interface Glass {
   fill: string[];
@@ -77,7 +79,7 @@ export interface Layout {
 export function layout(theme: Theme, viewport: [number, number]): Layout {
   const [W, H] = theme.stage.size;
   const P = theme.stage.padding;
-  const bar = theme.window.bar.height;
+  const bar = theme.window?.bar.height ?? 0;
   const k = Math.min((W - 2 * P) / viewport[0], (H - 2 * P - bar) / viewport[1]);
   const width = Math.round(viewport[0] * k);
   const height = Math.round(viewport[1] * k) + bar;
@@ -112,7 +114,7 @@ function glassArt(g: Glass, width: number, height: number): string {
   return `background: url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100% no-repeat; box-shadow: ${g.shadow};`;
 }
 
-function toolbarParts(win: Theme['window'], themeDir: string, address: string): { css: string; nav: string; address: string; actions: string } {
+function toolbarParts(win: Window, themeDir: string, address: string): { css: string; nav: string; address: string; actions: string } {
   const bar = win.toolbar;
   const field = (glass: string, inner: string) => `<div class="address${glass}">${inner}<span class="address-text">${escapeHtml(address)}</span></div>`;
   if (!bar) return { css: '', nav: '', address: field('', ''), actions: '' };
@@ -137,8 +139,7 @@ function toolbarParts(win: Theme['window'], themeDir: string, address: string): 
   };
 }
 
-function sceneCss(theme: Theme, box: Layout, toolbarCss: string): string {
-  const win = theme.window;
+function sceneCss(theme: Theme, win: Window, box: Layout, toolbarCss: string): string {
   const fieldHeight = win.toolbar?.height ?? 0;
   return `
   & { position: absolute; inset: 0; background: ${theme.stage.background}; }
@@ -161,10 +162,12 @@ interface Bare {
   shows: Box;
 }
 
-function bareSceneCss(theme: Theme, box: Layout, shows: Box): string {
+const fullView = (box: Layout): Box => ({ x: 0, y: 0, width: box.width / box.k, height: box.height / box.k });
+
+function bareSceneCss(background: string, box: Layout, shows: Box): string {
   const px = (n: number) => `${Math.round(n * 1000) / 1000}px`;
   return `
-  & { position: absolute; inset: 0; background: ${theme.focus!.background}; overflow: hidden; }
+  & { position: absolute; inset: 0; background: ${background}; overflow: hidden; }
   .window { position: absolute; left: ${px(box.left)}; top: ${px(box.top)}; width: ${px(box.width)}; height: ${px(box.height)}; }
   .content { position: absolute; inset: 0; }
   .content img { position: absolute; left: ${px(shows.x * box.k)}; top: ${px(shows.y * box.k)}; width: ${px(shows.width * box.k)}; height: ${px(shows.height * box.k)}; display: block; }
@@ -175,8 +178,8 @@ const bareSceneHtml = (look: string) => `<div class="scene ${look}">
   <div class="window"><div class="content"><img class="shot" alt=""><img class="fade" alt="" style="opacity: 0"><div class="caret"></div></div></div>
 </div>`;
 
-function sceneHtml(look: string, theme: Theme, themeDir: string, address: string): string {
-  const parts = toolbarParts(theme.window, themeDir, address);
+function sceneHtml(look: string, win: Window, themeDir: string, address: string): string {
+  const parts = toolbarParts(win, themeDir, address);
   return `<div class="scene ${look}">
   <div class="window">
     <div class="bar">${BUTTONS.map((b) => `<span class="dot ${b}"></span>`).join('')}${parts.nav}${parts.address}${parts.actions}</div>
@@ -189,8 +192,8 @@ export function stageHtml(theme: Theme, address: string, box: Layout, cursors: R
   const { cursor } = theme;
   const looks: [string, Theme][] = dark ? [['light', theme], ['dark', dark]] : [['only', theme]];
   const [W, H] = bare?.size ?? theme.stage.size;
-  const css = (t: Theme) => (bare ? bareSceneCss(t, box, bare.shows) : sceneCss(t, box, toolbarParts(t.window, themeDir, address).css));
-  const html = (look: string, t: Theme) => (bare ? bareSceneHtml(look) : sceneHtml(look, t, themeDir, address));
+  const css = (t: Theme) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box, toolbarParts(t.window, themeDir, address).css) : bareSceneCss(t.stage.background, box, fullView(box)));
+  const html = (look: string, t: Theme) => (bare || !t.window ? bareSceneHtml(look) : sceneHtml(look, t.window, themeDir, address));
   const keys = Object.keys(cursors);
   return `<!doctype html>
 <meta charset="utf-8">

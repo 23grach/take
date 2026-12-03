@@ -20,7 +20,9 @@ export function loadTheme(name = DEFAULTS.theme): { theme: Theme; dir: string } 
   const dir = path.join(THEMES, name);
   const problem = themeProblem(name);
   if (problem) throw new Error(problem);
-  return { theme: JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'), 'utf8')), dir };
+  const theme: Theme = JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'), 'utf8'));
+  if (theme.frame === 'safari' ? !theme.window : theme.frame !== 'plain') throw new Error(`the "${name}" theme needs "frame": "safari" with a "window", or "frame": "plain" (themes/${name}/tokens.json)`);
+  return { theme, dir };
 }
 
 export function focusLook(name: string): { light: FocusLook; dark: FocusLook } {

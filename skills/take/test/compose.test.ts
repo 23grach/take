@@ -31,17 +31,17 @@ test('the window fits inside the stage, centred, keeping the page proportions', 
   assert.ok(box.left >= theme.stage.padding && box.top >= theme.stage.padding);
   assert.ok(Math.abs(box.left * 2 + box.width - W) <= 1);
   assert.ok(Math.abs(box.top * 2 + box.height - H) <= 1);
-  assert.ok(Math.abs((box.height - theme.window.bar.height) / box.width - 900 / 1440) < 0.002);
+  assert.ok(Math.abs((box.height - theme.window!.bar.height) / box.width - 900 / 1440) < 0.002);
 });
 
 test('a dark page gets the dark background and window; everything else stays the same', () => {
   const dark = themeFor(theme, 'dark');
   assert.equal(theme.stage.background, '#f2f2f2');
   assert.equal(dark.stage.background, '#181b25');
-  assert.notEqual(dark.window.bar.background, theme.window.bar.background);
+  assert.notEqual(dark.window!.bar.background, theme.window!.bar.background);
   assert.deepEqual(dark.stage.size, theme.stage.size);
-  assert.equal(dark.window.bar.height, theme.window.bar.height);
-  assert.deepEqual(dark.window.dots, theme.window.dots);
+  assert.equal(dark.window!.bar.height, theme.window!.bar.height);
+  assert.deepEqual(dark.window!.dots, theme.window!.dots);
   assert.equal(themeFor(theme, 'light'), theme);
 });
 
