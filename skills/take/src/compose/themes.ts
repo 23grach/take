@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Device } from '../take/format.ts';
+import { DEFAULTS, type Device } from '../take/format.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import { themeFor, type Theme } from './stage.ts';
 import type { PhoneTheme } from './phone.ts';
@@ -18,7 +18,7 @@ export function themeProblem(name: string, device: Device = 'desktop'): string |
 
 const phoneLessTheme = (name: string) => `the "${name}" theme has no phone look; use the default theme for phone takes`;
 
-export function loadTheme(name = 'default'): { theme: Theme; dir: string } {
+export function loadTheme(name = DEFAULTS.theme): { theme: Theme; dir: string } {
   const dir = path.join(THEMES, name);
   const problem = themeProblem(name);
   if (problem) throw new Error(problem);

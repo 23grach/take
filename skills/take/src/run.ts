@@ -7,12 +7,12 @@ import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { focusLook, loadTheme, phoneLook, themeProblem } from './compose/themes.ts';
-import { phoneLayout } from './compose/phone.ts';
-import { focusLayout, layout } from './compose/stage.ts';
+import { loadTheme, themeProblem } from './compose/themes.ts';
+import { stageLayout } from './compose/stage-layout.ts';
 import type { EventLog } from './drivers/web/events.ts';
 import { check, type Report } from './check/check.ts';
-import { contactSheet } from './check/contact.ts';
+import { saveCheck } from './check/contact.ts';
+import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { compareWithRehearsal, STEP_LIMIT } from './check/rehearsal.ts';
 import { addressWarning, shownAddress } from './take/address.ts';
 import { timeline, type Script } from './probe/script.ts';
@@ -54,9 +54,8 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
   if (problem) return stop(`take run: ${problem}`);
 
   const dir = path.dirname(path.resolve(file));
-  const name = path.basename(dir);
-  const capture = path.join(dir, mode === 'studio' ? 'capture' : `capture-${mode}`);
-  const video = path.resolve(out ?? path.join(dir, 'out', `${name}${mode === 'studio' ? '' : '-draft'}.mp4`));
+  const capture = captureDir(path.resolve(file), mode);
+  const video = path.resolve(out ?? videoFile(dir, mode));
   const rel = (p: string) => path.relative(process.cwd(), p) || p;
 
   log(`"${take.title}": ${take.steps.length} steps, ${mode} mode`);
@@ -120,7 +119,7 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
 
   const loop = take.loop !== 'none';
   const report = check(video, { loop, pageVideos: recorded && pageVideoAreas(recorded.events, options.theme), exactFrames: mode === 'studio' });
-  const matches = mode === 'studio' && recorded ? compareWithRehearsal(capture, recorded.events, path.join(path.dirname(file), 'probe'), file) : undefined;
+  const matches = mode === 'studio' && recorded ? compareWithRehearsal(capture, recorded.events, probeDir(file), file) : undefined;
   if (mode === 'studio' && !matches)
     report.findings.push({ name: 'rehearsal', status: 'warn', detail: 'not compared with the rehearsal: the last probe of this take.json failed, is older than it, or has other steps; probe it again to compare' });
   if (matches) {
@@ -133,23 +132,17 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
         : 'every step looks like its rehearsal picture',
     });
   }
-  const base = video.replace(/\.mp4$/i, '');
-  fs.writeFileSync(`${base}.check.json`, JSON.stringify(report, null, 1));
-  const sheet = await contactSheet(report, `${base}.contact.jpg`, { loop, rehearsal: matches?.filter((m) => m.differs > STEP_LIMIT) });
+  const sheet = await saveCheck(report, video, { loop, rehearsal: matches?.filter((m) => m.differs > STEP_LIMIT) });
   log(`✓ checked   in ${lap()}`);
 
   const script = recorded && timeline(take, recorded.events.steps, recorded.events.frames, { fps: recorded.events.fps, loopFrames: composed.frames - recorded.events.frames });
   return { ok: report.ok, capture, video, report, sheet, script, seconds: elapsed() };
 }
 
-function pageVideoAreas(log: EventLog, theme?: string): ((f: number) => [number, number, number, number][]) | undefined {
+function pageVideoAreas(log: EventLog, theme: string): ((f: number) => [number, number, number, number][]) | undefined {
   const list = log.videos;
   if (!list?.length) return undefined;
-  const look = loadTheme(theme).theme;
-  const box = log.focus
-    ? focusLayout(log.viewport, log.focus, focusLook(theme ?? 'default').light.size)
-    : log.device === 'phone' ? phoneLayout(look, phoneLook(look, theme ?? 'default'), log.viewport) : layout(look, log.viewport);
-  const z = log.focus ? 1 : look.stage.output[0] / look.stage.size[0];
+  const { box, scale: z } = stageLayout(log, loadTheme(theme).theme, theme);
   return (f) => {
     let i = list.length - 1;
     while (i > 0 && list[i][0] > f) i--;

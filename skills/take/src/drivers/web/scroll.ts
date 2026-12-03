@@ -57,7 +57,7 @@ async function wheel(s: PerformState, [dx, dy]: Point, n: number, progress: (t: 
     const step: Point = [atLeastAPixel(s, dx, dx * p - done[0], done[0]), atLeastAPixel(s, dy, dy * p - done[1], done[1])];
     if (step[0] || step[1]) {
       const before = waitForMove ? await scrolledAt(s.page, at) : undefined;
-      if (s.phone) await s.glass!.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: at[1], deltaX: step[0], deltaY: step[1] });
+      if (s.phone) await s.phone.glass.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: at[1], deltaX: step[0], deltaY: step[1] });
       else await s.page.mouse.wheel(...step);
       if (before !== undefined) waitForMove = await movedFrom(s.page, before, at);
       s.events.push({ frame: s.clock.frame, type: 'scroll', dx: step[0], dy: step[1] });

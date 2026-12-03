@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { record } from '../src/drivers/web/record.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
+import { servePage, validTake, withShortFind } from './helpers.ts';
+import type { ServerResponse } from 'node:http';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;
@@ -21,8 +22,8 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function take(): Take {
-  const r = validateTake({
+function quickCreate(): Take {
+  return validTake({
     version: 0,
     title: 'Quick create',
     target: { kind: 'web', url: app.url, viewport: [800, 600], scale: 1 },
@@ -32,13 +33,11 @@ function take(): Take {
       { do: 'click', target: { role: 'button', name: 'Create', exact: true }, waitFor: { visible: { role: 'heading', name: 'A', exact: true } } },
     ],
   });
-  assert.ok(r.ok);
-  return r.take;
 }
 
 test('studio mode captures every frame, on page time', async () => {
   const out = path.join(tmp, 'studio');
-  const { capture, events } = await record(take(), { mode: 'studio', out });
+  const { capture, events } = await record(quickCreate(), { mode: 'studio', out });
   assert.equal(capture.frames.length, events.frames);
   assert.equal(capture.images, events.frames);
   assert.deepEqual(capture.size, [800, 600]);
@@ -51,7 +50,7 @@ test('studio mode captures every frame, on page time', async () => {
 
 test('live mode maps real time onto 60 fps frames', async () => {
   const out = path.join(tmp, 'live');
-  const { capture, events } = await record(take(), { mode: 'live', out });
+  const { capture, events } = await record(quickCreate(), { mode: 'live', out });
   assert.equal(capture.frames.length, events.frames);
   assert.ok(capture.images > 10 && capture.images <= capture.frames.length);
   for (const f of new Set(capture.frames)) assert.ok(fs.existsSync(path.join(out, f)), f);
@@ -76,17 +75,15 @@ test('"ready" lets the page load before filming, unfilmed', async () => {
 
 test('the browser\'s own caret is never filmed, and the drawn one keeps the page\'s caret colour', async () => {
   const html = '<!doctype html><body style="margin:40px;background:#fff"><input aria-label="Name" style="font:40px sans-serif;caret-color:rgb(255,0,0);border:1px solid #000">';
-  const server = http.createServer((_, res) => res.end(html));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const server = await servePage(html);
   try {
-    const r = validateTake({
+    const caretTake = validTake({
       version: 0, title: 'Caret', loop: 'none',
-      target: { kind: 'web', url: `http://127.0.0.1:${(server.address() as { port: number }).port}/`, viewport: [480, 320], scale: 1 },
+      target: { kind: 'web', url: server.url, viewport: [480, 320], scale: 1 },
       steps: [{ do: 'type', target: { label: 'Name' }, text: 'Ab', cps: 10 }, { do: 'hold', ms: 800 }],
     });
-    assert.ok(r.ok);
     const out = path.join(tmp, 'caret');
-    const { capture, events } = await record(r.take, { mode: 'studio', out });
+    const { capture, events } = await record(caretTake, { mode: 'studio', out });
     const carets = events.carets.filter(([, c]) => c);
     assert.ok(carets.length > 0 && carets.every(([, c]) => c!.color === 'rgb(255, 0, 0)'), JSON.stringify(events.carets));
     const from = carets[0][0];
@@ -101,9 +98,8 @@ test('the browser\'s own caret is never filmed, and the drawn one keeps the page
 });
 
 test('a failed re-record keeps the earlier capture whole, and the capture names its theme', async () => {
-  const { withShortFind } = await import('./short-find.ts');
   const out = path.join(tmp, 'rerecord');
-  await record(take(), { mode: 'studio', out });
+  await record(quickCreate(), { mode: 'studio', out });
   const before = fs.readFileSync(path.join(out, 'capture.json'), 'utf8');
   assert.equal(JSON.parse(before).theme, 'default');
   const frames = fs.readdirSync(path.join(out, 'frames')).length;
@@ -119,7 +115,7 @@ test('a studio recording starts the page clock at the real time', async () => {
   const { freezePage } = await import('../src/drivers/web/capture.ts');
   const { openTake } = await import('../src/drivers/web/browser.ts');
   const before = Date.now();
-  const { browser, page } = await openTake(take(), { prepare: (p) => freezePage(p) });
+  const { browser, page } = await openTake(quickCreate(), { prepare: (p) => freezePage(p) });
   try {
     const shown = await page.evaluate(() => Date.now());
     assert.ok(shown >= before - 1000 && shown <= Date.now() + 2000, `page time ${new Date(shown).toISOString()}`);
@@ -131,7 +127,7 @@ test('a studio recording starts the page clock at the real time', async () => {
 test('the frozen clock runs a chain of page timers without the 4 ms clamp', async () => {
   const { freezePage, quickTimerYield } = await import('../src/drivers/web/capture.ts');
   const { openTake } = await import('../src/drivers/web/browser.ts');
-  const { browser, page } = await openTake(take(), { prepare: (p) => freezePage(p) });
+  const { browser, page } = await openTake(quickCreate(), { prepare: (p) => freezePage(p) });
   try {
     await page.evaluate(() => {
       const w = window as unknown as { n: number };
@@ -155,21 +151,19 @@ test('a video in the page plays at its true speed in studio mode, and the log sa
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=30:duration=4', '-c:v', 'libvpx', '-b:v', '200k', path.join(dir, 'v.webm')]);
   const page = '<!doctype html><body style="margin:0"><video src="v.webm" autoplay muted loop style="width:320px;height:240px"></video>'
     + '<script>window.heard = []; for (const t of ["seeking", "seeked", "waiting", "ratechange"]) document.querySelector("video").addEventListener(t, () => heard.push(t));</script>';
-  const server = http.createServer((req, res) => {
+  const server = await servePage((req, res) => {
     if (req.url === '/v.webm') {
       const data = fs.readFileSync(path.join(dir, 'v.webm'));
       res.writeHead(200, { 'content-type': 'video/webm', 'content-length': data.length, 'accept-ranges': 'bytes' }).end(data);
     } else res.writeHead(200, { 'content-type': 'text/html' }).end(page);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const url = server.url;
   try {
-    const r = validateTake({ version: 0, title: 'Video', target: { kind: 'web', url, viewport: [480, 360], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 1000 }] });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+    const take = validTake({ version: 0, title: 'Video', target: { kind: 'web', url, viewport: [480, 360], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 1000 }] });
     const { freezePage } = await import('../src/drivers/web/capture.ts');
     const { openTake } = await import('../src/drivers/web/browser.ts');
     const { stepMedia } = await import('../src/drivers/web/media.ts');
-    const opened = await openTake(r.take, { prepare: (p) => freezePage(p) });
+    const opened = await openTake(take, { prepare: (p) => freezePage(p) });
     try {
       const p = opened.page;
       for (let i = 0; i < 100 && !(await p.evaluate(() => !document.querySelector('video')!.paused)); i++) await new Promise((res) => setTimeout(res, 50));
@@ -184,7 +178,7 @@ test('a video in the page plays at its true speed in studio mode, and the log sa
     } finally {
       await opened.browser.close();
     }
-    const { events } = await record(r.take, { mode: 'studio', out: path.join(tmp, 'video-capture') });
+    const { events } = await record(take, { mode: 'studio', out: path.join(tmp, 'video-capture') });
     assert.deepEqual(events.videos?.find(([, boxes]) => boxes.length)?.[1], [{ x: 0, y: 0, width: 320, height: 240 }]);
   } finally {
     server.close();
@@ -197,13 +191,11 @@ test('a scroll-driven animation records (it follows the scroll, not page time)',
     .bar { position: fixed; top: 0; left: 0; height: 8px; background: #36f; animation: grow linear; animation-timeline: scroll(); }
     main { height: 3000px }
   </style><div class="bar"></div><main><h1>Long page</h1></main>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const server = await servePage(page);
   try {
-    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-    const r = validateTake({ version: 0, title: 'Scroll', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'scroll', by: [0, 600] }] });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-    const { capture } = await record(r.take, { mode: 'studio', out: path.join(tmp, 'scroll-driven') });
+    const url = server.url;
+    const take = validTake({ version: 0, title: 'Scroll', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'scroll', by: [0, 600] }] });
+    const { capture } = await record(take, { mode: 'studio', out: path.join(tmp, 'scroll-driven') });
     assert.ok(capture.frames.length > 10);
   } finally {
     server.close();
@@ -217,15 +209,13 @@ test('studio mode: idle work gets done, and an animation timed by the page clock
     requestIdleCallback(work);
     window.fade = () => { const a = box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }); a.startTime = document.timeline.currentTime + 5000; };
   </script>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const r = validateTake({ version: 0, title: 'Idle', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+  const server = await servePage(page);
+  const url = server.url;
+  const take = validTake({ version: 0, title: 'Idle', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
   const { freezePage, studio } = await import('../src/drivers/web/capture.ts');
   const { openTake } = await import('../src/drivers/web/browser.ts');
   let cdp;
-  const opened = await openTake(r.take, { prepare: async (p) => (cdp = await freezePage(p)) });
+  const opened = await openTake(take, { prepare: async (p) => (cdp = await freezePage(p)) });
   try {
     const rec = await studio(opened.page, path.join(tmp, 'idle'), cdp!, [800, 600], 1);
     await opened.page.evaluate(() => (window as unknown as { fade: () => void }).fade());
@@ -240,18 +230,16 @@ test('studio mode: idle work gets done, and an animation timed by the page clock
 });
 
 test('a picture that never finishes downloading holds page time once, not on every frame', async () => {
-  const held: http.ServerResponse[] = [];
-  const server = http.createServer((req, res) => {
+  const held: ServerResponse[] = [];
+  const server = await servePage((req, res) => {
     if (req.url === '/never.png') return void held.push(res.writeHead(200, { 'content-type': 'image/png' }));
     res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><h1>Page</h1><script>addEventListener("load", () => document.body.insertAdjacentHTML("beforeend", \'<img src="/never.png" width="80" height="80">\'))</script>');
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-    const r = validateTake({ version: 0, title: 'Never', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 1000 }] });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+    const url = server.url;
+    const take = validTake({ version: 0, title: 'Never', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 1000 }] });
     const t = performance.now();
-    const { capture } = await record(r.take, { mode: 'studio', out: path.join(tmp, 'never') });
+    const { capture } = await record(take, { mode: 'studio', out: path.join(tmp, 'never') });
     const s = (performance.now() - t) / 1000;
     assert.equal(capture.frames.length, 60);
     assert.ok(s < 30, `60 frames took ${s.toFixed(0)} s (waiting 3 s a frame would take 180 s)`);
@@ -280,18 +268,16 @@ test('a view transition records: the page replaced document.timeline, and the tr
       Object.defineProperty(document, 'timeline', { value: { currentTime: undefined } });
       setTimeout(() => document.startViewTransition(() => { box.style.marginLeft = '300px'; }), 100);
     </script>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const server = await servePage(page);
   try {
-    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-    const r = validateTake({
+    const url = server.url;
+    const take = validTake({
       version: 0, title: 'Transition', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none',
       setup: [{ do: 'click', target: { role: 'button', name: 'Reject all' } }],
       steps: [{ do: 'click', target: { role: 'button', name: 'Go' } }],
     });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
     const out = path.join(tmp, 'transition');
-    const { capture } = await record(r.take, { mode: 'studio', out });
+    const { capture } = await record(take, { mode: 'studio', out });
     assert.ok(capture.frames.length > 10);
     assert.ok(Math.abs(boxLeft(out, capture) - 308) <= 2, `the box ends at ${boxLeft(out, capture)} px, not 308`);
   } finally {
@@ -302,18 +288,16 @@ test('a view transition records: the page replaced document.timeline, and the tr
 test('a view transition mid-take: recorded again at 60 Hz, or handed back once frames were passed on', async () => {
   const page = `<!doctype html><button onclick="document.startViewTransition(() => box.style.marginLeft = '300px')">Move</button>
     <div id="box" style="width:60px;height:60px;background:#36f;view-transition-name:box"></div>`;
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const server = await servePage(page);
   try {
-    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-    const r = validateTake({ version: 0, title: 'Move', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'click', target: { role: 'button', name: 'Move' } }, { do: 'hold', ms: 500 }] });
-    assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+    const url = server.url;
+    const take = validTake({ version: 0, title: 'Move', target: { kind: 'web', url, viewport: [800, 600], scale: 1 }, loop: 'none', steps: [{ do: 'click', target: { role: 'button', name: 'Move' } }, { do: 'hold', ms: 500 }] });
     const out = path.join(tmp, 'mid-take');
-    const { capture, events } = await record(r.take, { mode: 'studio', out });
+    const { capture, events } = await record(take, { mode: 'studio', out });
     assert.equal(capture.frames.length, events.frames);
     assert.ok(Math.abs(boxLeft(out, capture) - 308) <= 2, `the box ends at ${boxLeft(out, capture)} px, not 308`);
     const { NeedsFrameLimit } = await import('../src/drivers/web/capture.ts');
-    await assert.rejects(record(r.take, { mode: 'studio', out: path.join(tmp, 'mid-take-2'), onFrame: () => {} }), NeedsFrameLimit);
+    await assert.rejects(record(take, { mode: 'studio', out: path.join(tmp, 'mid-take-2'), onFrame: () => {} }), NeedsFrameLimit);
   } finally {
     server.close();
   }

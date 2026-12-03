@@ -1,13 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { withShortFind } from './short-find.ts';
+import { servePage, validTake, withShortFind, type TestSite } from './helpers.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } #pad { position: absolute; left: 0; top: 0; width: 800px; height: 600px; background: #eee; }
@@ -25,19 +23,16 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
   }, { once: true }));
 </script>`;
 
-let server: http.Server;
+let server: TestSite;
 let base: string;
 before(async () => {
-  server = http.createServer((_, res) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  server = await servePage(PAGE);
+  base = server.url;
 });
-after(() => new Promise((r) => server.close(r)));
+after(() => server.close());
 
 function take(steps: unknown[]): Take {
-  const r = validateTake({ version: 0, title: 'drag', target: { kind: 'web', url: base, scale: 1 }, steps });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 'drag', target: { kind: 'web', url: base, scale: 1 }, steps });
 }
 
 async function run(steps: unknown[]) {

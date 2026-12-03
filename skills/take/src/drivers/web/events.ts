@@ -20,6 +20,9 @@ export interface KeyboardUp {
   next: boolean;
 }
 
+export const keyboardOpening = (changes: readonly [number, KeyboardUp | null][], until = Infinity) =>
+  changes.findLastIndex(([frame, up], i) => frame <= until && up && !changes[i - 1]?.[1]);
+
 export interface PageTop {
   scrollY: number;
   scrollHeight: number;

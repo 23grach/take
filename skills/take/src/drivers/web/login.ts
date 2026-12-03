@@ -4,7 +4,6 @@ import path from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
 import { launchBrowser } from '../../browser-binary.ts';
 import { applyHarden, chromeUserAgent, hardenClientHints, hardenLaunchOptions } from './harden.ts';
-export { isLoginName } from '../../take/format.ts';
 
 export type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
 
