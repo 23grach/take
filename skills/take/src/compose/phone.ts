@@ -258,6 +258,8 @@ interface KeyboardFrame {
   shift: boolean;
   pressed: string | null;
   callout: boolean;
+  previous: boolean;
+  next: boolean;
 }
 
 export const KEYBOARD_SLIDE = frames(PHONE.keyboard.slide);
@@ -287,6 +289,7 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   const sentence = text === '' || /[.!?]\s$/.test(text);
   const shift = pressed ? !!pressed.shift : (coming?.shift ?? false) || (sentence && (!next || (lettered(next) && !!next.shift)));
   const mode = pressed?.layout ?? coming?.layout;
+  const arrows = changes.findLast(([frame, up]) => frame <= g && up)?.[1];
   return {
     up: Math.max(end.up, start.up),
     opacity: shown(end) + (shown(start) - shown(end)) * loop,
@@ -296,6 +299,8 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
     shift,
     pressed: pressed?.key ?? null,
     callout: pressed?.callout ?? false,
+    previous: arrows?.previous ?? true,
+    next: arrows?.next ?? true,
   };
 }
 

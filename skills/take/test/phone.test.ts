@@ -14,6 +14,7 @@ import { edgeLayers, phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage, validateTake, type Take } from '../src/take/format.ts';
 import type { Event, EventLog, PageTop } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
+import { focusedField } from '../src/drivers/web/perform-state.ts';
 import { pageTop } from '../src/drivers/web/page-top.ts';
 import { resizeSafariWindow, rewriteSafariUnits, safariUnits, safariUnitsSettled } from '../src/drivers/web/safari-window.ts';
 import { perform } from '../src/drivers/web/driver.ts';
@@ -337,7 +338,7 @@ test('the keyboard slides, starts a field in capitals as iOS does, presses the k
   const log = {
     frames: 200,
     events: [key(40, 'A'), key(45, 'b'), key(60, '4'), key(70, ' '), key(80, 'x')],
-    keyboard: [[10, { lift: 30 }], [50, { lift: 30 }], [100, null]],
+    keyboard: [[10, { lift: 30, previous: true, next: true }], [50, { lift: 30, previous: true, next: true }], [100, null]],
   } as unknown as EventLog;
   const kb = (f: number) => keyboardAt(log, look.keyboard, f, 0);
   const slide = frames(PHONE.keyboard.slide);
@@ -345,11 +346,45 @@ test('the keyboard slides, starts a field in capitals as iOS does, presses the k
   assert.ok(kb(15).up > 0 && kb(15).up < 1 && kb(15).opacity === 1);
   assert.deepEqual({ up: kb(10 + slide).up, lift: kb(10 + slide).lift }, { up: 1, lift: 30 });
   assert.deepEqual([kb(20).shift, kb(20).layout, kb(20).language], [true, 'letters', 'en'], 'an empty field opens in capitals, as iOS does');
-  assert.deepEqual(kb(40), { up: 1, opacity: 1, lift: 30, layout: 'letters', language: 'en', shift: true, pressed: 'a', callout: true });
+  assert.deepEqual(kb(40), { up: 1, opacity: 1, lift: 30, layout: 'letters', language: 'en', shift: true, pressed: 'a', callout: true, previous: true, next: true });
   assert.equal(kb(48).shift, false, 'shift goes off after the first letter');
   assert.deepEqual([kb(52).layout, kb(56).layout, kb(60).pressed], ['letters', 'numbers', '4']);
   assert.deepEqual([kb(70).pressed, kb(70).callout, kb(80).pressed, kb(80).shift], ['space', false, 'x', false]);
   assert.equal(kb(100 + slide).up, 0);
+});
+
+test('the accessory greys its ↑ on the first field and its ↓ on the last, and keeps them while the keyboard slides away', () => {
+  const log = {
+    frames: 200,
+    events: [],
+    keyboard: [[10, { lift: 0, previous: false, next: true }], [50, { lift: 0, previous: true, next: true }], [80, { lift: 0, previous: true, next: false }], [120, null]],
+  } as unknown as EventLog;
+  const arrows = (f: number) => {
+    const { previous, next } = keyboardAt(log, look.keyboard, f, 0);
+    return [previous, next];
+  };
+  assert.deepEqual([arrows(20), arrows(60), arrows(100), arrows(125)], [[false, true], [true, true], [true, false], [true, false]]);
+});
+
+test('↑ and ↓ step through the fields Safari steps through: text, text areas, editable areas and selects, never buttons, checkboxes, links, disabled or read-only fields', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 800 } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(`<input id="a"><button>b</button><input type="checkbox"><select id="sel"><option>c</option></select><input disabled><input readonly>
+      <input style="display:none"><a href="#x">f</a><div id="ce" contenteditable><span>g</span></div><textarea id="ta"></textarea><input id="z"><button>after</button>`);
+    const arrows = async (id: string) => {
+      await page.focus('#' + id);
+      const field = await page.evaluate(focusedField);
+      return [field!.previous, field!.next];
+    };
+    assert.deepEqual(await arrows('a'), [false, true], 'the first field has nothing above it: a button, a checkbox and the rest are skipped');
+    assert.deepEqual(await arrows('ce'), [true, true]);
+    assert.deepEqual(await arrows('z'), [true, false], 'the last field has nothing below it: the button after it is skipped');
+    await page.setContent('<input id="only"><button>go</button>');
+    assert.deepEqual(await arrows('only'), [false, false], 'a single field greys both');
+  } finally {
+    await browser.close();
+  }
 });
 
 test('Russian text is typed on the Russian keyboard, which starts a sentence in capitals and keeps its language on the numbers', () => {
@@ -638,7 +673,7 @@ test('the phone stage paints that chin from the bottom of Safari\'s window down,
           tone: 0,
           lift: 0,
           bar,
-          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
           address: 'example.com',
           chin,
         });
@@ -688,7 +723,7 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
           tone: 0,
           lift: 0,
           bar,
-          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
           address,
           chin: null,
         });
@@ -748,7 +783,7 @@ test('Safari\'s glass frosts the page under it: thin dark lines melt into a brig
         tone: 0,
         lift: 0,
         bar: 0,
-        keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+        keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
         address: 'example.com',
         chin: null,
       });
@@ -794,7 +829,7 @@ test('Safari leaves the page sharp under its bar: no fade or blur at the bottom,
           tone: 0,
           lift: 0,
           bar,
-          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
           address: 'example.com',
           chin: null,
         });
@@ -835,7 +870,7 @@ test('Safari\'s glass follows the phone\'s light or dark setting, not the page, 
           tone,
           lift: 0,
           bar: 0,
-          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
           address: 'example.com',
           chin: null,
         });
@@ -898,7 +933,7 @@ test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page,
           tone,
           lift: 0,
           bar: 0,
-          keyboard: { up: 1, opacity: 1, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false },
+          keyboard: { up: 1, opacity: 1, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: true, next: true },
           address: 'example.com',
           chin: null,
         });
@@ -923,6 +958,53 @@ test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page,
     }
     assert.equal((await grey('#ffffff', 0, back)).fill, '0', 'light mode draws the emoji key as an outline');
     assert.equal((await grey('#ffffff', 1, back)).fill, '1', 'dark mode draws it filled, as Safari does');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Safari greys an accessory arrow with nowhere to go to a third of its ink in light and a quarter in dark', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const ink = async (color: string, tone: number, left: number) => {
+      const at = await page.evaluate(async ({ viewport, color, tone, left }) => {
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = viewport;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+          footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color }] } },
+          caret: null,
+          finger: null,
+          dark: 1 - tone,
+          tone,
+          lift: 0,
+          bar: 0,
+          keyboard: { up: 1, opacity: 1, lift: 0, layout: 'letters', language: 'en', shift: false, pressed: null, callout: false, previous: false, next: true },
+          address: 'example.com',
+          chin: null,
+        });
+        const screen = document.getElementById('screen')!.getBoundingClientRect();
+        const pt = screen.width / 402;
+        return { x: screen.left + left * pt, y: screen.top + 527 * pt, w: 26 * pt, h: 24 * pt };
+      }, { viewport, color, tone, left });
+      const file = path.join(tmp, 'accessory-arrow.png');
+      fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.w), height: Math.round(at.h) }, type: 'png' }));
+      const greys = [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+      return tone ? [Math.min(...greys), Math.max(...greys)] : [Math.max(...greys), Math.min(...greys)];
+    };
+    for (const [color, tone, want] of [['#ffffff', 0, 0.33], ['#000000', 1, 0.24]] as const) {
+      const [glass, on] = await ink(color, tone, 82);
+      const [, off] = await ink(color, tone, 28);
+      const strength = (off - glass) / (on - glass);
+      assert.ok(Math.abs(strength - want) <= 0.06, `${tone ? 'dark' : 'light'}: the greyed ↑ has ${strength.toFixed(2)} of the ↓'s ink instead of Safari's ${want}`);
+    }
   } finally {
     await browser.close();
   }

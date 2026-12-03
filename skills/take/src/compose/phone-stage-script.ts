@@ -14,6 +14,7 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
   const back = $('back'), tabs = $('tabs'), callout = $('callout'), chinBand = $('chin'), pageEnd = $('floor');
   const big = field.querySelector('.address.big'), small = field.querySelector('.address.small');
   const fieldIcons = [...field.querySelectorAll('.icon')];
+  const accessoryUp = $('accessory').querySelector('.up'), accessoryDown = $('accessory').querySelector('.down');
   const layouts = [...keyboard.querySelectorAll('.layout')];
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp = (t) => Math.min(1, Math.max(0, t));
@@ -247,6 +248,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     keys.style.visibility = kb.up > 0 && kb.opacity > 0 ? 'visible' : 'hidden';
     keys.style.transform = 'translateY(' + (1 - kb.up) * ${sh - accessory + 20} + 'px)';
     keyboard.classList.toggle('shifted', kb.shift);
+    accessoryUp.classList.toggle('off', !kb.previous);
+    accessoryDown.classList.toggle('off', !kb.next);
     for (const l of layouts) l.style.display = l.dataset.layout === kb.layout ? 'flex' : '';
     keyboard.dataset.language = kb.language;
     callout.style.display = 'none';

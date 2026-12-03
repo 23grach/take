@@ -53,15 +53,32 @@ export interface PerformState {
 const KEYBOARD_DEBOUNCE = 2;
 const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop;
 
-export function focusedField(): Span | null {
+interface FocusedField {
+  span: Span;
+  previous: boolean;
+  next: boolean;
+}
+
+export function focusedField(): FocusedField | null {
   let el = document.activeElement as HTMLElement | null;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
   if (!el) return null;
   const notText = ['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'];
-  const takesText = el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !notText.includes((el as HTMLInputElement).type));
-  if (!takesText) return null;
+  const takesText = (e: Element) =>
+    e instanceof HTMLElement && ((e.isContentEditable && !e.parentElement?.isContentEditable) || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && !notText.includes((e as HTMLInputElement).type)));
+  if (!takesText(el)) return null;
+  const stop = (e: Element) => (takesText(e) || e.tagName === 'SELECT') && !(e as HTMLInputElement).disabled && !(e as HTMLInputElement).readOnly && e.getClientRects().length > 0;
+  const stops: Element[] = [];
+  const walk = (root: Document | ShadowRoot) => {
+    for (const e of root.querySelectorAll('*')) {
+      if (stop(e)) stops.push(e);
+      if (e.shadowRoot) walk(e.shadowRoot);
+    }
+  };
+  walk(document);
+  const i = stops.indexOf(el);
   const r = el.getBoundingClientRect();
-  return [r.top, r.bottom];
+  return { span: [r.top, r.bottom], previous: i !== 0, next: i !== stops.length - 1 };
 }
 
 export function keyboardLift(field: Span): number {
@@ -179,18 +196,27 @@ async function followKeyboard(s: PerformState) {
   const { keyboard, clock } = s;
   const field = await s.page.evaluate(focusedField).catch(() => null);
   const now = keyboardNow(s);
-  if (field !== null && now && s.reachLift === null) {
-    const opening = keyboard.at(-1)!;
-    const k = clock.frame - opening[0] + 1;
-    if (!keyboard.at(-2)?.[1] && k <= KEYBOARD_SLIDE) opening[1] = { lift: await centreField(s, k) };
-    else if (!fits(field[0], field[1] - field[0], [now.lift, now.lift + ABOVE_KEYBOARD])) keyboard.push([clock.frame, { lift: keyboardLift(field) }]);
+  if (field !== null && now) {
+    const arrows = { previous: field.previous, next: field.next };
+    if (s.reachLift === null) {
+      const opening = keyboard.at(-1)!;
+      const k = clock.frame - opening[0] + 1;
+      const [top, bottom] = field.span;
+      if (!keyboard.at(-2)?.[1] && k <= KEYBOARD_SLIDE) opening[1] = { ...arrows, lift: await centreField(s, k) };
+      else if (!fits(top, bottom - top, [now.lift, now.lift + ABOVE_KEYBOARD])) keyboard.push([clock.frame, { ...arrows, lift: keyboardLift(field.span) }]);
+    }
+    const last = keyboard.at(-1)!;
+    if (last[1] && (last[1].previous !== arrows.previous || last[1].next !== arrows.next)) {
+      if (last[0] === clock.frame) last[1] = { ...last[1], ...arrows };
+      else keyboard.push([clock.frame, { ...last[1], ...arrows }]);
+    }
   }
   if ((field !== null) === !!now) return void (s.keyboardDisagrees = 0);
   if (++s.keyboardDisagrees < KEYBOARD_DEBOUNCE) return;
   s.keyboardDisagrees = 0;
   s.reachLift = null;
   s.scrolledForField = 0;
-  keyboard.push([clock.frame, field === null ? null : { lift: await centreField(s, 1) }]);
+  keyboard.push([clock.frame, field === null ? null : { previous: field.previous, next: field.next, lift: await centreField(s, 1) }]);
 }
 
 async function centreField(s: PerformState, k: number): Promise<number> {

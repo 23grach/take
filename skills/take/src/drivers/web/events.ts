@@ -16,6 +16,8 @@ export type Event =
 
 export interface KeyboardUp {
   lift: number;
+  previous: boolean;
+  next: boolean;
 }
 
 export interface PageTop {
