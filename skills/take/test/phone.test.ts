@@ -666,6 +666,51 @@ test('the folded Safari bar is a pill 33 pt tall centred 30 pt above the bottom,
   }
 });
 
+test('Safari\'s glass frosts the page under it: thin dark lines melt into a bright, nearly even surface', async () => {
+  const { dir } = loadTheme();
+  const viewport = phonePage();
+  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html);
+    const glass = await page.evaluate(async (viewport) => {
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = viewport;
+      const g = canvas.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.fillStyle = '#000';
+      for (let x = 0; x < canvas.width; x += 12) g.fillRect(x, 0, 2, canvas.height);
+      await (window as unknown as { render: (s: unknown) => Promise<void> }).render({
+        footage: { src: canvas.toDataURL(), band: { pieces: [{ top: 0, height: 62, color: 'rgb(255 255 255 / 1)' }] } },
+        caret: null,
+        finger: null,
+        dark: 0,
+        tone: 0,
+        lift: 0,
+        bar: 0,
+        keyboard: { up: 0, opacity: 0, lift: 0, layout: 'letters', shift: false, pressed: null, callout: false, word: '' },
+        address: 'example.com',
+        chin: null,
+      });
+      return ['#field', '#back', '#tabs'].map((id) => {
+        const lens = document.querySelector(id + ' canvas') as HTMLCanvasElement;
+        const [w, h] = [lens.width, lens.height];
+        const row = lens.getContext('2d')!.getImageData(Math.round(w * 0.35), Math.round(h * 0.7), Math.round(w * 0.3), 1).data;
+        const luma = Array.from({ length: row.length / 4 }, (_, i) => 0.2126 * row[4 * i] + 0.7152 * row[4 * i + 1] + 0.0722 * row[4 * i + 2]);
+        return { id, contrast: Math.max(...luma) - Math.min(...luma), mean: luma.reduce((a, b) => a + b) / luma.length };
+      });
+    }, viewport);
+    for (const { id, contrast, mean } of glass) {
+      assert.ok(contrast <= 20, `${id}: 2 pt black lines every 12 pt still show through at ${contrast.toFixed(0)}/255 (Safari 10–15)`);
+      assert.ok(Math.abs(mean - 240) <= 5, `${id}: the frosted stripes average ${mean.toFixed(0)} (Safari 237–243)`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Safari leaves the page sharp under its bar: no fade or blur at the bottom, open or folded', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();

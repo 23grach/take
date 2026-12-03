@@ -82,8 +82,28 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     el.prepend(canvas);
     return { el, canvas };
   });
-  const surface = () => document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  const [under, soft] = [surface(), surface()];
+  const under = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const linear = Array.from({ length: 256 }, (_, v) => (v <= 10.31475 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  const gamma = (l) => 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055);
+  const frost = (data, w, h, sigma) => {
+    const r = Math.ceil(3 * sigma), kernel = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+    const total = kernel.reduce((a, b) => a + b);
+    const light = new Float32Array(3 * w * h);
+    for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) light[3 * i + c] = linear[data[4 * i + c]];
+    const pass = (from, across) => {
+      const out = new Float32Array(from.length);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let i = -r; i <= r; i++) {
+          const at = across ? y * w + Math.min(w - 1, Math.max(0, x + i)) : Math.min(h - 1, Math.max(0, y + i)) * w + x;
+          sum += kernel[i + r] * from[3 * at + c];
+        }
+        out[3 * (y * w + x) + c] = sum / total;
+      }
+      return out;
+    };
+    return pass(pass(light, true), false);
+  };
   const sized = (ctx, w, h) => {
     if (ctx.canvas.width !== w || ctx.canvas.height !== h) Object.assign(ctx.canvas, { width: w, height: h });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -111,11 +131,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
       ctx.fillRect(0, view.floor - 2, ${sw}, ${sh} - view.floor + 2);
       ctx.globalAlpha = 1;
     }
-    const out = sized(soft, under.canvas.width, under.canvas.height);
-    out.filter = 'blur(' + glassLook.blur * res + 'px)';
-    out.drawImage(under.canvas, 0, 0);
-    out.filter = 'none';
-    return out.getImageData(0, 0, out.canvas.width, out.canvas.height);
+    const { width, height, data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    return { width, height, data: frost(data, width, height, glassLook.blur * res) };
   };
   const glowAt = (glow, y) => {
     const next = glow.findIndex(([at]) => at >= y);
@@ -151,8 +168,8 @@ export function phoneStageScript(theme: Theme, phone: PhoneTheme, box: PhoneLayo
     const sample = (sx, sy) => {
       const fx = Math.min(iw - 1.001, Math.max(0, (sx - ax) * res - 0.5)), fy = Math.min(ih - 1.001, Math.max(0, (sy - ay) * res - 0.5));
       const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy;
-      const p = 4 * (iy * iw + ix), q = p + 4 * iw;
-      for (let c = 0; c < 3; c++) color[c] = (data[p + c] * (1 - tx) + data[p + 4 + c] * tx) * (1 - ty) + (data[q + c] * (1 - tx) + data[q + 4 + c] * tx) * ty;
+      const p = 3 * (iy * iw + ix), q = p + 3 * iw;
+      for (let c = 0; c < 3; c++) color[c] = gamma((data[p + c] * (1 - tx) + data[p + 3 + c] * tx) * (1 - ty) + (data[q + c] * (1 - tx) + data[q + 3 + c] * tx) * ty);
     };
     const [gain, raise, chroma] = ['gain', 'lift', 'chroma'].map((name) => lerp(glassLook.light[name], glassLook.dark[name], view.tone));
     const rows = Array.from({ length: ch }, (_, j) => toneAt(view.tone, (j + 0.5) / ch));
