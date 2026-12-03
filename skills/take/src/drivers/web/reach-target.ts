@@ -50,7 +50,7 @@ async function bringIntoView(s: PerformState, loc: Locator, t: Target) {
   const up = keyboardNow(s);
   if (up && box.y >= 0 && box.y + box.height <= s.viewport[1]) {
     s.reachLift = box.y < up.lift ? Math.max(0, Math.round(box.y - PHONE.keyboard.clearance)) : keyboardLift([box.y, box.y + box.height]);
-    s.keyboard.push([s.clock.frame, { lift: s.reachLift }]);
+    s.keyboard.push([s.clock.frame, { ...up, lift: s.reachLift }]);
     await wait(s, PHONE.keyboard.slide);
     return;
   }

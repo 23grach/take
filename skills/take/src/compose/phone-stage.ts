@@ -99,6 +99,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   #keys { position: absolute; left: 0; top: ${accessory}px; width: ${sw}px; }
   #accessory { left: 17px; top: 0; width: 368px; height: 48px; color: var(--accessory-glyph); }
   #accessory .up { left: 14.73px; } #accessory .down { left: 68.73px; } #accessory .done { left: 333px; }
+  #accessory .off { color: var(--accessory-glyph-off); }
   .keyboard { position: absolute; left: 0; top: ${panel - accessory}px; width: ${sw}px; height: ${sh - panel}px; box-sizing: border-box; padding: 25px 6.33px 0 6.67px;
     border-radius: 27px 27px 62.16px 62.16px; background: var(--kb-background); backdrop-filter: blur(${kb.blur}px);
     box-shadow: inset 0 0 0 1px var(--kb-border), inset 0 1px 2px var(--kb-inset-soft), inset 0 0 1px var(--kb-inset-hair); }
