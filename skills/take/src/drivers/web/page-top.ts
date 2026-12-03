@@ -41,10 +41,13 @@ export function pageTop(): PageTop {
   const barHit = bar && (bar.contains(top) ? top : hits.find((h) => bar.contains(h)));
   const page = bar ? document.elementsFromPoint(innerWidth / 2, 0.5).find((e) => !bar.contains(e)) ?? document.body : top;
   const scrollers = upFrom(page).filter((e) => e !== root && e !== document.body && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight);
-  const inner = upFrom(page).reduce((sum, e) => (e === root ? sum : sum + e.scrollTop), 0);
+  const body = document.body;
+  const bodyScrolls = !!body && body !== root && /auto|scroll/.test(getComputedStyle(body).overflowY) && body.scrollHeight > body.clientHeight;
+  const main = bodyScrolls ? body : root;
+  const inner = upFrom(page).reduce((sum, e) => (e === root || e === main ? sum : sum + e.scrollTop), 0);
   return {
-    scrollY: Math.round(scrollY * 100) / 100,
-    scrollHeight: root?.scrollHeight ?? 0,
+    scrollY: Math.round((bodyScrolls ? body.scrollTop : scrollY) * 100) / 100,
+    scrollHeight: bodyScrolls ? body.scrollHeight - body.clientHeight + innerHeight : root?.scrollHeight ?? 0,
     inner: Math.round(inner * 100) / 100,
     cover: barHit ? flatten(upFrom(barHit, bar), canvas) : null,
     depth: bar ? Math.round(bar.getBoundingClientRect().bottom) : 0,
