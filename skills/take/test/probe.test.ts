@@ -7,8 +7,8 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { describeStep, probe } from '../src/probe/probe.ts';
 import { shortOutline } from '../src/probe/outline.ts';
 import { storyboard } from '../src/probe/storyboard.ts';
-import { validateTake, type Take } from '../src/take/format.ts';
-import { withShortFind } from './short-find.ts';
+import type { Take } from '../src/take/format.ts';
+import { validTake, withShortFind } from './helpers.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;
@@ -22,9 +22,7 @@ after(async () => {
 });
 
 function take(steps: unknown[]): Take {
-  const r = validateTake({ version: 0, title: 'Quick', target: { kind: 'web', url: app.url, viewport: [800, 600] }, steps });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 'Quick', target: { kind: 'web', url: app.url, viewport: [800, 600] }, steps });
 }
 
 test('steps are described in plain words', () => {

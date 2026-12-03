@@ -3,14 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
 import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
+import { servePage, validTake, type TestSite } from './helpers.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8">
 <style>
@@ -33,17 +32,16 @@ const PAGE = `<!doctype html><meta charset="utf-8">
   };
 </script>`;
 
-let server: http.Server;
+let server: TestSite;
 let url: string;
 let tmp: string;
 before(async () => {
-  server = http.createServer((_, res) => res.end(PAGE));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  server = await servePage(PAGE);
+  url = server.url;
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-focus-'));
 });
 after(async () => {
-  await new Promise((r) => server.close(r));
+  await server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -111,14 +109,13 @@ const reds = (px: Buffer) => {
 };
 
 test('studio films only the component on white, enlarged to 1920×1080, with what it adds to the page', async () => {
-  const r = validateTake({
+  const take = validTake({
     ...base({ url, viewport: [1440, 900], scale: 1, focus: { on: { role: 'button', name: 'Send a heart' }, room: [120, 80, 20, 80] } }),
     steps: [{ do: 'hold', ms: 200 }, { do: 'click', target: { role: 'button', name: 'Send a heart' } }, { do: 'hold', ms: 200 }],
     sound: false,
   });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
   const out = path.join(tmp, 'studio');
-  const { capture, events } = await record(r.take as Take, { mode: 'studio', out });
+  const { capture, events } = await record(take as Take, { mode: 'studio', out });
   assert.deepEqual(capture.size, [1920, 1080]);
   assert.deepEqual(capture.shows, events.focus);
   const region = events.focus!;

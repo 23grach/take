@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch } from '../src/drivers/web/browser.ts';
+import { servePage } from './helpers.ts';
 import {
   automationSignals,
   chromeUserAgent,
@@ -46,21 +47,18 @@ test('a hardened context hides the obvious automation signals', async () => {
 });
 
 test('client hints no longer advertise HeadlessChrome', async () => {
-  const http = await import('node:http');
   const seen: string[] = [];
-  const server = http.createServer((req, res) => {
+  const server = await servePage((req, res) => {
     seen.push(String(req.headers['sec-ch-ua'] ?? ''));
     res.end('ok');
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address() as import('node:net').AddressInfo;
   try {
     const { browser, context, userAgent } = await launch();
     try {
       const page = await context.newPage();
       const { hardenClientHints } = await import('../src/drivers/web/harden.ts');
       await hardenClientHints(context, page, userAgent);
-      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.goto(server.url);
       assert.ok(seen[0], 'expected a sec-ch-ua header');
       assert.doesNotMatch(seen[0], /HeadlessChrome/);
       assert.match(seen[0], /Google Chrome/);
@@ -68,6 +66,6 @@ test('client hints no longer advertise HeadlessChrome', async () => {
       await browser.close();
     }
   } finally {
-    await new Promise<void>((r) => server.close(() => r()));
+    await server.close();
   }
 });

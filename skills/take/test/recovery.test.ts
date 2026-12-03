@@ -1,13 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
-import { validateTake, type Take } from '../src/take/format.ts';
-import { withShortFind } from './short-find.ts';
+import type { Take } from '../src/take/format.ts';
+import { servePage, validTake, withShortFind, type TestSite } from './helpers.ts';
 
 const page = (body: string, script = '') => `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } button { font: inherit; padding: 10px 16px; cursor: pointer; }
@@ -41,11 +39,11 @@ const PAGES: Record<string, string> = {
   '/endless': page('<p>Readable</p><img src="/never.png">'),
 };
 
-let server: http.Server;
+let server: TestSite;
 let base: string;
 let noHiddenHits = 0;
 before(async () => {
-  server = http.createServer((req, res) => {
+  server = await servePage((req, res) => {
     if (req.url === '/data') return void setTimeout(() => res.end('Ready'), 1500);
     if (req.url === '/never.png') return void res.writeHead(200, { 'Content-Type': 'image/png' }).write('');
     if (req.url === '/broken') return void res.writeHead(500).end('Internal error');
@@ -59,18 +57,12 @@ before(async () => {
     if (!html) return void res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  base = server.url.slice(0, -1);
 });
-after(() => new Promise((r) => {
-  server.close(r);
-  server.closeAllConnections();
-}));
+after(() => server.close());
 
 function take(path: string, steps: unknown[]): Take {
-  const r = validateTake({ version: 0, title: 't', target: { kind: 'web', url: base + path, viewport: [800, 600], scale: 1 }, steps });
-  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
-  return r.take;
+  return validTake({ version: 0, title: 't', target: { kind: 'web', url: base + path, viewport: [800, 600], scale: 1 }, steps });
 }
 
 async function play(path: string, steps: unknown[]) {
