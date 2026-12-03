@@ -29,9 +29,18 @@ export async function find(s: PerformState, t: Target): Promise<Locator> {
   }
 }
 
+async function measure(loc: Locator) {
+  const found = await loc.elementHandles();
+  try {
+    return found.length === 1 ? await found[0].boundingBox() : null;
+  } finally {
+    await Promise.all(found.map((h) => h.dispose()));
+  }
+}
+
 export async function boxOf(s: PerformState, loc: Locator, t: Target): Promise<Box> {
   for (let attempt = 0; ; attempt++) {
-    const b = await loc.boundingBox({ timeout: 500 }).catch(() => null);
+    const b = await measure(loc);
     if (b && b.width > 0 && b.height > 0) return roundedBox(b);
     if (attempt > 0) throw new TakeError(s.current, `${describe(t)} has no size on screen`);
     await find(s, t);

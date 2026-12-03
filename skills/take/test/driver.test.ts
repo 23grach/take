@@ -249,6 +249,34 @@ test('a double-click selects a word; a scroll with nothing to move says so', asy
   }
 });
 
+test('a page too busy to answer quickly still gives its target a size; a target with no box of its own says so', async () => {
+  const html = `<!doctype html><h2>Examples</h2><div id="wrap" style="display:contents"><button>Go</button></div>`;
+  const server = await servePage(html);
+  const target = (steps: unknown[]) => validTake({ version: 0, title: 'B', target: { kind: 'web', url: server.url, viewport: [800, 600], scale: 1 }, steps });
+  const busy = target([{ do: 'scroll', target: { role: 'heading', name: 'Examples' } }]);
+  const { browser, page } = await openTake(busy);
+  try {
+    void page.evaluate(() => {
+      const until = performance.now() + 5000;
+      const chunk = () => {
+        const end = performance.now() + 700;
+        while (performance.now() < end);
+        if (performance.now() < until) setTimeout(chunk);
+      };
+      chunk();
+    });
+    const log = await perform(page, busy, fastClock());
+    assert.ok(log.steps[0].target && log.steps[0].target.width > 0);
+    const boxless = target([{ do: 'hover', target: { css: '#wrap' } }]);
+    const err = await withShortFind(() => perform(page, boxless, fastClock())).then(() => undefined, (e) => e);
+    assert.ok(err instanceof TakeError, `expected a TakeError, got ${err}`);
+    assert.equal(err.message, 'step 1: element "#wrap" has no size on screen');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('a click can aim at a point on the page', async () => {
   const html = `<!doctype html><div id="lock" style="position:absolute;left:300px;top:200px;width:40px;height:40px;background:#333" onclick="this.dataset.locked='yes'"></div>`;
   const server = await servePage(html);
