@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/6abd1ecb-aa6e-4b67-bc14-46f586841005
 
 - **Real app, real frames.** Every frame comes from the browser itself, one at a time at 60 fps, so nothing stutters, however busy the page is.
 - **Finished look.** A browser window with your product's address, a soft background and shadow, a cursor that moves like a person's and presses on every click, and a text caret while typing. You can also record with no cursor.
-- **Desktop and phone.** On desktop, the site is shown in a macOS Safari window. On a phone, it is shown in an iPhone with Safari's bar and keyboard. You can also film just the page with no window, or one component.
+- **Desktop and phone.** On desktop, the site is shown in a macOS Safari window. On a phone, it is shown in an iPhone with Safari's bars and keyboard. On either, you can also film just the page, or one component.
 - **Light and dark.** Matching your site, or your pick.
 - **Seamless loop.** The video ends by fading back into its first frame.
 - **Easy to change.** "Type slower", "no loop", "show the result longer", "the app changed, record it again". Ask in chat; the scenario stays in your project.
@@ -63,12 +63,14 @@ The agent plays the steps in the app and shows you a storyboard, then waits for 
 
 For each video you can choose:
 
-- The frame: a browser window (2560×1440), just the page with no window or background (1920×1080), one component on white or black (1920×1080), or the site in an iPhone (2560×1440)
+- The look:
+  - Desktop: the site in a Safari window (2560×1440), or just the page (1920×1080)
+  - Phone: the site in an iPhone with Safari's bars (2560×1440), or just the page, edge to edge, as a vertical video (1206×2622)
+  - One component on white or black (1920×1080)
 - Light or dark mode, with a matching background (light grey or dark navy), or no background if you film just the page
 - Loop or not (by default the end dissolves back into the start)
 - Typing speed: slowly or quickly
 - How long the result is shown (2 s by default; ask to show it longer)
-- Size: desktop or phone. Other sizes aren't supported.
 
 Videos are 60 fps. A take with no clicks, hovers, drags, scrolls or typing shows no cursor.
 
@@ -93,3 +95,9 @@ npm install
 npm test
 npm run demo
 ```
+
+[CONTRIBUTING.md](.github/CONTRIBUTING.md) has how to report a bug and what a change has to pass. Security problems go through [SECURITY.md](.github/SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
