@@ -17,7 +17,7 @@ The tool lives in `skills/take/` (`SKILL.md`, `references/`, CLI, docs, tests, t
 - Never use Playwright's built-in video (`recordVideo`, or `page.screencast` with `path`). Frames come from the browser engine through `src/drivers/web/capture.ts`. `test/rules.test.ts` checks it.
 - Output stays H.264 MP4, constant 60 fps, yuv420p, `+faststart`.
 - Keep captures and renders out of git. The README video is uploaded to GitHub, not committed.
-- A release bumps `version` in `skills/take/package.json`, `.claude-plugin/plugin.json` and `.cursor-plugin/plugin.json` together. `test/rules.test.ts` checks they match.
+- A release bumps `version` in `skills/take/package.json`, `.claude-plugin/plugin.json` and `.cursor-plugin/plugin.json` together; `test/rules.test.ts` checks they match. The release notes are the message of an annotated tag (`git tag -a v<version> -m "<notes>"`); pushing it runs the tests and publishes the GitHub release with that message (`.github/workflows/release.yml`).
 
 ## Commits
 

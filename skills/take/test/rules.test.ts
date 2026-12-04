@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { versionProblem } from './release.ts';
 
 const TOOL = path.resolve(import.meta.dirname, '..');
 const REPO = path.resolve(TOOL, '../..');
@@ -174,10 +175,8 @@ test('the skill ships one SKILL.md and one reference per recording target', () =
 });
 
 test('a release bumps the version in package.json and both plugin manifests together', () => {
-  const files = ['skills/take/package.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json'];
-  const versionOf = (file: string) => (JSON.parse(fs.readFileSync(path.join(REPO, file), 'utf8')) as { version?: string }).version;
-  const versions = files.map((file) => `${file}: ${versionOf(file)}`);
-  assert.equal(new Set(files.map(versionOf)).size, 1, `Versions differ (AGENTS.md): set the same "version" in all three files:\n  ${versions.join('\n  ')}`);
+  const problem = versionProblem();
+  assert.equal(problem, undefined, problem);
 });
 
 test('every commit has a short imperative title, a blank line, a plain body and no credits', () => {
