@@ -46,7 +46,7 @@ jobs:
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-downloads
           mkdir -p ~/apt-archives
-          find ~/apt-archives -name '*.deb' -exec sudo cp {} /var/cache/apt/archives/ +
+          find ~/apt-archives -name '*.deb' -exec sudo cp -t /var/cache/apt/archives/ {} +
           npx playwright install-deps chromium
           sudo apt-get install -y ffmpeg
           cp /var/cache/apt/archives/*.deb ~/apt-archives/
