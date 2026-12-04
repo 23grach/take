@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: test-${{ github.ref }}
@@ -36,7 +37,19 @@ jobs:
           cache-dependency-path: skills/take/package-lock.json
       - run: npm ci
       - if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium && sudo apt-get install -y ffmpeg
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives
+          key: apt-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('skills/take/package-lock.json') }}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo rm -f /etc/apt/apt.conf.d/docker-clean
+          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-downloads
+          mkdir -p ~/apt-archives
+          find ~/apt-archives -name '*.deb' -exec sudo cp {} /var/cache/apt/archives/ +
+          npx playwright install-deps chromium
+          sudo apt-get install -y ffmpeg
+          cp /var/cache/apt/archives/*.deb ~/apt-archives/
       - if: runner.os == 'macOS'
         run: brew install ffmpeg coreutils
       - run: node bin/take doctor
