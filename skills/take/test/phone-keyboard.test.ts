@@ -12,15 +12,15 @@ import { phoneLayout } from '../src/compose/phone.ts';
 import { keyboardAt } from '../src/compose/phone-keyboard.ts';
 import { safariAt } from '../src/compose/phone-safari.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, phonePage } from '../src/take/format.ts';
+import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { focusedField } from '../src/drivers/web/phone-follow.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { fastClock } from './helpers.ts';
-import { phoneTake, rows } from './phone-helpers.ts';
+import { fastClock } from './fixtures.ts';
+import { phoneTake, rows } from './phone-fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;
@@ -209,7 +209,7 @@ test('Russian text is typed on the Russian keyboard, which starts a sentence in 
 test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page, in light and dark, with a filled emoji key in dark', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();
@@ -262,7 +262,7 @@ test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page,
 test('Safari greys an accessory arrow with nowhere to go to a third of its ink in light and a quarter in dark', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();

@@ -5,7 +5,8 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
-import { DEFAULTS, phonePage, type Appearance } from '../take/format.ts';
+import { readCaptureFiles } from '../drivers/web/record.ts';
+import { DEFAULTS, type Appearance } from '../take/format.ts';
 import { stageHtml, themeFor, type Theme } from './stage.ts';
 import { stageLayout } from './stage-layout.ts';
 import type { PhoneTheme } from './phone.ts';
@@ -109,17 +110,15 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   let { recorded, ended } = source;
   const theme = themeFor(base, start);
   const stage = stageLayout(log, theme, themeName);
-  if (stage.phone && log.viewport[1] !== phonePage(stage.safari)[1])
-    throw new Error(`${capture} was recorded for ${stage.safari ? 'the plain phone look' : "the phone look with Safari's bars"}; record it again with the "${themeName}" theme`);
   const themeDir = stage.phone ? stage.phoneDir : ownDir;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
   const bare = stage.focus && { size: stage.focus.light.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = stage.phone
-    ? phoneStageHtml(theme, stage.phone, themeDir, stage.box, log.viewport, shown, stage.safari)
+    ? phoneStageHtml(theme, stage.phone, stage.glass, themeDir, stage.box, log.viewport, shown, stage.frame === 'safari')
     : log.appearances && base.dark
-      ? stageHtml(base, shown, stage.box, art, themeDir, themeFor(base, 'dark'), bare)
-      : stageHtml(theme, shown, stage.box, art, themeDir, undefined, bare);
+      ? stageHtml(base, shown, stage.box, art, themeDir, { dark: themeFor(base, 'dark') }, bare)
+      : stageHtml(theme, shown, stage.box, art, themeDir, { start }, bare);
   const first = range?.[0] ?? 0;
   const lookAhead = stage.phone ? Math.max(stage.phone.finger.lead, KEYBOARD_SLIDE) : 0;
   const ready = async (f: number): Promise<boolean> => {
@@ -140,7 +139,7 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     const queues: Promise<unknown>[] = pages.map(() => Promise.resolve());
     const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = queues[i].then(() => fn(page))));
     const frame = { log, theme, info: info as CaptureInfo, shown };
-    const stateAt = !stage.phone ? desktopStates(frame, start, art, onEvery) : stage.safari ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
+    const stateAt = !stage.phone ? desktopStates(frame, start, art, onEvery) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
     const draw = (f: number): Promise<Buffer> => {
       const state = stateAt(f);
       const i = (f - first) % pages.length;
@@ -199,15 +198,9 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
     const { log, frames, ended } = await follow.wait(1);
     return { log, recorded: frames, ended, info: { fps: log.fps, frames: [], ...(log.focus ? { shows: log.focus } : {}) } };
   }
-  const info = JSON.parse(fs.readFileSync(path.join(capture, 'capture.json'), 'utf8'));
-  const log: EventLog = JSON.parse(fs.readFileSync(path.join(capture, 'events.json'), 'utf8'));
-  log.device ??= 'desktop';
-  if (recordedByOlderTake(log)) throw new Error(`${capture} was recorded by an older version of Take. Record it again: take record <take.json>`);
+  const { info, log } = readCaptureFiles(capture);
   return { log, info, recorded: 0, ended: true };
 }
-
-const recordedByOlderTake = (log: EventLog) =>
-  !log.cursors || !log.carets || log.address === undefined || !log.loop || (log.device === 'phone' && log.viewport[1] === phonePage()[1] && (!log.tops || !log.folds));
 
 async function openStagePages(launches: Promise<Browser>[], browsers: Browser[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
   const started = await Promise.allSettled(

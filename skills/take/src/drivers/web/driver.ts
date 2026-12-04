@@ -3,7 +3,7 @@ import { shownAddress } from '../../take/address.ts';
 import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
 import type { Clock } from './clock.ts';
 import { cursorReader } from './cursor.ts';
-import type { Box, EventLog, StepLog } from './events.ts';
+import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
 import { fillSkipped } from './geometry.ts';
 import { breaksApp } from './page-errors.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
@@ -34,7 +34,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
 }
 
 function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
-  const phone = glass && phoneTrack(glass, { safari: take.target.safari ?? true, keys: take.target.keyboard ?? true });
+  const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
     take,
@@ -61,12 +61,13 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     onFrame,
   };
   const eventLog: EventLog = {
-    version: 0,
+    version: CAPTURE_FORMAT,
     title: take.title,
     url: take.target.url,
     address: shownAddress(take.target),
     fps: clock.fps,
     device: take.target.device,
+    frame: take.target.frame,
     viewport: take.target.viewport,
     scale: take.target.scale,
     frames: clock.frame,

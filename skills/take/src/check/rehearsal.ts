@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { CaptureInfo } from '../drivers/web/capture.ts';
+import type { Recording } from '../drivers/web/record.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { ProbeResult } from '../probe/probe.ts';
 import { mediaTool } from '../media-tools.ts';
@@ -20,13 +20,12 @@ export interface StepMatch {
   picture: string;
 }
 
-export function compareWithRehearsal(captureDir: string, log: EventLog, probeDir: string, takeFile?: string): StepMatch[] | undefined {
+export function compareWithRehearsal(captureDir: string, { capture: info, events: log }: Recording, probeDir: string, takeFile?: string): StepMatch[] | undefined {
   const file = path.join(probeDir, 'probe.json');
   if (!fs.existsSync(file)) return undefined;
   if (takeFile && fs.statSync(file).mtimeMs < fs.statSync(takeFile).mtimeMs) return undefined;
   const probe = JSON.parse(fs.readFileSync(file, 'utf8')) as ProbeResult;
   if (!probe.ok || probe.shots.length !== log.steps.length + 1) return undefined;
-  const info = JSON.parse(fs.readFileSync(path.join(captureDir, 'capture.json'), 'utf8')) as CaptureInfo;
   const view = info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] };
   const out: StepMatch[] = [];
   for (const shot of probe.shots) {

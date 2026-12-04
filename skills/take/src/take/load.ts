@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { validateTake, type Result, type Take } from './format.ts';
+import { lookedAs, themeProblem } from '../compose/themes.ts';
 
 export function loadTake(file: string): Result {
   let raw: string;
@@ -21,11 +22,14 @@ export function problems(file: string, errors: string[]): string {
   return `${file}: ${errors.length} problem${errors.length === 1 ? '' : 's'}\n${errors.map((e) => `  ${e}`).join('\n')}`;
 }
 
-export async function readyTake(file: string): Promise<{ take: Take; error?: undefined } | { take?: undefined; error: string }> {
+export async function readyTake(file: string, theme?: string): Promise<{ take: Take; error?: undefined } | { take?: undefined; error: string }> {
   const loaded = loadTake(file);
   if (!loaded.ok) return { error: problems(file, loaded.errors) };
+  const look = theme ?? loaded.take.theme;
+  const badTheme = themeProblem(look);
+  if (badTheme) return { error: badTheme };
   const problem = await answers(loaded.take.target.url);
-  return problem ? { error: problem } : { take: loaded.take };
+  return problem ? { error: problem } : { take: lookedAs(loaded.take, look) };
 }
 
 const ANSWER_MS = 30_000;

@@ -1,4 +1,6 @@
 import { closest } from './closest.ts';
+import { Checks, isObj, show, type Obj } from './checks.ts';
+import { PLAIN_PHONE_SCALE, phonePage } from './phone-geometry.ts';
 import { keyProblem } from './keys.ts';
 
 const TAKE_VERSION = 0;
@@ -41,21 +43,10 @@ const MAX_CLICKS = 20;
 const DEVICES = ['desktop', 'phone'] as const;
 export type Device = (typeof DEVICES)[number];
 
+export type Frame = 'safari' | 'plain';
+
 const APPEARANCES = ['light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];
-
-export const PHONE = {
-  screen: [402, 874] as [number, number],
-  statusBar: 54,
-  pageTop: 62,
-  innerHeight: { open: 714, folded: 754 },
-  safariBar: 82,
-  fold: { follow: 93, unfold: 200, commit: 0.35, settle: 280, spring: 300 },
-  chinFade: 70,
-  keyboard: { top: 472.33, accessory: 515, panel: 573, clearance: 16, slide: 250 },
-};
-export const phonePage = (safari = true): [number, number] => [PHONE.screen[0], safari ? PHONE.screen[1] - PHONE.pageTop : PHONE.screen[1]];
-export const PLAIN_PHONE_SCALE = 3;
 
 export type Room = [top: number, right: number, bottom: number, left: number];
 
@@ -75,7 +66,7 @@ export interface WebTarget {
   appearance?: Appearance;
   focus?: Focus;
   keyboard?: false;
-  safari?: false;
+  frame: Frame;
 }
 
 export interface Take {
@@ -106,100 +97,24 @@ export const DEFAULTS = {
 
 export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
-const TARGET_KINDS = ['role', 'label', 'text', 'placeholder', 'css'] as const;
-const ACTIONS = ['click', 'hover', 'drag', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
+export const ACTIONS = ['click', 'hover', 'drag', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
+export const STEP_COMMON = ['do', 'mark', 'waitFor', 'ms'] as const;
+export const STEP_FIELDS = {
+  click: ['target', 'clicks'],
+  hover: ['target'],
+  drag: ['from', 'to'],
+  type: ['target', 'text', 'cps'],
+  press: ['key'],
+  scroll: ['target', 'by'],
+  wait: ['for', 'timeout', 'film'],
+  hold: [],
+  appearance: ['to'],
+} satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
+export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'sound'] as const;
+export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
-const show = (v: unknown) => (typeof v === 'string' ? `"${v}"` : JSON.stringify(v));
 const appearanceChoice = () => APPEARANCES.map((a) => `"${a}"`).join(' or ');
-
-class Checks {
-  errors: string[] = [];
-  points: [string, [number, number]][] = [];
-
-  fail(path: string, msg: string) {
-    this.errors.push(`${path}: ${msg}`);
-  }
-
-  onlyKeys(o: Obj, path: string, allowed: readonly string[]) {
-    for (const k of Object.keys(o)) {
-      if (!allowed.includes(k)) {
-        const near = closest(k, allowed);
-        this.fail(path ? `${path}.${k}` : k, `unknown field${near ? ` (did you mean "${near}"?)` : ''}`);
-      }
-    }
-  }
-
-  text(o: Obj, key: string, path: string): string | undefined {
-    if (!(key in o)) return void this.fail(path, `missing "${key}"`);
-    if (!isText(o[key])) return void this.fail(`${path}.${key}`, `must be non-empty text, got ${show(o[key])}`);
-    return o[key] as string;
-  }
-
-  optText(o: Obj, key: string, path: string) {
-    if (key in o && !isText(o[key])) this.fail(`${path}.${key}`, `must be non-empty text, got ${show(o[key])}`);
-  }
-
-  optBool(o: Obj, key: string, path: string) {
-    if (key in o && typeof o[key] !== 'boolean') this.fail(`${path}.${key}`, `must be true or false, got ${show(o[key])}`);
-  }
-
-  positive(o: Obj, key: string, path: string, fallback?: number): number | undefined {
-    if (!(key in o)) {
-      if (fallback === undefined) this.fail(path, `missing "${key}"`);
-      return fallback;
-    }
-    const v = o[key];
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
-      this.fail(`${path}.${key}`, `must be a number above 0, got ${show(v)}`);
-      return undefined;
-    }
-    return v;
-  }
-
-  target(v: unknown, path: string): Target | undefined {
-    if (!isObj(v)) return void this.fail(path, `must be an object such as { "role": "button", "name": "Save" }, got ${show(v)}`);
-    const kinds = TARGET_KINDS.filter((k) => k in v);
-    if (kinds.length !== 1) {
-      this.fail(path, `give exactly one of ${TARGET_KINDS.join(', ')}${kinds.length ? ` (got ${kinds.join(' and ')})` : ''}`);
-      this.onlyKeys(v, path, [...TARGET_KINDS, 'name', 'exact']);
-      return undefined;
-    }
-    const [kind] = kinds;
-    this.onlyKeys(v, path, kind === 'role' ? ['role', 'name', 'exact'] : kind === 'css' ? ['css'] : [kind, 'exact']);
-    this.text(v, kind, path);
-    if (kind === 'role') {
-      if (isText(v.role) && v.role !== v.role.toLowerCase()) this.fail(`${path}.role`, `roles are lowercase, e.g. "${v.role.toLowerCase()}"`);
-      this.optText(v, 'name', path);
-    }
-    this.optBool(v, 'exact', path);
-    return v as Target;
-  }
-
-  spot(v: unknown, path: string) {
-    if (!Array.isArray(v)) return void this.target(v, path);
-    if (v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n)))
-      return void this.fail(path, `must be a target such as { "role": "button", "name": "Card" } or a point [x, y] in pixels, e.g. [600, 400], got ${show(v)}`);
-    this.points.push([path, v as [number, number]]);
-  }
-
-  condition(v: unknown, path: string): Condition | undefined {
-    const kinds = ['text', 'visible', 'hidden'];
-    if (!isObj(v)) return void this.fail(path, `must be { "text": … }, { "visible": target } or { "hidden": target }, got ${show(v)}`);
-    const given = kinds.filter((k) => k in v);
-    if (given.length !== 1) {
-      this.fail(path, `give exactly one of text, visible, hidden${given.length ? ` (got ${given.join(' and ')})` : ''}`);
-      return undefined;
-    }
-    this.onlyKeys(v, path, given);
-    if (given[0] === 'text') this.text(v, 'text', path);
-    else this.target(v[given[0]], `${path}.${given[0]}`);
-    return v as Condition;
-  }
-}
 
 function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | undefined {
   if (!isObj(v)) return void c.fail(path, `must be an object such as { "do": "click", "target": … }, got ${show(v)}`);
@@ -209,30 +124,27 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
     const near = typeof action === 'string' ? closest(action, ACTIONS) : undefined;
     return void c.fail(`${path}.do`, `unknown action ${show(action)}${near ? ` (did you mean "${near}"?)` : ''}; use one of ${ACTIONS.join(', ')}`);
   }
-  const common = ['do', 'mark', 'waitFor', 'ms'];
   c.optText(v, 'mark', path);
   if (action !== 'hold' && 'ms' in v) c.positive(v, 'ms', path);
   if ('waitFor' in v) c.condition(v.waitFor, `${path}.waitFor`);
   const out: Obj = { ...v };
+  c.onlyKeys(v, path, [...STEP_COMMON, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
 
   switch (action) {
     case 'click':
     case 'hover':
-      c.onlyKeys(v, path, [...common, 'target', ...(action === 'click' ? ['clicks'] : [])]);
       if (!('target' in v)) c.fail(path, `missing "target" (what to ${action})`);
       else c.spot(v.target, `${path}.target`);
       if ('clicks' in v && !(Number.isInteger(v.clicks) && (v.clicks as number) >= 2 && (v.clicks as number) <= MAX_CLICKS))
         c.fail(`${path}.clicks`, `must be a whole number from 2 to ${MAX_CLICKS}: 2 double-clicks (selects a word), 3 triple-clicks (selects a line), more clicks that many times in quick succession, got ${show(v.clicks)}`);
       break;
     case 'drag':
-      c.onlyKeys(v, path, [...common, 'from', 'to']);
       for (const k of ['from', 'to']) {
         if (!(k in v)) c.fail(path, `missing "${k}" (where the drag ${k === 'from' ? 'starts' : 'ends'}: a target or a point [x, y])`);
         else c.spot(v[k], `${path}.${k}`);
       }
       break;
     case 'type':
-      c.onlyKeys(v, path, [...common, 'target', 'text', 'cps']);
       if ('target' in v) c.target(v.target, `${path}.target`);
       if (!('text' in v)) c.fail(path, 'missing "text" (what to type)');
       else if (typeof v.text !== 'string' || v.text === '') c.fail(`${path}.text`, `must be non-empty text, got ${show(v.text)}`);
@@ -240,21 +152,18 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
       out.cps = c.positive(v, 'cps', path, DEFAULTS.cps[device]);
       break;
     case 'press': {
-      c.onlyKeys(v, path, [...common, 'key']);
       const key = c.text(v, 'key', path);
       const bad = key === undefined ? undefined : keyProblem(key);
       if (bad) c.fail(`${path}.key`, bad);
       break;
     }
     case 'scroll':
-      c.onlyKeys(v, path, [...common, 'target', 'by']);
       if ('target' in v === 'by' in v) c.fail(path, 'give either "target" (scroll it into view) or "by": [x, y] in pixels');
       else if ('target' in v) c.target(v.target, `${path}.target`);
       else if (!Array.isArray(v.by) || v.by.length !== 2 || !v.by.every((n) => typeof n === 'number' && Number.isFinite(n)))
         c.fail(`${path}.by`, `must be [x, y] in pixels, e.g. [0, 600], got ${show(v.by)}`);
       break;
     case 'wait':
-      c.onlyKeys(v, path, [...common, 'for', 'timeout', 'film']);
       if (!('for' in v)) c.fail(path, 'missing "for" (what to wait for)');
       else c.condition(v.for, `${path}.for`);
       out.timeout = c.positive(v, 'timeout', path, DEFAULTS.timeout);
@@ -262,11 +171,9 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
       if (v.film === false && 'ms' in v) c.fail(path, '"ms" sets how long a step shows, and a wait with "film": false isn\'t shown; leave out "ms"');
       break;
     case 'hold':
-      c.onlyKeys(v, path, common);
       c.positive(v, 'ms', path);
       break;
     case 'appearance':
-      c.onlyKeys(v, path, [...common, 'to']);
       if (!('to' in v)) c.fail(path, `missing "to" (${appearanceChoice()}: the mode the computer switches to)`);
       else if (!APPEARANCES.includes(v.to as Appearance)) c.fail(`${path}.to`, `must be ${appearanceChoice()}, got ${show(v.to)}`);
       break;
@@ -295,7 +202,7 @@ function checkFocus(c: Checks, f: unknown, phone: boolean): Focus | undefined {
 
 function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (!isObj(t)) return void c.fail('target', `must be an object such as { "kind": "web", "url": "http://localhost:3000" }, got ${show(t)}`);
-  c.onlyKeys(t, 'target', ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard']);
+  c.onlyKeys(t, 'target', TARGET_FIELDS);
   const device = t.device ?? 'desktop';
   if (!DEVICES.includes(device as Device)) {
     const near = typeof device === 'string' ? closest(device, DEVICES) : undefined;
@@ -327,6 +234,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   return {
     kind: 'web',
     device: phone ? 'phone' : 'desktop',
+    frame: 'safari',
     url: url ?? '',
     ...(typeof address === 'string' ? { address: address.trim() } : {}),
     viewport: viewport as [number, number],
@@ -362,7 +270,7 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
 export function validateTake(input: unknown): Result {
   if (!isObj(input)) return { ok: false, errors: ['the take must be a JSON object'] };
   const c = new Checks();
-  c.onlyKeys(input, '', ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'sound']);
+  c.onlyKeys(input, '', TAKE_FIELDS);
   const ready = 'ready' in input ? (Array.isArray(input.ready) ? input.ready : [input.ready]) : undefined;
   if (ready?.length === 0) c.fail('ready', 'give a condition, e.g. { "visible": { "role": "button", "name": "Deposit" } }, or a list of them');
   ready?.forEach((r, i) => c.condition(r, Array.isArray(input.ready) ? `ready[${i}]` : 'ready'));

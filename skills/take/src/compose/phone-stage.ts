@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { escapeHtml } from '../escape-html.ts';
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 import type { PhoneLayout, PhoneTheme } from './phone.ts';
+import type { GlassLook } from './glass.ts';
 import { LETTERS, NUMBERS, RUSSIAN, type KeyboardLayout } from './phone-keyboard.ts';
 import { phoneStageScript } from './phone-stage-script.ts';
 import type { Theme } from './stage.ts';
@@ -39,7 +40,7 @@ function softEdge(edge: PhoneTheme['edge'], k: number): string {
   }).join('');
 }
 
-export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string, box: PhoneLayout, page: [number, number], address: string, showsSafari = true): string {
+export function phoneStageHtml(theme: Theme, phone: PhoneTheme, glass: GlassLook, themeDir: string, box: PhoneLayout, page: [number, number], address: string, showsSafari = true): string {
   const [W, H] = theme.stage.size;
   const { statusBar: bar, finger, safari, keyboard: kb } = phone;
   const [sw, sh] = PHONE.screen;
@@ -50,6 +51,7 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, themeDir: string
   const domain = address.split('/')[0].replace(/^www\./, '');
   const colors = Object.keys(phone.light)
     .map((name) => `--${kebab(name)}: color-mix(in srgb, ${phone.light[name]}, ${phone.dark[name]} calc(var(${name === 'ink' ? '--dark' : '--tone'}) * 100%));`)
+    .concat(`--glass-shadow: color-mix(in srgb, ${glass.light.shadow}, ${glass.dark.shadow} calc(var(--tone) * 100%));`)
     .join('\n    ');
   const { accessory, panel } = PHONE.keyboard;
   const band = box.pageTop * box.k;
@@ -177,5 +179,5 @@ ${showsSafari ? `<img class="art shadow" src="${art}" alt="">
 </div>
 ${showsSafari ? `<img class="art" src="${art}" alt="">` : ''}
 <div class="points touch"><div id="finger"></div></div>
-${phoneStageScript(theme, phone, box, page)}`;
+${phoneStageScript(theme, phone, glass, box, page)}`;
 }

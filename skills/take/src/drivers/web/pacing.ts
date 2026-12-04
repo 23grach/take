@@ -1,4 +1,4 @@
-import { PHONE } from '../../take/format.ts';
+import { PHONE } from '../../take/phone-geometry.ts';
 import type { Box } from './events.ts';
 export const PACING = {
   fps: 60,

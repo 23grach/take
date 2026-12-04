@@ -10,13 +10,13 @@ import { loadTheme } from '../src/compose/themes.ts';
 import { phoneLayout } from '../src/compose/phone.ts';
 import { chinAt } from '../src/compose/phone-safari.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
-import { PHONE, phonePage } from '../src/take/format.ts';
+import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { pageChin } from '../src/drivers/web/page-chin.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { fastClock, validTake } from './helpers.ts';
+import { fastClock, validTake } from './fixtures.ts';
 
 const { theme } = loadTheme();
 const look = theme.phone!;
@@ -97,7 +97,7 @@ test('a phone records the chin colour while it films', async () => {
 test('the phone stage paints that chin from the bottom of Safari\'s window down, behind the glass, and leaves a floating page clear', async () => {
   const { dir } = loadTheme();
   const viewport = phonePage();
-  const html = phoneStageHtml(theme, look, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
+  const html = phoneStageHtml(theme, look, theme.glass!, dir, phoneLayout(theme, look, viewport), viewport, 'example.com');
   const { browser, context } = await launch({ viewport: { width: theme.stage.size[0], height: theme.stage.size[1] } });
   try {
     const page = await context.newPage();

@@ -10,7 +10,7 @@ import { realtimeClock, type Clock } from '../src/drivers/web/clock.ts';
 import { loadTake } from '../src/take/load.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { frames, PACING, scrollMs } from '../src/drivers/web/pacing.ts';
-import { fastClock, servePage, validTake, withShortFind } from './helpers.ts';
+import { fastClock, servePage, validTake, withShortFind } from './fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let browser: Browser | undefined;

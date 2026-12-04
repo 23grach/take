@@ -1,12 +1,12 @@
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { launchBrowser } from '../../browser-binary.ts';
-import type { Appearance, Device, Take } from '../../take/format.ts';
+import type { Appearance, Device, Frame, Take } from '../../take/format.ts';
 import { breaksApp } from './page-errors.ts';
 import { TakeError } from './take-error.ts';
 import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
-import { defaultLoginName, readLogin, type SavedLogin } from './login.ts';
+import { siteHost, readLogin, type SavedLogin } from './login.ts';
 import { rewriteSafariUnits } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
@@ -16,7 +16,7 @@ export interface LaunchOptions {
   viewport?: { width: number; height: number };
   scale?: number;
   device?: Device;
-  safari?: boolean;
+  frame?: Frame;
   headed?: boolean;
   login?: SavedLogin;
   args?: string[];
@@ -27,7 +27,7 @@ export async function launch({
   viewport = { width: 1440, height: 900 },
   scale = 1,
   device = 'desktop',
-  safari = true,
+  frame = 'safari',
   headed = false,
   login,
   args = [],
@@ -51,7 +51,7 @@ export async function launch({
     ...(login ? { storageState: login.state } : {}),
   });
   await applyHarden(context);
-  if (phone) await actLikeIPhone(context, safari);
+  if (phone) await actLikeIPhone(context, frame === 'safari');
   return { browser, context, userAgent };
 }
 
@@ -78,10 +78,10 @@ export const VISIBLE_NOTE = "the site refused Take's hidden browser (error 403),
 async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[], quietMs: number): Promise<{ browser: Browser; page: Page }> {
   const [width, height] = take.target.viewport;
   const login = savedLogin(take);
-  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, safari: take.target.safari ?? true, headed, login, args, appearance: take.target.appearance });
+  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, frame: take.target.frame, headed, login, args, appearance: take.target.appearance });
   const page = await context.newPage();
   await hardenClientHints(context, page, userAgent);
-  if (take.target.device === 'phone' && take.target.safari !== false) await rewriteSafariUnits(page);
+  if (take.target.device === 'phone' && take.target.frame === 'safari') await rewriteSafariUnits(page);
   const errors: string[] = [];
   const onError = (e: Error) => void (breaksApp(e, page.url()) && errors.push(e.message));
   page.on('pageerror', onError);
@@ -157,5 +157,5 @@ function savedLogin(take: Take): SavedLogin | undefined {
 }
 
 export function loginCommand(url: string, name: string): string {
-  return `take login ${url}${name === defaultLoginName(url) ? '' : ` --name ${name}`}`;
+  return `take login ${url}${name === siteHost(url) ? '' : ` --name ${name}`}`;
 }

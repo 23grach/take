@@ -1,5 +1,5 @@
 import type { PageTop } from '../drivers/web/events.ts';
-import { PHONE, phonePage } from '../take/format.ts';
+import { PHONE, phonePage } from '../take/phone-geometry.ts';
 
 export function pageTops(changes: readonly [number, PageTop][], count: number): PageTop[] {
   const tops: PageTop[] = [];

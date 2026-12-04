@@ -2,14 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CursorArt } from './cursor-art.ts';
 import type { PhoneTheme } from './phone.ts';
+import { glassArt, type GlassLook, type GlassTone } from './glass.ts';
 import type { Appearance } from '../take/format.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
 
-export interface Theme {
-  stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
-  window: {
+type Window = {
     radius: number;
     background: string;
     shadow: string;
@@ -18,22 +17,20 @@ export interface Theme {
     dots: { size: number; gap: number; outlineWidth: number } & Record<WindowButton, { fill: string; outline: string }>;
     address: { show: boolean; width: number; color: string; font: string };
     toolbar?: Toolbar;
-  };
+};
+
+type Frames = { frame: 'safari'; window: Window; glass: GlassLook } | { frame: 'plain'; window?: undefined; glass?: undefined };
+
+export type Theme = Frames & {
+  stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
   cursor: { art?: 'system'; size: number; pressScale: number; morph: number; hideFade: number; shapes: Record<'arrow' | 'hand' | 'text', { file: string; hotspot: [number, number] }> };
   caret: { width: number; solidFrames: number; blinkFrames: number };
   loop: { frames: number };
   appearance: { frames: number };
   focus?: FocusLook;
   phone?: PhoneTheme;
-  dark?: Overrides<Pick<Theme, 'stage' | 'window' | 'focus'>>;
-}
-
-interface Glass {
-  fill: string[];
-  ring: { width: number; top: string; side: string };
-  specular: { width: number; color: string; reach: number };
-  shadow: string;
-}
+  dark?: Overrides<{ stage: Theme['stage']; window: Window; focus: FocusLook }>;
+};
 
 interface Toolbar {
   height: number;
@@ -43,7 +40,6 @@ interface Toolbar {
   glyph: string;
   glyphOff: string;
   separator: string;
-  glass: Glass;
   icons: Record<ToolbarIcon, string>;
 }
 
@@ -76,7 +72,7 @@ export interface Layout {
 export function layout(theme: Theme, viewport: [number, number]): Layout {
   const [W, H] = theme.stage.size;
   const P = theme.stage.padding;
-  const bar = theme.window.bar.height;
+  const bar = theme.window?.bar.height ?? 0;
   const k = Math.min((W - 2 * P) / viewport[0], (H - 2 * P - bar) / viewport[1]);
   const width = Math.round(viewport[0] * k);
   const height = Math.round(viewport[1] * k) + bar;
@@ -94,27 +90,11 @@ export function focusLayout(viewport: [number, number], region: Box, [W]: [numbe
 
 export type StageCursor = Omit<CursorArt, 'size'> & { size?: [number, number] };
 
-type Stop = [color: string, offset: string, opacity?: number];
-
-function glassArt(g: Glass, width: number, height: number): string {
-  const gradient = (id: string, stops: Stop[]) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${height}">${stops
-    .map(([color, offset, opacity = 1]) => `<stop offset="${offset}" stop-color="${color}" stop-opacity="${opacity}"/>`).join('')}</linearGradient>`;
-  const shape = (inset: number, paint: string) =>
-    `<rect x="${inset}" y="${inset}" width="${width - 2 * inset}" height="${height - 2 * inset}" rx="${height / 2 - inset}" fill="url(#${paint})"/>`;
-  const { ring, specular } = g;
-  const reach = specular.reach * 100;
-  const fill = g.fill.map((stop): Stop => [stop.slice(0, stop.lastIndexOf(' ')), stop.slice(stop.lastIndexOf(' ') + 1)]);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs>${gradient('fill', fill)}`
-    + gradient('ring', [[ring.top, '0%'], [ring.side, '50%'], [ring.top, '100%']])
-    + gradient('light', [[specular.color, '0%'], [specular.color, `${reach}%`, 0], [specular.color, `${100 - reach}%`, 0], [specular.color, '100%']])
-    + `</defs>${shape(0, 'ring')}${shape(ring.width, 'fill')}${shape(ring.width, 'light')}${shape(ring.width + specular.width, 'fill')}</svg>`;
-  return `background: url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100% no-repeat; box-shadow: ${g.shadow};`;
-}
-
-function toolbarParts(win: Theme['window'], themeDir: string, address: string): { css: string; nav: string; address: string; actions: string } {
+function toolbarParts(win: Window, glass: GlassTone, themeDir: string, address: string): { css: string; nav: string; address: string; actions: string } {
   const bar = win.toolbar;
   const field = (glass: string, inner: string) => `<div class="address${glass}">${inner}<span class="address-text">${escapeHtml(address)}</span></div>`;
   if (!bar) return { css: '', nav: '', address: field('', ''), actions: '' };
+  const art = (width: number) => glassArt(glass, win.bar.background, width, bar.height);
   const icon = (name: ToolbarIcon) => `<i class="icon">${fs.readFileSync(path.join(themeDir, bar.icons[name]), 'utf8').trim()}</i>`;
   const tool = (name: ToolbarIcon, width: number, off = false) => `<span class="tool${off ? ' off' : ''}" style="width: ${width}px">${icon(name)}</span>`;
   const css = `
@@ -124,9 +104,9 @@ function toolbarParts(win: Theme['window'], themeDir: string, address: string): 
   .icon { display: block; line-height: 0; font-style: normal; }
   .icon svg { display: block; }
   .separator { width: 1px; height: ${Math.round(bar.height * 0.55)}px; background: ${bar.separator}; }
-  .nav { margin-left: ${bar.navGap - win.dots.gap}px; ${glassArt(bar.glass, 2 * bar.navButton + 1, bar.height)} }
-  .actions { margin-left: auto; ${glassArt(bar.glass, 3 * bar.button, bar.height)} }
-  .glass.address { position: absolute; justify-content: center; ${glassArt(bar.glass, win.address.width, bar.height)} }
+  .nav { margin-left: ${bar.navGap - win.dots.gap}px; ${art(2 * bar.navButton + 1)} }
+  .actions { margin-left: auto; ${art(3 * bar.button)} }
+  .glass.address { position: absolute; justify-content: center; ${art(win.address.width)} }
   .address .icon { position: absolute; right: ${(bar.height - 12) / 2}px; top: 50%; transform: translateY(-50%); }`;
   return {
     css,
@@ -136,8 +116,7 @@ function toolbarParts(win: Theme['window'], themeDir: string, address: string): 
   };
 }
 
-function sceneCss(theme: Theme, box: Layout, toolbarCss: string): string {
-  const win = theme.window;
+function sceneCss(theme: Theme, win: Window, box: Layout, toolbarCss: string): string {
   const fieldHeight = win.toolbar?.height ?? 0;
   return `
   & { position: absolute; inset: 0; background: ${theme.stage.background}; }
@@ -160,10 +139,12 @@ interface Bare {
   shows: Box;
 }
 
-function bareSceneCss(theme: Theme, box: Layout, shows: Box): string {
+const fullView = (box: Layout): Box => ({ x: 0, y: 0, width: box.width / box.k, height: box.height / box.k });
+
+function bareSceneCss(background: string, box: Layout, shows: Box): string {
   const px = (n: number) => `${Math.round(n * 1000) / 1000}px`;
   return `
-  & { position: absolute; inset: 0; background: ${theme.focus!.background}; overflow: hidden; }
+  & { position: absolute; inset: 0; background: ${background}; overflow: hidden; }
   .window { position: absolute; left: ${px(box.left)}; top: ${px(box.top)}; width: ${px(box.width)}; height: ${px(box.height)}; }
   .content { position: absolute; inset: 0; }
   .content img { position: absolute; left: ${px(shows.x * box.k)}; top: ${px(shows.y * box.k)}; width: ${px(shows.width * box.k)}; height: ${px(shows.height * box.k)}; display: block; }
@@ -174,8 +155,8 @@ const bareSceneHtml = (look: string) => `<div class="scene ${look}">
   <div class="window"><div class="content"><img class="shot" alt=""><img class="fade" alt="" style="opacity: 0"><div class="caret"></div></div></div>
 </div>`;
 
-function sceneHtml(look: string, theme: Theme, themeDir: string, address: string): string {
-  const parts = toolbarParts(theme.window, themeDir, address);
+function sceneHtml(look: string, win: Window, glass: GlassTone, themeDir: string, address: string): string {
+  const parts = toolbarParts(win, glass, themeDir, address);
   return `<div class="scene ${look}">
   <div class="window">
     <div class="bar">${BUTTONS.map((b) => `<span class="dot ${b}"></span>`).join('')}${parts.nav}${parts.address}${parts.actions}</div>
@@ -184,22 +165,22 @@ function sceneHtml(look: string, theme: Theme, themeDir: string, address: string
 </div>`;
 }
 
-export function stageHtml(theme: Theme, address: string, box: Layout, cursors: Record<string, StageCursor>, themeDir: string, dark?: Theme, bare?: Bare): string {
+export function stageHtml(theme: Theme, address: string, box: Layout, cursors: Record<string, StageCursor>, themeDir: string, { start = 'light', dark }: { start?: Appearance; dark?: Theme } = {}, bare?: Bare): string {
   const { cursor } = theme;
-  const looks: [string, Theme][] = dark ? [['light', theme], ['dark', dark]] : [['only', theme]];
+  const looks: [string, Theme, Appearance][] = dark ? [['light', theme, 'light'], ['dark', dark, 'dark']] : [['only', theme, start]];
   const [W, H] = bare?.size ?? theme.stage.size;
-  const css = (t: Theme) => (bare ? bareSceneCss(t, box, bare.shows) : sceneCss(t, box, toolbarParts(t.window, themeDir, address).css));
-  const html = (look: string, t: Theme) => (bare ? bareSceneHtml(look) : sceneHtml(look, t, themeDir, address));
+  const css = (t: Theme, seen: Appearance) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box, toolbarParts(t.window, t.glass[seen], themeDir, address).css) : bareSceneCss(t.stage.background, box, fullView(box)));
+  const html = (look: string, t: Theme, seen: Appearance) => (bare || !t.window ? bareSceneHtml(look) : sceneHtml(look, t.window, t.glass[seen], themeDir, address));
   const keys = Object.keys(cursors);
   return `<!doctype html>
 <meta charset="utf-8">
 <style>
   html, body { margin: 0; width: ${W}px; height: ${H}px; overflow: hidden; }
-${looks.map(([look, t]) => `  .scene.${look} {${css(t)}\n  }`).join('\n')}
+${looks.map(([look, t, seen]) => `  .scene.${look} {${css(t, seen)}\n  }`).join('\n')}
   .scene.dark { opacity: 0; }
   .cursor { position: absolute; left: 0; top: 0; visibility: hidden; }
 </style>
-${looks.map(([look, t]) => html(look, t)).join('\n')}
+${looks.map(([look, t, seen]) => html(look, t, seen)).join('\n')}
 ${keys.map((key, i) => `<img class="cursor" data-key="${escapeHtml(key)}" id="cursor-${i}" src="${escapeHtml(cursors[key].src)}" alt="">`).join('')}
 <script>
   const box = ${JSON.stringify(box)};

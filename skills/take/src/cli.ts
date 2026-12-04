@@ -3,9 +3,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { doctor } from './doctor.ts';
 import { loadTake, problems, readyTake } from './take/load.ts';
-import { record } from './drivers/web/record.ts';
+import { readCaptureFiles, record } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
-import type { Mode } from './drivers/web/capture.ts';
+import type { CaptureInfo, Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
 import { lookedAs, themeProblem } from './compose/themes.ts';
@@ -13,12 +13,12 @@ import { check, formatCheckReport } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
-import { DEFAULTS, isLoginName, type Appearance } from './take/format.ts';
+import { DEFAULTS, isLoginName } from './take/format.ts';
 import { addressWarning } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
 import { formatScript } from './probe/script.ts';
-import { defaultLoginName, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
+import { siteHost, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
 import { packageVersion, withUpdate } from './update.ts';
@@ -52,6 +52,12 @@ Commands:
             --no-loop (the video isn't meant to loop)
   run       all of the above: take.json → recorded, composed and checked MP4
             --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed  --no-update (skip the version check)
+
+Examples:
+  take validate takes/new-project/take.json
+  take probe takes/new-project/take.json --theme plain
+  take run takes/new-project/take.json
+  take compose takes/new-project/capture --theme plain --out takes/new-project/out/plain.mp4
 `;
 
 let parsed;
@@ -178,11 +184,8 @@ async function recordCommand(): Promise<number> {
 }
 
 async function recordTake(takeFile: string, mode: Mode): Promise<number> {
-  const { take: read, error } = await readyTake(takeFile);
-  if (!read) return fail(`✗ take record: ${error}`);
-  const badTheme = themeProblem(read.theme);
-  if (badTheme) return fail(`✗ take record: ${badTheme}`);
-  const take = lookedAs(read);
+  const { take, error } = await readyTake(takeFile);
+  if (!take) return fail(`✗ take record: ${error}`);
   const out = outFlag ?? captureDir(takeFile);
   process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
@@ -201,7 +204,7 @@ async function recordTake(takeFile: string, mode: Mode): Promise<number> {
 async function loginCommandLine(): Promise<number> {
   const url = file;
   if (!url || !/^https?:\/\//.test(url)) return fail('take login: give the page to sign in on, e.g. take login https://boards.app');
-  const name = opts.name ?? defaultLoginName(url);
+  const name = opts.name ?? siteHost(url);
   if (!isLoginName(name)) return fail(`take login: --name must be letters, digits, dots, dashes and underscores, e.g. boards.app, got "${name}"`);
   if (opts['from-chrome']) {
     process.stdout.write(`Copying your ${new URL(url).hostname} login from Chrome.\n`);
@@ -240,14 +243,13 @@ function logoutCommandLine(): number {
 
 async function composeCommand(): Promise<number> {
   if (!file) return fail('take compose: give a capture folder, e.g. take compose takes/create-project/capture');
-  if (!existsSync(path.join(file, 'capture.json'))) return fail(`take compose: no capture.json in ${file}. Record first: take record <take.json>`);
   const takeDir = path.dirname(path.resolve(file));
   const out = outFlag ?? videoFile(takeDir);
-  let captured: { theme?: string; appearance?: Appearance };
+  let captured: CaptureInfo;
   try {
-    captured = JSON.parse(readFileSync(path.join(file, 'capture.json'), 'utf8'));
-  } catch {
-    return fail(`take compose: ${path.join(file, 'capture.json')} is unreadable. Record again: take record <take.json>`);
+    captured = readCaptureFiles(file).info;
+  } catch (e) {
+    return fail(`✗ take compose: ${(e as Error).message}`);
   }
   const theme = themeFlag ?? captured.theme ?? DEFAULTS.theme;
   const problem = themeProblem(theme) ?? ffmpegProblem();
@@ -292,11 +294,8 @@ async function runCommand(): Promise<number> {
 
 async function probeCommand(): Promise<number> {
   if (!file) return fail('take probe: give a take.json, e.g. take probe takes/create-project/take.json');
-  const { take: read, error } = await readyTake(file);
-  if (!read) return fail(`✗ take probe: ${error}`);
-  const badTheme = themeProblem(themeFlag ?? read.theme);
-  if (badTheme) return fail(`✗ take probe: ${badTheme}`);
-  const take = lookedAs(read, themeFlag ?? read.theme);
+  const { take, error } = await readyTake(file, themeFlag);
+  if (!take) return fail(`✗ take probe: ${error}`);
   const out = outFlag ?? probeDir(file);
   process.stdout.write(`Probing "${take.title}"…\n`);
   const r = await probe(take, out, { headed, speed: slow ? 1 : undefined });

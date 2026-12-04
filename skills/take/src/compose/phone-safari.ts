@@ -1,6 +1,6 @@
 import type { EventLog } from '../drivers/web/events.ts';
 import { frames } from '../drivers/web/pacing.ts';
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 
 export function chinAt(log: EventLog, f: number): { color: string; opacity: number } | null {
   const fade = frames(PHONE.chinFade);

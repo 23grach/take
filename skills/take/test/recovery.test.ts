@@ -5,7 +5,7 @@ import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import type { Take } from '../src/take/format.ts';
-import { servePage, validTake, withShortFind, type TestSite } from './helpers.ts';
+import { servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
 
 const page = (body: string, script = '') => `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } button { font: inherit; padding: 10px 16px; cursor: pointer; }

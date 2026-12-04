@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from 'playwright';
-import { PHONE } from '../../take/format.ts';
+import { PHONE } from '../../take/phone-geometry.ts';
 import { keyboardOpening, type Box, type KeyboardUp, type PageTop } from './events.ts';
 import { fits, type Span } from './geometry.ts';
 import { pageChin } from './page-chin.ts';

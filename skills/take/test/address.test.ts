@@ -5,7 +5,7 @@ import { addressWarning, isLocalUrl, shownAddress } from '../src/take/address.ts
 import { stageHtml, layout } from '../src/compose/stage.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 
-const web = (url: string, address?: string): WebTarget => ({ kind: 'web', device: 'desktop', url, viewport: [1440, 900], scale: 2, ...(address !== undefined ? { address } : {}) });
+const web = (url: string, address?: string): WebTarget => ({ kind: 'web', device: 'desktop', frame: 'safari', url, viewport: [1440, 900], scale: 2, ...(address !== undefined ? { address } : {}) });
 
 test('the address bar never shows where the app runs locally', () => {
   for (const url of ['http://localhost:3000/', 'http://127.0.0.1:4300/', 'http://app.test/', 'http://boards.local/x', 'http://192.168.1.20/', 'http://10.0.0.5:8080/'])
@@ -44,5 +44,5 @@ test('the window has close, minimize and zoom buttons in the theme\'s colours', 
   const html = stageHtml(theme, '', layout(theme, [1440, 900]), {}, dir);
   assert.match(html, /<span class="dot close"><\/span><span class="dot minimize"><\/span><span class="dot zoom"><\/span>/);
   for (const b of ['close', 'minimize', 'zoom'] as const)
-    assert.ok(html.includes(`.dot.${b} { background: ${theme.window.dots[b].fill}; box-shadow: inset 0 0 0 0.5px ${theme.window.dots[b].outline}; }`), b);
+    assert.ok(html.includes(`.dot.${b} { background: ${theme.window!.dots[b].fill}; box-shadow: inset 0 0 0 0.5px ${theme.window!.dots[b].outline}; }`), b);
 });

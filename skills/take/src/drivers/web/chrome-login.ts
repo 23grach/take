@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SavedLogin, StorageState } from './login.ts';
+import { siteHost, type SavedLogin, type StorageState } from './login.ts';
 
 function chromeProfileDir(platform: NodeJS.Platform = process.platform, env = process.env): string {
   if (platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Google', 'Chrome');
@@ -39,7 +39,7 @@ interface CdpCookie {
 
 export function belongsTo(cookieDomain: string, url: string): boolean {
   const d = cookieDomain.replace(/^\./, '').toLowerCase();
-  const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+  const host = siteHost(url);
   return d === host || `.${host}`.endsWith(`.${d}`) || d.endsWith(`.${host}`);
 }
 

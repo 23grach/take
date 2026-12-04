@@ -17,7 +17,7 @@ const { theme } = loadTheme();
 
 function log(frames: number): EventLog {
   return {
-    version: 0, title: 't', url: 'http://127.0.0.1:4300/', address: '', fps: 60, device: 'desktop', viewport: [1440, 900], scale: 1, frames,
+    version: 1, title: 't', url: 'http://127.0.0.1:4300/', address: '', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames,
     cursors: [[0, 'default']], carets: [[0, null]], loop: 'crossfade-to-start',
     pointer: Array.from({ length: frames }, (_, f) => [100 + f * 10, 200] as [number, number]),
     events: [{ frame: 10, type: 'down', x: 200, y: 200 }, { frame: 15, type: 'up', x: 250, y: 200 }],
@@ -31,17 +31,17 @@ test('the window fits inside the stage, centred, keeping the page proportions', 
   assert.ok(box.left >= theme.stage.padding && box.top >= theme.stage.padding);
   assert.ok(Math.abs(box.left * 2 + box.width - W) <= 1);
   assert.ok(Math.abs(box.top * 2 + box.height - H) <= 1);
-  assert.ok(Math.abs((box.height - theme.window.bar.height) / box.width - 900 / 1440) < 0.002);
+  assert.ok(Math.abs((box.height - theme.window!.bar.height) / box.width - 900 / 1440) < 0.002);
 });
 
 test('a dark page gets the dark background and window; everything else stays the same', () => {
   const dark = themeFor(theme, 'dark');
   assert.equal(theme.stage.background, '#f2f2f2');
   assert.equal(dark.stage.background, '#181b25');
-  assert.notEqual(dark.window.bar.background, theme.window.bar.background);
+  assert.notEqual(dark.window!.bar.background, theme.window!.bar.background);
   assert.deepEqual(dark.stage.size, theme.stage.size);
-  assert.equal(dark.window.bar.height, theme.window.bar.height);
-  assert.deepEqual(dark.window.dots, theme.window.dots);
+  assert.equal(dark.window!.bar.height, theme.window!.bar.height);
+  assert.deepEqual(dark.window!.dots, theme.window!.dots);
   assert.equal(themeFor(theme, 'light'), theme);
 });
 
@@ -111,7 +111,7 @@ test('composes a capture into a 2560×1440, 60 fps H.264 MP4', async () => {
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
     const out = path.join(dir, 'out.mp4');
     const r = await compose({ capture: dir, out });
@@ -130,7 +130,7 @@ test('the plain theme is just the page: a 1920×1080 page fills the 1920×1080 v
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x303030:size=1920x1080:rate=60', '-frames:v', '10', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 10 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: [1920, 1080], frames, renderSeconds: 0, images: 10 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1920, 1080], frames, renderSeconds: 0, images: 10 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(10), viewport: [1920, 1080], loop: 'none', events: [], pointer: Array(10).fill([960, 540]) }));
     const out = path.join(dir, 'out.mp4');
     fs.writeFileSync(out, 'the video before');
@@ -154,7 +154,7 @@ test('several browsers share the frames, and the video keeps them in order', asy
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(30), loop: 'none', pointer: Array(30).fill([20, 20]) }));
     const out = path.join(dir, 'out.mp4');
     await compose({ capture: dir, out, workers: 3 });
@@ -220,7 +220,7 @@ function testCapture(): string {
   fs.mkdirSync(path.join(dir, 'frames'));
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
   const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-  fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 0, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+  fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
   fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
   return dir;
 }
@@ -267,4 +267,19 @@ test('the window shows the address of the page on screen, and the first one agai
   assert.equal(addressAt(log, theme, 'shop.example', 100), 'shop.example/payments');
   assert.equal(addressAt(log, theme, 'shop.example', 100 + theme.loop.frames - 1), 'shop.example');
   assert.equal(addressAt({ frames: 100 } as Parameters<typeof addressAt>[0], theme, 'shop.example', 80), 'shop.example');
+});
+
+test('compose turns away a capture recorded in an older format, and one cut off halfway, with the command to record again', async () => {
+  const dir = testCapture();
+  try {
+    const out = path.join(dir, 'out.mp4');
+    fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(30), version: 0 }));
+    await assert.rejects(compose({ capture: dir, out }), /recorded by an older version of Take\. Record it: take record <take\.json>/);
+    fs.writeFileSync(path.join(dir, 'events.json'), '{"version":1,"ti');
+    await assert.rejects(compose({ capture: dir, out }), /unreadable or half written\. Record it: take record <take\.json>/);
+    fs.rmSync(path.join(dir, 'capture.json'));
+    await assert.rejects(compose({ capture: dir, out }), /no capture\.json in .*\. Record it: take record <take\.json>/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

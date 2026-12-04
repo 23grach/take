@@ -1,7 +1,7 @@
-import type { Take } from '../take/format.ts';
+import type { Spot, Step, Take } from '../take/format.ts';
+import { describe, describeCondition } from '../drivers/web/targets.ts';
 import type { StepLog } from '../drivers/web/events.ts';
 import { frames } from '../drivers/web/pacing.ts';
-import { describeStep } from './probe.ts';
 
 interface ScriptLine {
   step: number;
@@ -55,3 +55,21 @@ export function formatScript(script: Script): string {
     '  * length set in take.json ("ms"); the others last as long as the action, plus a 0.45 s pause',
   ].join('\n') + '\n';
 }
+
+export function describeStep(s: Step): string {
+  let text: string;
+  switch (s.do) {
+    case 'click': text = `${s.clicks === 2 ? 'Double-click' : s.clicks === 3 ? 'Triple-click' : 'Click'} ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}${s.clicks && s.clicks > 3 ? ` ${s.clicks} times quickly` : ''}`; break;
+    case 'hover': text = `Hover ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}`; break;
+    case 'drag': text = `Drag from ${describeSpot(s.from)} to ${describeSpot(s.to)}`; break;
+    case 'type': text = `Type "${s.text}"${s.target ? ` into ${describe(s.target)}` : ''}`; break;
+    case 'press': text = `Press ${s.key}`; break;
+    case 'scroll': text = 'target' in s ? `Scroll to ${describe(s.target)}` : `Scroll by ${s.by.join(', ')} px`; break;
+    case 'wait': text = `Wait for ${describeCondition(s.for)}${s.film === false ? ', not filmed' : ''}`; break;
+    case 'hold': text = `Hold ${+(s.ms / 1000).toFixed(2)} s`; break;
+    case 'appearance': text = `Switch the computer to ${s.to} mode`; break;
+  }
+  return s.waitFor ? `${text}, then wait for ${describeCondition(s.waitFor)}` : text;
+}
+
+const describeSpot = (s: Spot) => (Array.isArray(s) ? `${s[0]}, ${s[1]}` : describe(s));

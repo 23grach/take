@@ -1,4 +1,4 @@
-import { PHONE } from '../../take/format.ts';
+import { PHONE } from '../../take/phone-geometry.ts';
 import { easeOut, frames } from './pacing.ts';
 
 export interface SafariBar {

@@ -1,4 +1,4 @@
-import { PHONE } from '../take/format.ts';
+import { PHONE } from '../take/phone-geometry.ts';
 import type { InkRule } from './phone-status-band.ts';
 import type { Theme } from './stage.ts';
 
@@ -14,50 +14,11 @@ export interface PhoneTheme {
   ink: InkRule;
   edge: { blur: number; full: number; depth: number; steps: number };
   safari: { font: string; pillFont: string; pillPadding: number };
-  glass: GlassLook;
   keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; languageFont: string; calloutFont: string };
   icons: Record<string, string>;
   light: Colors;
   dark: Colors;
   finger: { size: number; lead: number; lift: number; from: number; liftTo: number; fill: string; border: string; shadow: string };
-}
-
-interface GlassTone {
-  gain: number;
-  bend: number;
-  chroma: number;
-  over: string;
-  fill: string[];
-  ring: { width: number; top: string; side: string };
-  specular: { width: number; color: string; reach: number };
-}
-
-interface GlassLook {
-  blur: number;
-  bevel: number;
-  curve: number;
-  light: GlassTone;
-  dark: GlassTone;
-}
-
-const channels = (color: string): number[] => {
-  const hex = /^#([0-9a-f]{6})$/i.exec(color);
-  if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)).concat(1);
-  const [r, g, b, a = '1'] = color.match(/[\d.]+/g) ?? [];
-  return [Number(r), Number(g), Number(b), Number(a)];
-};
-const colorLuma = (color: string) => { const [r, g, b] = channels(color); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-const alpha = (color: string) => channels(color)[3];
-
-export function glassTone({ gain, bend, chroma, over, fill, ring, specular }: GlassTone) {
-  const stops = fill.map((stop) => [parseFloat(stop.slice(stop.lastIndexOf(' ') + 1)) / 100, colorLuma(stop.slice(0, stop.lastIndexOf(' ')))]);
-  const seen = gain * colorLuma(over) + bend * colorLuma(over) ** 2;
-  return {
-    gain, bend, chroma,
-    glow: stops.map(([at, g]) => [at, g - seen]),
-    ring: { width: ring.width, top: alpha(ring.top), side: alpha(ring.side) },
-    specular: { width: specular.width, strength: alpha(specular.color), reach: specular.reach },
-  };
 }
 
 export interface PhoneLayout {

@@ -1,5 +1,5 @@
 import type { BrowserContext, LaunchOptions as PwLaunchOptions } from 'playwright';
-import { PHONE, phonePage } from '../../take/format.ts';
+import { PHONE, phonePage } from '../../take/phone-geometry.ts';
 import { safariUnits, safariWindow } from './safari-window.ts';
 
 export function hardenLaunchArgs(extra: string[] = []): string[] {

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
 import { validateTake } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
-import { servePage, validTake } from './helpers.ts';
+import { servePage, validTake } from './fixtures.ts';
 
 let tmp: string;
 before(() => {
