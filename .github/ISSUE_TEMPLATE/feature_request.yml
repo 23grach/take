@@ -1,19 +1,19 @@
-name: Feature request
-description: Suggest an improvement or new recording option
+name: Idea
+description: Suggest something Take should do or show
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: What are you trying to record?
-      description: Describe the demo or workflow you want and what gets in the way today.
+      label: What do you want to record?
+      description: The video you have in mind and what gets in the way today.
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: Suggested behavior
-      description: How you expect it to work, if you have an idea in mind.
+      label: How it could work
+      description: What you'd ask your agent, or what the video would look like. Optional.
     validations:
       required: false

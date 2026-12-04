@@ -1,34 +1,36 @@
 name: Bug report
-description: Report a recording, storyboard, or install issue
+description: Something went wrong while installing, rehearsing or recording
 labels: ["bug"]
 body:
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: Plain description of the bug and what you expected instead.
+      description: What went wrong, and what you expected instead. A screenshot or the video helps.
     validations:
       required: true
 
   - type: textarea
     id: scenario
     attributes:
-      label: Scenario or steps to reproduce
-      description: URL (if public) and the steps or scenario that triggered it.
+      label: How to make it happen again
+      description: The site's address, if it's public, and the steps you asked for, or the take.json.
     validations:
       required: true
 
   - type: dropdown
-    id: target
+    id: look
     attributes:
-      label: Target look
+      label: Which look
       options:
-        - Desktop (Safari 26)
-        - Plain (1920x1080)
-        - Phone (iPhone)
-        - Component
+        - Desktop, in a Safari window
+        - Desktop, just the page
+        - Phone, in Safari
+        - Phone, just the page
+        - One component
+        - Not about a video
     validations:
-      required: false
+      required: true
 
   - type: dropdown
     id: install-method
@@ -38,6 +40,7 @@ body:
         - npx skills add 23grach/take
         - Claude Code plugin
         - Cursor plugin
+        - Copied the skills/take folder
         - From source
     validations:
       required: true
@@ -46,7 +49,7 @@ body:
     id: doctor
     attributes:
       label: Output of take doctor
-      description: Paste the output of running take doctor (shows Take version, OS, Chrome, and ffmpeg).
-      render: shell
+      description: Ask your agent to run `take doctor`, or run `node bin/take doctor` in the skills/take folder, and paste what it prints. It shows the Take version, the system, the browser and ffmpeg.
+      render: text
     validations:
-      required: false
+      required: true
