@@ -16,7 +16,7 @@ import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { focusedField } from '../src/drivers/web/phone-follow.ts';
 import { perform } from '../src/drivers/web/driver.ts';
-import { realtimeClock } from '../src/drivers/web/clock.ts';
+import type { Clock } from '../src/drivers/web/clock.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { fastClock } from './fixtures.ts';
@@ -36,6 +36,23 @@ after(async () => {
 });
 
 const ABOVE_KEYBOARD = PHONE.keyboard.top - PHONE.pageTop;
+
+function pacedClock(): Clock {
+  let frame = 0;
+  let start = 0;
+  return {
+    fps: 60,
+    get frame() {
+      return frame;
+    },
+    async tick() {
+      if (frame === 0) start = performance.now();
+      frame += 1;
+      const wait = start + (frame * 1000) / 60 - performance.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    },
+  };
+}
 
 const middleOf = (r: { top: number; bottom: number }) => (r.top + r.bottom) / 2;
 
@@ -75,7 +92,7 @@ test('a text field brings up the keyboard over the page: typing waits for it, th
   const { browser, page } = await openTake(take);
   try {
     const seen: number[][] = [];
-    const log = await perform(page, take, realtimeClock(), {
+    const log = await perform(page, take, pacedClock(), {
       onStep: async (step) => void (step.do === 'type' && seen.push(await page.evaluate(() => [innerWidth, innerHeight, visualViewport!.height, document.activeElement!.getBoundingClientRect().top, document.activeElement!.getBoundingClientRect().bottom]))),
     });
     const [[width, height, visible, top, bottom]] = seen;
