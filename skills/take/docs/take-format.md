@@ -42,6 +42,7 @@ A take is the exact list of steps a recording replays. The agent writes it while
 | `setup` | | none | Steps done after the page opens, before `ready` is checked and filming starts, written like `steps`: closing a cookie banner or a welcome pop-up, e.g. `[{ "do": "click", "target": { "role": "button", "name": "Reject all" } }]`. None of it is filmed and the page gets 0.6 s to settle after, so the video opens on the page without them. A failure says `setup step N`. Only for getting things out of the way; anything the viewer should see belongs in `steps`. |
 | `steps` | yes | | At least one step, performed in order. |
 | `loop` | | `"crossfade-to-start"` | How the video ends. `"crossfade-to-start"`: the last frame dissolves back into the first (0.67 s) and the cursor glides home, so the video loops seamlessly. `"none"`: the video simply ends on the last frame, for videos that play once (a talk, a page that doesn't autoplay in a loop). Ask the agent "no loop" / "don't go back to the start". |
+| `cursor` | | `true` | `false`: the video and the storyboard draw no cursor. On a phone, no finger. Clicks, hovers, drags, scrolls, taps and typing still happen. Ask the agent "no cursor", or "no finger" on a phone. Left out, a desktop take that clicks, hovers, drags, scrolls or types into a field shows the cursor, and one that never does shows none; a phone shows the finger where a step touches the screen. |
 | `sound` | | `true` | The page's own sound in the final video: click sounds, chimes, a video's soundtrack, each on the frame it was made on. `false`: a silent video, and nothing is caught. See [Sound](#sound). |
 
 ## Steps
@@ -60,7 +61,7 @@ Every step has `do`. Any step may also have `mark` (a unique name for that momen
 | `hold` | `ms` | Nothing happens for `ms` milliseconds, so the viewer can take it in. |
 | `appearance` | `to` | The computer switches to `"light"` or `"dark"` mode, as if the person changed it in system settings: a site that follows the system mode changes, with its own animation if it has one. The window and background fade to the new mode over 0.7 s. The cursor doesn't move. Give the step an `ms` long enough for the site's animation, e.g. `2500`. The video starts in `target.appearance` (set it, so the start is certain); the loop fades back to it. Desktop only, and not in `setup`. |
 
-How the cursor moves, and the pauses between steps, are decided by the driver, not written into the take, unless a step is given a length. A desktop take with no `click`, `hover`, `drag`, `scroll` or `type` into a target never uses the pointer, so its video shows no cursor at all.
+How the cursor moves, and the pauses between steps, are decided by the driver, not written into the take, unless a step is given a length. A desktop take with no `click`, `hover`, `drag`, `scroll` or `type` into a target never uses the pointer, so its video shows no cursor at all. `"cursor": false` hides the cursor, or the finger on a phone, even when the take does use the pointer: the steps still run, and neither the video nor the storyboard draws it.
 
 ## Timing
 

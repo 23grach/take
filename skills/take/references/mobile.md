@@ -9,6 +9,7 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 | "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone on the same 2560×1440 video. Phones have no hover, so tap instead or drop `hover` steps; probe again (the layout changes), then run. |
 | "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. Probe again (the page is taller), then run. |
 | "no keyboard", "text just appears" | `target.keyboard` → `false`. The keyboard shows by default. |
+| "no finger", "no cursor" | `"cursor": false`, then `take run`. Taps and scrolls stay; the finger isn't drawn. |
 
 ## What the phone shows
 

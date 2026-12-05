@@ -181,6 +181,20 @@ test('a phone storyboard shows a fingertip where steps touched, never a desktop 
   const html = storyboardHtml({ ok: true, title: 'p', viewport: [402, 820], shots: [shot(0, 'First screen'), shot(1, 'Hold 1 s'), shot(2, 'Click button "Buy"')], seconds: 1, phone: true }, dir, 'default');
   assert.equal(html.match(/class="finger"/g)?.length, 1);
   assert.doesNotMatch(html, /class="cursor"/);
+  const hidden = storyboardHtml({ ok: true, title: 'p', viewport: [402, 820], shots: [shot(0, 'First screen'), shot(1, 'Hold 1 s'), shot(2, 'Click button "Buy"')], seconds: 1, phone: true, noCursor: true }, dir, 'default');
+  assert.doesNotMatch(hidden, /class="finger"/);
+});
+
+test('a storyboard asked for no cursor draws none', async () => {
+  const { storyboardHtml } = await import('../src/probe/storyboard.ts');
+  const dir = path.join(tmp, 'no-cursor-board');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'step-00.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const shot = { step: 1, label: 'Click button "New project"', at: 1, file: 'step-00.png', outline: '', pointer: [100, 200] as [number, number], cursor: 'pointer' as const };
+  const html = storyboardHtml({ ok: true, title: 'p', viewport: [1440, 900], shots: [shot], seconds: 1, noCursor: true }, dir, 'default');
+  assert.doesNotMatch(html, /class="cursor"/);
+  const shown = storyboardHtml({ ok: true, title: 'p', viewport: [1440, 900], shots: [shot], seconds: 1 }, dir, 'default');
+  assert.match(shown, /class="cursor"/);
 });
 
 test('a rehearsal cuts the opening hold short, and keeps the closing hold and the ones between steps', async () => {

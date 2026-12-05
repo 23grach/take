@@ -41,7 +41,7 @@ export function storyboardHtml(result: ProbeResult, dir: string, themeName: stri
     const c: { src: string; hotspot: [number, number]; size?: [number, number] } | null = typeof s.cursor === 'object' ? { src: s.cursor.image, hotspot: s.cursor.hotspot ?? [0, 0] } : s.cursor === 'none' ? null : art[s.cursor] ?? art.default;
     const touched = s.step > 0 && !/^Hold /.test(s.label);
     const cursor = result.phone
-      ? touched ? `<div class="finger" style="left:${s.pointer[0] * k - ox}px;top:${s.pointer[1] * k - oy}px"></div>` : ''
+      ? touched && !result.noCursor ? `<div class="finger" style="left:${s.pointer[0] * k - ox}px;top:${s.pointer[1] * k - oy}px"></div>` : ''
       : c && !result.noCursor ? `<img class="cursor" src="${escapeHtml(c.src)}" style="left:${s.pointer[0] * k - ox}px;top:${s.pointer[1] * k - oy}px;${c.size ? `width:${c.size[0]}px;height:${c.size[1]}px;` : ''}transform:scale(${k}) translate(${-c.hotspot[0]}px,${-c.hotspot[1]}px)">` : '';
     return `<figure class="${s.error ? 'failed' : ''}">
       <div class="shot"><img src="${data(path.join(dir, s.file), 'image/png')}">${s.target ? box(s.target, 'target') : ''}${s.waitedFor ? box(s.waitedFor, 'waited') : ''}${cursor}</div>

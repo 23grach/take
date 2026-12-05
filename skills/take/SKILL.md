@@ -83,7 +83,7 @@ So the user doesn't wait for the recording after saying yes, start `take run tak
 Before showing anything, check the storyboard against the first part of [docs/review-checklist.md](docs/review-checklist.md) and fix what you can. Then show the user, in this order:
 1. **The timeline** of the video, from the timecoded script at the end of the probe's output, as a table: start, length, and one plain-language line per step (what the viewer sees, not the probe's literal labels), then the loop and the total length.
 2. `probe/storyboard.jpg`.
-3. The settings you chose (address, loop, size, sound), and anything personal on screen in a signed-in video.
+3. The settings you chose (address, loop, size, sound, cursor), and anything personal on screen in a signed-in video.
 
 Say they can change any step's length ("make the dialog stay 3 s", "type slower"). Then end your turn with one question, **Record?**, answered by a **Record** button (first) and a **Change timing** button when your host has buttons or a question tool, otherwise as the last line of your message. A new length goes into that step's `"ms"` ([Timing](docs/take-format.md#timing)); probe again and show the new timeline, with the storyboard only if it changed, and ask again. A `⚠ … it can't be under …` means the step can't be that short: tell the user the shortest it can be. Any other change request goes back to step 3. Record only after the user answers Record or says yes in their own words.
 
@@ -115,6 +115,7 @@ Then offer one concrete cut and what it saves, picked from the timeline (for exa
 | The user asks | Do |
 |---|---|
 | "no loop" / "loop it" | `loop` → `"none"` / `"crossfade-to-start"`, then `take run`. |
+| "no cursor" / "no finger" / "show the cursor" | `"cursor": false` / leave `cursor` out, then `take run`. Clicks, hovers and scrolls stay; the cursor isn't drawn. On a phone, "no finger" hides the touch dot; taps and scrolls stay. |
 | "no sound", "mute it" | `"sound": false`, then `take run`. |
 | "dark mode", "light mode" | `target.appearance` → `"dark"` / `"light"`: the site switches to that mode if it has one, and the window and background match. Left out, they follow the site. The page can look different, so probe again, then run. |
 | "switch to dark and back", "show the theme change" | An `appearance` step for each switch (`{ "do": "appearance", "to": "dark", "ms": 2500 }`) and `target.appearance` set to the mode the video starts in. The site must follow the computer's mode; probe, then run. |

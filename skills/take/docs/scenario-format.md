@@ -10,6 +10,7 @@ App: http://localhost:3000 (start with: npm run dev)
 Address: boards.app
 Size: desktop or phone
 Loop: yes
+Cursor: yes
 
 Before:
 - The Projects page with three sample projects
@@ -37,6 +38,7 @@ Only **Title**, **App** and **Steps** are needed. For anything else left out, th
 | `Only:` | the whole page | One component to film instead of the page, e.g. `the heart in the footer, with room above for the hearts it sends`. The video is just that component, enlarged in the middle of a white 1920×1080 picture (black in dark mode), with no browser window. Say what pops or flies out of it, so the picture leaves room. |
 | `Mode:` | the site's own | `light` or `dark`: the site is shown in that mode (if it has one), in a light window on a light grey background or a dark window on a dark navy one. Left out, the site opens as usual and the window matches it. |
 | `Loop:` | `yes` | `yes`: the end dissolves back into the start so the video loops seamlessly. `no`: it ends on the last step, for videos that play once. |
+| `Cursor:` | `yes` | `no`: clicks, hovers and scrolls still happen, but no cursor is drawn. On a phone, no finger; taps and scrolls still happen. |
 | `Theme:` | `default` | The look: background, window, cursor. |
 
 ## Before

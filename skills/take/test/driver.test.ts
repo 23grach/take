@@ -131,6 +131,15 @@ test('an appearance step tells the page the computer switched mode, and logs the
   assert.equal((await perform(page, takeOf([{ do: 'hover', target: [10, 10] }]), fastClock(), { watch: false })).noCursor, undefined);
 });
 
+test('"cursor": false still clicks, and the log says the video draws no cursor', async () => {
+  const take = validTake({ version: 0, title: 't', cursor: false, target: { kind: 'web', url: 'http://x/' }, steps: [{ do: 'click', target: { role: 'button', name: 'New project' } }] });
+  const page = await open(take);
+  const log = await perform(page, take, fastClock(), { watch: false });
+  assert.equal(log.noCursor, true);
+  assert.deepEqual(log.events.map((e) => e.type), ['down', 'up']);
+  assert.equal(await page.getByRole('dialog', { name: 'New project' }).isVisible(), true);
+});
+
 test('says when a target is not on the page', async () => {
   assert.equal(await failure([{ do: 'click', target: { text: 'Archive' } }]), 'step 1: can\'t find text "Archive" (looked for 1.5 s)');
 });

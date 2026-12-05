@@ -11,6 +11,7 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `Address: boards.app` | `target.address`. Local app and no address: pick the product's real domain yourself and list it with the settings at **Record?**. |
 | `Size: desktop` (default) | `viewport: [1440, 900]`, `scale: 1.5` |
 | `Loop: yes` (default) / `no` | `"loop": "crossfade-to-start"` / `"none"` |
+| `Cursor: yes` (default) / `no` | leave `cursor` out / `"cursor": false`. Clicks, hovers, drags, scrolls and typing stay; the cursor isn't drawn. On a phone, "no finger" is the same: taps and scrolls stay, and the finger isn't drawn. |
 | `Theme:` | `"theme"`; default `"default"` |
 
 ## Shape of every take

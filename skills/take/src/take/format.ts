@@ -78,17 +78,19 @@ export interface Take {
   setup?: Step[];
   steps: Step[];
   loop: 'crossfade-to-start' | 'none';
+  cursor: boolean;
   sound: boolean;
 }
 
 export const showsNoCursor = (take: Take) =>
-  take.target.device === 'desktop' && !take.steps.some((s) => ['click', 'hover', 'drag', 'scroll'].includes(s.do) || (s.do === 'type' && !!s.target));
+  take.cursor === false || (take.target.device === 'desktop' && !take.steps.some((s) => ['click', 'hover', 'drag', 'scroll'].includes(s.do) || (s.do === 'type' && !!s.target)));
 
 export const DEFAULTS = {
   viewport: [1440, 900] as [number, number],
   scale: 1.5 as const,
   theme: 'default',
   loop: 'crossfade-to-start' as const,
+  cursor: true,
   sound: true,
   cps: { desktop: 14, phone: 7 } satisfies Record<Device, number>,
   timeout: 10_000,
@@ -110,7 +112,7 @@ export const STEP_FIELDS = {
   hold: [],
   appearance: ['to'],
 } satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
-export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'sound'] as const;
+export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'cursor', 'sound'] as const;
 export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
 
@@ -296,6 +298,8 @@ export function validateTake(input: unknown): Result {
 
   const loop = input.loop ?? DEFAULTS.loop;
   if (!LOOPS.includes(loop as (typeof LOOPS)[number])) c.fail('loop', `must be one of ${LOOPS.join(', ')}, got ${show(input.loop)}`);
+  const cursor = input.cursor ?? DEFAULTS.cursor;
+  if (typeof cursor !== 'boolean') c.fail('cursor', `must be true or false, got ${show(input.cursor)}`);
   const sound = input.sound ?? DEFAULTS.sound;
   if (typeof sound !== 'boolean') c.fail('sound', `must be true or false, got ${show(input.sound)}`);
 
@@ -311,6 +315,7 @@ export function validateTake(input: unknown): Result {
       ...(setup.length ? { setup } : {}),
       steps,
       loop: loop as Take['loop'],
+      cursor: cursor as boolean,
       sound: sound as boolean,
     },
   };

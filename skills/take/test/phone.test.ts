@@ -88,6 +88,7 @@ test('the finger shows only around a touch: it comes down, follows the touch, an
   assert.equal(finger(30 + lift - 1), null);
   assert.equal(finger(45), null);
   assert.ok(finger(60 - lead)!.opacity > 0);
+  assert.equal(fingerAt({ ...log, noCursor: true }, look.finger, 26), null);
 });
 
 test('the phone sits in the middle of the stage with the page filling its screen from 62 pt down, as in Safari', () => {

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { validateTake, DEFAULTS, ACTIONS, STEP_COMMON, STEP_FIELDS, TAKE_FIELDS, TARGET_FIELDS } from '../src/take/format.ts';
+import { validateTake, showsNoCursor, DEFAULTS, ACTIONS, STEP_COMMON, STEP_FIELDS, TAKE_FIELDS, TARGET_FIELDS } from '../src/take/format.ts';
 import { CONDITION_KINDS, TARGET_KINDS } from '../src/take/checks.ts';
 import { followedAddress } from '../src/take/address.ts';
 import { loadTake } from '../src/take/load.ts';
@@ -38,6 +38,7 @@ test('defaults are filled in', () => {
   assert.equal(r.take.target.scale, 1.5);
   assert.equal(r.take.theme, 'default');
   assert.equal(r.take.loop, 'crossfade-to-start');
+  assert.equal(r.take.cursor, true);
   assert.equal(r.take.sound, true);
   assert.deepEqual(r.take.steps.map((s) => ('cps' in s ? s.cps : 'timeout' in s ? s.timeout : null)), [14, 10_000]);
 });
@@ -47,6 +48,20 @@ test('a phone types with thumbs: slower unless the step says otherwise', () => {
   const cpsOf = (r: ReturnType<typeof validateTake>) => (r.ok ? r.take.steps.map((s) => ('cps' in s ? s.cps : null)) : r.errors);
   assert.deepEqual(cpsOf(phone([{ do: 'type', text: 'hi' }, { do: 'type', text: 'hi', cps: 20 }])), [7, 20]);
   assert.deepEqual(cpsOf(validateTake({ ...minimal(), steps: [{ do: 'type', text: 'hi' }] })), [14]);
+});
+
+test('"cursor": false hides the drawn cursor while the steps stay', () => {
+  const hidden = validateTake({ ...minimal(), cursor: false });
+  assert.ok(hidden.ok && hidden.take.cursor === false && showsNoCursor(hidden.take));
+  const shown = validateTake(minimal());
+  assert.ok(shown.ok && shown.take.cursor === true && !showsNoCursor(shown.take));
+  const idle = validateTake({ ...minimal(), steps: [{ do: 'hold', ms: 500 }] });
+  assert.ok(idle.ok && idle.take.cursor === true && showsNoCursor(idle.take));
+  const scroll = validateTake({ ...minimal(), steps: [{ do: 'scroll', by: [0, 400] }] });
+  assert.ok(scroll.ok && !showsNoCursor(scroll.take));
+  assert.deepEqual(errorsOf({ ...minimal(), cursor: 'off' }), ['cursor: must be true or false, got "off"']);
+  const phone = validateTake({ ...minimal(), cursor: false, target: { kind: 'web', device: 'phone', url: 'http://localhost:3000' } });
+  assert.ok(phone.ok && phone.take.cursor === false && showsNoCursor(phone.take));
 });
 
 test('"sound" turns the page\'s own sound off, and is true or false', () => {
@@ -182,8 +197,8 @@ test('docs/take-format.md gives the defaults the validator fills in', () => {
   const inline = (value: unknown) => `\`${JSON.stringify(value).replaceAll(',', ', ')}\``;
   const defaultOf = Object.fromEntries(tableRows(docSection('Top level')).map(([field, , fallback]) => [field.replaceAll('`', ''), fallback]));
   assert.deepEqual(
-    [defaultOf['target.viewport'], defaultOf['target.scale'], defaultOf.theme, defaultOf.loop, defaultOf.sound],
-    [DEFAULTS.viewport, DEFAULTS.scale, DEFAULTS.theme, DEFAULTS.loop, DEFAULTS.sound].map(inline),
+    [defaultOf['target.viewport'], defaultOf['target.scale'], defaultOf.theme, defaultOf.loop, defaultOf.cursor, defaultOf.sound],
+    [DEFAULTS.viewport, DEFAULTS.scale, DEFAULTS.theme, DEFAULTS.loop, DEFAULTS.cursor, DEFAULTS.sound].map(inline),
   );
   const focusRow = tableRows(docSection('Top level')).find(([field]) => field === '`target.focus`')?.join(' | ') ?? '';
   assert.match(focusRow, new RegExp(`default ${inline(DEFAULTS.room)}`));

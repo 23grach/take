@@ -10,6 +10,7 @@ interface Finger {
 }
 
 export function fingerAt(log: EventLog, finger: PhoneTheme['finger'], f: number): Finger | null {
+  if (log.noCursor) return null;
   const { lead, lift, from, liftTo } = finger;
   const touches = log.events.filter((e): e is Extract<Event, { type: 'down' | 'up' }> => e.type === 'down' || e.type === 'up');
   let strongest: Finger | null = null;

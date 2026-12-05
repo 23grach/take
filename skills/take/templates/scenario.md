@@ -3,6 +3,7 @@ App: http://localhost:3000 (start with: npm run dev)
 Address: boards.app
 Size: desktop
 Loop: yes
+Cursor: yes
 
 Before:
 - The Projects page with three sample projects
