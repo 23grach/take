@@ -37,8 +37,7 @@ export async function launch({
   context: BrowserContext;
   userAgent: string;
 }> {
-  const extra = [...(scale > 1 ? [`--force-device-scale-factor=${scale}`] : []), ...args];
-  const browser = await launchHardened({ headed, extra });
+  const browser = await launchHardened({ headed, extra: args });
   const phone = device === 'phone';
   const userAgent = phone ? IPHONE_USER_AGENT : login?.userAgent ?? chromeUserAgent(browser.version());
   const context = await browser.newContext({
