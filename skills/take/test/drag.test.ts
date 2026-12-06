@@ -5,13 +5,16 @@ import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
+import { fastClock, servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } #pad { position: absolute; left: 0; top: 0; width: 800px; height: 600px; background: #eee; }
+  #sentence, #echo { position: absolute; margin: 0; font: 20px/28px sans-serif; cursor: text; user-select: text; }
+  #sentence { left: 40px; top: 760px; white-space: nowrap; } #echo { left: 40px; top: 820px; }
+  #go { position: absolute; left: 1100px; top: 40px; width: 140px; height: 36px; font: 16px system-ui; }
   #handle { position: absolute; left: 900px; top: 100px; padding: 8px; background: #36f; color: #fff; cursor: grab; }
   #bin { position: absolute; left: 900px; top: 400px; width: 120px; height: 80px; border: 2px dashed #999; }
-</style><canvas id="pad" width="800" height="600"></canvas><div id="handle">Card</div><div id="bin" aria-label="Done column">Done</div><p id="log" style="position:absolute;top:620px"></p><script>
+</style><canvas id="pad" width="800" height="600"></canvas><div id="handle">Card</div><div id="bin" aria-label="Done column">Done</div><p id="sentence">We started this morning and kept going.</p><p id="echo">started this morning</p><button id="go" type="button">New project</button><p id="log" style="position:absolute;top:620px"></p><script>
   const log = (t) => (document.getElementById('log').textContent += t + ';');
   let moves = 0, start;
   pad.addEventListener('pointerdown', (e) => { moves = 0; start = e.clientX + ',' + e.clientY; });
@@ -65,6 +68,62 @@ test('a drag target that is missing stops with its name', async () => {
   await assert.rejects(withShortFind(() => run([{ do: 'drag', from: { text: 'Card' }, to: { label: 'Archive column' } }])), (e: unknown) =>
     e instanceof TakeError && /can't find .*Archive column/.test(e.message));
 });
+
+test('a drag across words selects them, with the pointer staying on the line', async () => {
+  const t = take([{ do: 'select', text: 'kept going' }]);
+  const { browser, page } = await openTake(t);
+  try {
+    const log = await perform(page, t, fastClock());
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), 'kept going');
+    const [down, up] = log.events.filter((e) => e.type === 'down' || e.type === 'up');
+    assert.equal(down.type, 'down');
+    assert.equal(up.type, 'up');
+    const travel = log.pointer.slice(down.frame, up.frame + 1);
+    const ys = travel.map((p) => p[1]);
+    assert.ok(Math.max(...ys) - Math.min(...ys) < 4, `the pointer left the line: ${Math.min(...ys)} to ${Math.max(...ys)}`);
+    assert.ok(travel.at(-1)![0] > travel[0][0] + 20, 'the pointer moved across the words');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('select stops when the words are missing or shown twice', async () => {
+  await assert.rejects(() => runFast([{ do: 'select', text: 'nowhere' }]), (e: unknown) => e instanceof TakeError && /can't find the text "nowhere"/.test((e as Error).message));
+  await assert.rejects(() => runFast([{ do: 'select', text: 'started this morning' }]), (e: unknown) => e instanceof TakeError && /2 places show "started this morning"/.test((e as Error).message));
+});
+
+test('the closing hold moves the cursor off the words it was covering', async () => {
+  const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 200 }]);
+  assert.match(log.steps[0].note ?? '', /covers the words/);
+  assert.equal(log.steps[1].note, undefined);
+  const end = log.pointer.at(-1)!;
+  assert.ok(Math.hypot(end[0] - 1170, end[1] - 58) > 12, `cursor stayed at ${end.join(', ')}`);
+  assert.ok(log.covered?.includes(log.steps[0].end) || (log.covered?.length ?? 0) > 0);
+});
+
+test('a hold on empty page leaves the cursor where it is', async () => {
+  const { log } = await runFast([{ do: 'hold', ms: 100 }]);
+  assert.deepEqual(log.pointer.at(-1), log.pointer[0]);
+  assert.equal(log.covered, undefined);
+});
+
+test('select names the words to drag across', () => {
+  const r = validateTake({ version: 0, title: 's', target: { kind: 'web', url: 'http://x.test/' }, steps: [{ do: 'select' }, { do: 'select', text: '' }] });
+  assert.equal(r.ok, false);
+  const errors = r.ok ? [] : r.errors;
+  assert.ok(errors.some((e) => e.startsWith('steps[0]: missing "text"')));
+  assert.ok(errors.some((e) => e.startsWith('steps[1].text:')));
+});
+
+async function runFast(steps: unknown[]) {
+  const t = take(steps);
+  const { browser, page } = await openTake(t);
+  try {
+    return { log: await perform(page, t, fastClock()) };
+  } finally {
+    await browser.close();
+  }
+}
 
 test('drag points are checked against the page size', () => {
   const r = validateTake({ version: 0, title: 'd', target: { kind: 'web', url: 'http://x.test/' }, steps: [

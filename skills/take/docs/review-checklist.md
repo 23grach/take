@@ -20,5 +20,6 @@ Read the report from `take run` and open `out/<name>.contact.jpg`.
 - **Each step looks like its rehearsal** (`rehearsal` line). A ⚠ there puts the rehearsal picture next to the video frame on the contact sheet: a panel, menu or map missing from the video is a broken recording, so record again and, if it repeats, tell the user; live content that changed (a rotating banner, a new headline) is fine. This check sees large areas only: also look at the frames yourself.
 - **The frames along the top tell the story** in order, with no surprise screens (an error page, a login wall, an empty state).
 - **Nothing is cut off:** animations finish before the next step; toasts are readable.
+- **The cursor stays off the words** (`cursor` line). A ⚠ names the moments and the contact sheet shows those frames: the arrow sitting on a label. The closing hold already moves it onto empty page; an earlier step still shows where the click landed.
 - **The end:** with a loop, the loop seam strip shows the last frames easing into the first; without, the last frame is the result.
 - **Length** is in the 8–20 s range for a 3–7 step scenario. Much longer usually means a step is waiting too long; look at the stillness line.

@@ -17,6 +17,7 @@ export interface Report {
   seconds: number;
   findings: Finding[];
   hitches: number[];
+  covered?: number[];
   ok: boolean;
 }
 

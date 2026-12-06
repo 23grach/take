@@ -132,6 +132,16 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
         : 'every step looks like its rehearsal picture',
     });
   }
+  const covered = recorded && recorded.events.device !== 'phone' && !recorded.events.noCursor ? recorded.events.covered ?? [] : undefined;
+  if (covered) {
+    if (covered.length) report.covered = covered;
+    const when = covered.slice(0, 4).map((f) => `${(f / report.fps).toFixed(2)} s`).join(', ');
+    report.findings.push({
+      name: 'cursor',
+      status: covered.length ? 'warn' : 'pass',
+      detail: covered.length ? `the cursor covers words at ${when}: look at them on the contact sheet` : 'the cursor stays off the words',
+    });
+  }
   const sheet = await saveCheck(report, video, { loop, rehearsal: matches?.filter((m) => m.differs > STEP_LIMIT) });
   log(`✓ checked   in ${lap()}`);
 

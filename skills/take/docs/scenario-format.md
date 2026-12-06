@@ -57,7 +57,8 @@ One numbered line per thing the viewer sees happen. Name what's on screen in quo
 | `Click the heart 12 times quickly` | The cursor clicks it that many times in a row, about 8 clicks a second (up to 20). `faster and faster` or `over 4 s` makes the clicks speed up. |
 | `Hover "Share"` | The cursor travels to it and rests, to show a tooltip or hover state. |
 | `Type "Moodboard" into Name` | The cursor clicks the field, then the text appears letter by letter. Add `slowly` or `quickly` to change the pace. |
-| `Press Enter` | A key, or a shortcut like `Cmd+K`. |
+| `Press Enter` | A key, or a shortcut like `Cmd+K`. A shortcut shows the keys at the bottom of the frame for a moment. |
+| `Select "started this morning"` | The cursor drags across those words and the highlight grows with it. |
 | `Scroll to "Pricing"` / `Scroll down` | The page scrolls smoothly. |
 | `Drag "Card" to "Done"` / `Draw a box in the middle` | The cursor presses, moves with the button held, and lets go. |
 | `"Saved" appears` / `Wait for the upload to finish` | The video waits until it happens, at the app's own speed. |

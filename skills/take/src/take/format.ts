@@ -29,6 +29,7 @@ export type Step = Common &
     | { do: 'click'; target: Spot; clicks?: number }
     | { do: 'hover'; target: Spot }
     | { do: 'drag'; from: Spot; to: Spot }
+    | { do: 'select'; text: string }
     | { do: 'type'; target?: Target; text: string; cps: number }
     | { do: 'press'; key: string }
     | { do: 'scroll'; target: Target }
@@ -83,7 +84,7 @@ export interface Take {
 }
 
 export const showsNoCursor = (take: Take) =>
-  take.cursor === false || (take.target.device === 'desktop' && !take.steps.some((s) => ['click', 'hover', 'drag', 'scroll'].includes(s.do) || (s.do === 'type' && !!s.target)));
+  take.cursor === false || (take.target.device === 'desktop' && !take.steps.some((s) => ['click', 'hover', 'drag', 'select', 'scroll'].includes(s.do) || (s.do === 'type' && !!s.target)));
 
 export const DEFAULTS = {
   viewport: [1440, 900] as [number, number],
@@ -99,12 +100,13 @@ export const DEFAULTS = {
 
 export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
-export const ACTIONS = ['click', 'hover', 'drag', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
+export const ACTIONS = ['click', 'hover', 'drag', 'select', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
 export const STEP_COMMON = ['do', 'mark', 'waitFor', 'ms'] as const;
 export const STEP_FIELDS = {
   click: ['target', 'clicks'],
   hover: ['target'],
   drag: ['from', 'to'],
+  select: ['text'],
   type: ['target', 'text', 'cps'],
   press: ['key'],
   scroll: ['target', 'by'],
@@ -145,6 +147,10 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
         if (!(k in v)) c.fail(path, `missing "${k}" (where the drag ${k === 'from' ? 'starts' : 'ends'}: a target or a point [x, y])`);
         else c.spot(v[k], `${path}.${k}`);
       }
+      break;
+    case 'select':
+      if (!('text' in v)) c.fail(path, 'missing "text" (the words to drag across)');
+      else if (typeof v.text !== 'string' || v.text === '') c.fail(`${path}.text`, `must be the words to drag across, got ${show(v.text)}`);
       break;
     case 'type':
       if ('target' in v) c.target(v.target, `${path}.target`);

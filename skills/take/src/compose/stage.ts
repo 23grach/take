@@ -172,6 +172,13 @@ export function stageHtml(theme: Theme, address: string, box: Layout, cursors: R
   const css = (t: Theme, seen: Appearance) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box, toolbarParts(t.window, t.glass[seen], themeDir, address).css) : bareSceneCss(t.stage.background, box, fullView(box)));
   const html = (look: string, t: Theme, seen: Appearance) => (bare || !t.window ? bareSceneHtml(look) : sceneHtml(look, t.window, t.glass[seen], themeDir, address));
   const keys = Object.keys(cursors);
+  const face = (t: Theme, seen: Appearance) => {
+    const w = t.window;
+    if (w) return { fill: w.bar.background, ink: w.address.color, edge: w.border };
+    return seen === 'dark'
+      ? { fill: '#1f1f1f', ink: '#ffffff', edge: '1px solid rgb(255 255 255 / 0.1)' }
+      : { fill: '#f2f2f2', ink: '#1f1f1f', edge: '1px solid #e6e6e6' };
+  };
   return `<!doctype html>
 <meta charset="utf-8">
 <style>
@@ -179,9 +186,13 @@ export function stageHtml(theme: Theme, address: string, box: Layout, cursors: R
 ${looks.map(([look, t, seen]) => `  .scene.${look} {${css(t, seen)}\n  }`).join('\n')}
   .scene.dark { opacity: 0; }
   .cursor { position: absolute; left: 0; top: 0; visibility: hidden; }
+  .keys { position: absolute; left: 50%; bottom: 18px; display: flex; gap: 8px; visibility: hidden; transform: translateX(-50%); z-index: 2; }
+  .keys span { box-sizing: border-box; min-width: 36px; height: 34px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-radius: 8px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 16px rgb(0 0 0 / 0.1); font: 600 16px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+${looks.map(([look, t, seen]) => { const f = face(t, seen); return `  .keys.${look} span { background: ${f.fill}; color: ${f.ink}; border: ${f.edge}; }`; }).join('\n')}
 </style>
 ${looks.map(([look, t, seen]) => html(look, t, seen)).join('\n')}
 ${keys.map((key, i) => `<img class="cursor" data-key="${escapeHtml(key)}" id="cursor-${i}" src="${escapeHtml(cursors[key].src)}" alt="">`).join('')}
+${looks.map(([look]) => `<div class="keys ${look}"></div>`).join('\n')}
 <script>
   const box = ${JSON.stringify(box)};
   const art = ${JSON.stringify(Object.fromEntries(keys.map((key) => [key, { size: cursors[key].size, hotspot: cursors[key].hotspot, shadow: cursors[key].shadow }])))};
@@ -234,6 +245,18 @@ ${keys.map((key, i) => `<img class="cursor" data-key="${escapeHtml(key)}" id="cu
     };
     if (o.from !== o.cursor) place(o.from, o.opacity * (1 - o.mix));
     place(o.cursor, o.from === o.cursor ? o.opacity : o.opacity * o.mix);
+    const showKeys = o.keys && o.keys.opacity > 0;
+    for (const row of document.querySelectorAll('.keys')) {
+      row.replaceChildren();
+      row.style.visibility = showKeys ? 'visible' : 'hidden';
+      if (!showKeys) continue;
+      for (const label of o.keys.labels) {
+        const cap = document.createElement('span');
+        cap.textContent = label;
+        row.append(cap);
+      }
+      row.style.opacity = o.keys.opacity * (row.classList.contains('dark') ? dark : 1);
+    }
   };
 </script>`;
 }

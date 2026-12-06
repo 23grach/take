@@ -59,6 +59,8 @@ test('"cursor": false hides the drawn cursor while the steps stay', () => {
   assert.ok(idle.ok && idle.take.cursor === true && showsNoCursor(idle.take));
   const scroll = validateTake({ ...minimal(), steps: [{ do: 'scroll', by: [0, 400] }] });
   assert.ok(scroll.ok && !showsNoCursor(scroll.take));
+  const selecting = validateTake({ ...minimal(), steps: [{ do: 'select', text: 'hello' }] });
+  assert.ok(selecting.ok && !showsNoCursor(selecting.take));
   assert.deepEqual(errorsOf({ ...minimal(), cursor: 'off' }), ['cursor: must be true or false, got "off"']);
   const phone = validateTake({ ...minimal(), cursor: false, target: { kind: 'web', device: 'phone', url: 'http://localhost:3000' } });
   assert.ok(phone.ok && phone.take.cursor === false && showsNoCursor(phone.take));

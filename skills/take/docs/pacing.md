@@ -25,6 +25,7 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 ```
 
 - **1 s opening hold** on the first screen, marked `start`, and a **2 s closing hold** on the result, marked `result`. Always, unless the user asks otherwise. The scenario never mentions them. The opening is short on purpose: a video scrolling past in a feed has to show something happening within its first second.
+- On the closing hold, if the cursor is sitting on words, it glides to empty page nearby and rests there for the hold. Don't add a hover just to clear the result.
 - No other holds, except a scenario `Pause`.
 
 ## Steps
@@ -34,9 +35,10 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `Click "New project"` | `click` on its target |
 | `Hover "Share"` | `hover` (only to show a hover state or tooltip; never before a click, the click already travels there) |
 | `Type "Moodboard" into Name` | `type` with `target` (it clicks the field itself; no separate click) |
-| `Press Enter`, `Cmd+K` | `press` with Playwright key names: `Enter`, `Escape`, `Meta+K` |
+| `Press Enter`, `Cmd+K` | `press` with Playwright key names: `Enter`, `Escape`, `Meta+K`. A shortcut draws its keys at the bottom of the frame; `Enter` alone does not. |
 | `Scroll to "Pricing"` / `Scroll down` | `scroll` with `target` / `by: [0, 600]` |
 | `Drag "Card" to "Done"`, `move the slider to 50%`, `draw a box` | `drag` with `from` and `to`. Use targets where elements have names; use points `[x, y]` for spots on a canvas or along a slider. Points are page pixels: read them off the probe's screenshots (`probe/step-NN.png` is the page at its viewport size, 1440×900 by default), and draw in empty space well clear of toolbars. A drawing tool is picked first with a `click`. |
+| `Select "started this morning"` | `select` with `text`: the words as written. The cursor drags across them and the highlight stays under it. The words must appear once on the page. |
 | `"Saved" appears`, `the new card appears` | `waitFor` on the step before it (preferred), or a `wait` step if nothing triggers it directly |
 | `Pause 1 s`, `show it for 2 s` | `hold` |
 | `Lock the middle colour` (an icon that only appears on hover, with no name) | `hover` the column, probe, read the icon's point off that step's picture, then `click` with `"target": [x, y]`. |
@@ -47,7 +49,7 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `slowly` / `quickly` on typing | `cps` 8 / 22 (normal 14). On a phone, typing is thumbs on glass: 5 / 11 (normal 7, the default when a phone's `type` step gives no `cps`) |
 | `scroll slowly`, `glide down the page` | one `scroll` with `"ms"` as long as the glide should last (about 2 s per screen for slow): the scroll itself stretches to fill it. Don't split it into several scrolls: each one starts and stops, so the page moves in pulses |
 | `show the dialog for 3 s`, `this step takes 2 s`, a length the user changed in the script | `"ms"` on that step: it lasts exactly that long, the pause after it fills the rest ([Timing](take-format.md#timing)) |
-| A click that opens a new page, and the cursor would sit over its content for the closing hold | after the click's `waitFor`, `hover` an empty point (`"target": [x, y]`, read off the step's picture) so the result isn't covered |
+| A click that opens a new page | the closing hold moves the cursor off the words on its own. Hover an empty point only to show a tooltip, not to clear the result |
 | A site that plays an intro animation on load (a blurred headline sharpening, a hero fading in) | `"setup": [{ "do": "hold", "ms": 2500 }]` (as long as the intro), or `ready` on what the finished page shows; the video then opens on the settled page |
 | A site that picks its language from where the computer is | put the site's own language setting in `target.url` (`?hl=en` on Google sites, `/en-us/` paths, a `lang=` parameter): Take's browser is wherever the Mac is |
 | `Zoom in on the map` | `hover` a point on the map first, then `scroll` `"by": [0, -300]`: a scroll goes to what's under the cursor, so it zooms the map instead of moving the page |

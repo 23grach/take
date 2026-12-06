@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { compose, composeWorkers, following } from '../src/compose/compose.ts';
 import { pageAppearance } from '../src/compose/ffmpeg.ts';
 import { loadTheme } from '../src/compose/themes.ts';
+import { KEY_SHOW, shortcutLabels } from '../src/compose/keys.ts';
 import { cursorOpacity, darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
 import type { CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
@@ -77,6 +78,18 @@ test('a take that never uses the pointer shows no cursor at all', () => {
   const l = { ...log(100), noCursor: true } as EventLog;
   assert.ok(cursorOpacity(l, theme).every((o) => o === 0));
   assert.ok(cursorOpacity(log(100), theme).some((o) => o > 0));
+});
+
+test('a shortcut shows its keys, then lets them go', () => {
+  const l = log(90);
+  l.events.push({ frame: 20, type: 'key', key: 'Meta+K' }, { frame: 10, type: 'key', key: 'M' });
+  assert.deepEqual(shortcutLabels('Meta+Shift+K'), ['⌘', '⇧', 'K']);
+  assert.equal(shortcutLabels('Enter'), null);
+  assert.equal(overlayAt(l, theme, 10).keys, null);
+  assert.deepEqual(overlayAt(l, theme, 20).keys?.labels, ['⌘', 'K']);
+  assert.equal(overlayAt(l, theme, 20).keys?.opacity, 1);
+  assert.ok((overlayAt(l, theme, 20 + KEY_SHOW - 4).keys?.opacity ?? 1) < 1);
+  assert.equal(overlayAt(l, theme, 20 + KEY_SHOW).keys, null);
 });
 
 test('the cursor follows the log and shrinks while pressed', () => {

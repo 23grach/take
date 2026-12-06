@@ -5,6 +5,7 @@ import { ease } from '../drivers/web/pacing.ts';
 import { followedAddress } from '../take/address.ts';
 import type { Appearance } from '../take/format.ts';
 import type { ArtSet } from './cursor-art.ts';
+import { keysAt } from './keys.ts';
 import type { StageCursor, Theme } from './stage.ts';
 
 export function totalFrames(log: EventLog, theme: Theme): number {
@@ -75,7 +76,7 @@ function opacityAt(log: EventLog, theme: Theme, f: number): number {
   const step = 1 / Math.max(1, theme.cursor.hideFade);
   for (let g = c.values.length; g <= f; g++) {
     const [a, b] = [log.pointer[Math.min(g, log.frames - 1)], log.pointer[Math.max(0, Math.min(g - 1, log.frames - 1))]];
-    if (log.events.some((e) => e.type === 'key' && e.frame === g)) c.hiding = true;
+    if (log.events.some((e) => e.type === 'key' && e.frame === g && !e.key.includes('+'))) c.hiding = true;
     else if (g >= log.frames || a[0] !== b[0] || a[1] !== b[1]) c.hiding = false;
     const o = c.values[g - 1] ?? 1;
     c.values.push(c.hiding ? Math.max(0, o - step) : Math.min(1, o + step));
@@ -127,7 +128,7 @@ export function overlayAt(log: EventLog, theme: Theme, f: number) {
   if (f >= log.frames) {
     const [a, b] = [log.pointer[log.pointer.length - 1], log.pointer[0]];
     const p = loopProgress(log, theme, f);
-    return { x: a[0] + (b[0] - a[0]) * p, y: a[1] + (b[1] - a[1]) * p, ...shapes, opacity, pressed: false, caret: caretOnFrame(log, theme, f) };
+    return { x: a[0] + (b[0] - a[0]) * p, y: a[1] + (b[1] - a[1]) * p, ...shapes, opacity, pressed: false, caret: caretOnFrame(log, theme, f), keys: null };
   }
   const [x, y] = log.pointer[f];
   const downs = log.events.filter((e) => e.type === 'down');
@@ -136,5 +137,5 @@ export function overlayAt(log: EventLog, theme: Theme, f: number) {
     const up = ups.find((u) => u.frame >= d.frame);
     return f >= d.frame && f < (up?.frame ?? Infinity);
   });
-  return { x, y, ...shapes, opacity, pressed, caret: caretOnFrame(log, theme, f) };
+  return { x, y, ...shapes, opacity, pressed, caret: caretOnFrame(log, theme, f), keys: keysAt(log, f) };
 }

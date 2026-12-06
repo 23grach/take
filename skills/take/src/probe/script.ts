@@ -26,8 +26,9 @@ export function timeline(take: Take, logs: StepLog[], total: number, { fps, spee
   const lines = logs.map((log, i): ScriptLine => {
     const s = take.steps[log.index];
     const raw = (logs[i + 1]?.start ?? total) - log.start;
-    const span = s.do === 'hold' ? frames(s.ms) : Math.round(raw - (log.waited ?? 0) * (1 - 1 / speed));
-    const line: ScriptLine = { step: log.index + 1, label: describeStep(s), start: at / fps, length: span / fps, fixed: s.ms !== undefined };
+    const spent = Math.round(raw - (log.waited ?? 0) * (1 - 1 / speed));
+    const span = s.do === 'hold' ? Math.max(frames(s.ms), spent) : spent;
+    const line: ScriptLine = { step: log.index + 1, label: describeStep(s), start: at / fps, length: span / fps, fixed: s.ms !== undefined && !(s.do === 'hold' && spent > frames(s.ms) + 1) };
     if (s.mark) line.mark = s.mark;
     if (s.do !== 'hold' && s.ms !== undefined && span > frames(s.ms) + 1) line.atLeast = span / fps;
     at += span;
@@ -62,6 +63,7 @@ export function describeStep(s: Step): string {
     case 'click': text = `${s.clicks === 2 ? 'Double-click' : s.clicks === 3 ? 'Triple-click' : 'Click'} ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}${s.clicks && s.clicks > 3 ? ` ${s.clicks} times quickly` : ''}`; break;
     case 'hover': text = `Hover ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}`; break;
     case 'drag': text = `Drag from ${describeSpot(s.from)} to ${describeSpot(s.to)}`; break;
+    case 'select': text = `Select "${s.text}"`; break;
     case 'type': text = `Type "${s.text}"${s.target ? ` into ${describe(s.target)}` : ''}`; break;
     case 'press': text = `Press ${s.key}`; break;
     case 'scroll': text = 'target' in s ? `Scroll to ${describe(s.target)}` : `Scroll by ${s.by.join(', ')} px`; break;

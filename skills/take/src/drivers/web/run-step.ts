@@ -6,6 +6,8 @@ import { PACING, frames, typingSchedule } from './pacing.ts';
 import { focusedField } from './phone-follow.ts';
 import { idle, keyboardUp, limit, since, tick, wait, type PerformState } from './perform-state.ts';
 import { clickAt, moveTo } from './pointer.ts';
+import { selectText } from './select.ts';
+import { noteCover, park } from './surface.ts';
 import { boxOf, click, drag, find, inView, toMiddle, travel } from './reach-target.ts';
 import { scroll } from './scroll.ts';
 import { describe, describeCondition, holds, locate } from './targets.ts';
@@ -108,6 +110,9 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
     case 'drag':
       log.target = await drag(s, step.from, step.to);
       break;
+    case 'select':
+      await selectText(s, step.text);
+      break;
     case 'type':
       await typeText(s, step, log, length);
       break;
@@ -127,6 +132,7 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       else log.waitedFor = await until(s, step.for, step.timeout);
       break;
     case 'hold':
+      await park(s);
       await wait(s, step.ms);
       break;
     case 'appearance':
@@ -136,4 +142,5 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       break;
   }
   if (step.waitFor) log.waitedFor = await until(s, step.waitFor, DEFAULTS.timeout);
+  await noteCover(s, log);
 }

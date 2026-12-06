@@ -73,4 +73,5 @@ export interface EventLog {
   appearances?: [number, Appearance][];
   noCursor?: true;
   focus?: Box;
+  covered?: number[];
 }
