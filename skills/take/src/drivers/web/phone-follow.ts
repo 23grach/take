@@ -159,6 +159,10 @@ export async function followKeyboard(p: PhoneTrack, page: Page, frame: number) {
       const [top, bottom] = field.span;
       if (!keyboard.at(-2)?.[1] && k <= KEYBOARD_SLIDE) opening[1] = { ...arrows, lift: await centreField(p, page, k) };
       else if (!fits(top, bottom - top, [now.lift, now.lift + p.room])) keyboard.push([frame, { ...arrows, lift: keyboardLift(p.room, field.span) }]);
+      else {
+        const lift = await centreField(p, page, KEYBOARD_SLIDE);
+        if (Math.abs(lift - now.lift) > 1) keyboard.push([frame, { ...arrows, lift }]);
+      }
     }
     const last = keyboard.at(-1)!;
     if (last[1] && (last[1].previous !== arrows.previous || last[1].next !== arrows.next)) {
