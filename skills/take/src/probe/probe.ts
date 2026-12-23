@@ -12,7 +12,7 @@ import type { Box, EventLog } from '../drivers/web/events.ts';
 import { matches } from '../drivers/web/targets.ts';
 import { startPoint } from '../drivers/web/pacing.ts';
 import { isolate } from '../drivers/web/focus.ts';
-import { rootsIn } from '../drivers/web/capture.ts';
+import { rootsIn } from '../drivers/web/roots.ts';
 import { hideCaret } from '../drivers/web/caret.ts';
 import { photograph } from '../drivers/web/safari-window.ts';
 import { focusLook, loadTheme } from '../compose/themes.ts';

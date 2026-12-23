@@ -136,7 +136,7 @@ Change `take.json`, then do what the last column says. "Ask" means: probe, show 
 
 - Setup off camera other than signing in and closing things in `setup` (no filling in forms or choosing settings).
 - Anything the browser or the system draws outside the page: native lists of choices and suggestions, date and colour pickers, file and print windows, alert and confirm windows, a second tab or window. A step that opens one stops the take.
-- Animated GIFs, and animated SVG files shown as a picture (`<img>`), at their true speed: they play too fast in a final video, and right in a `--mode live` draft. SVG drawn in the page itself, CSS and script animations and `<video>` are exact (recording takes longer while a video is on screen).
+- Animated SVG files shown as a picture (`<img>`), and GIFs written into a style sheet or inside a page embedded from another site, at their true speed: they play too fast in a final video, and right in a `--mode live` draft. GIFs and other animated pictures, SVG drawn in the page itself, CSS and script animations and `<video>` are exact (recording takes longer while a video is on screen).
 
 Say so plainly when a scenario needs something listed here or in the target reference, and offer the closest version that works.
 

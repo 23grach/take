@@ -11,6 +11,8 @@ import { reportTimerErrors } from './page-errors.ts';
 import { stopIfGaveUp } from './page-watch.ts';
 import type { Box, CAPTURE_FORMAT } from './events.ts';
 import { clipToViewport } from './focus.ts';
+import { stepPictures, watchPictures } from './pictures.ts';
+import { rootsIn } from './roots.ts';
 import { hasSafariWindow, photograph, UPRIGHT } from './safari-window.ts';
 import type { SoundCatcher } from './sound.ts';
 import type { Appearance } from '../../take/format.ts';
@@ -139,15 +141,6 @@ export async function alignFrameGrid(page: Page): Promise<void> {
 
 export const runClock = (page: Page, ms: number) => acrossReload(page, () => page.clock.runFor(ms)).finally(() => stopIfGaveUp(page));
 
-export function rootsIn(root: Document | ShadowRoot): (Document | ShadowRoot)[] {
-  const roots = [root];
-  for (const el of root.querySelectorAll('*')) {
-    const inside = el.shadowRoot ?? ('contentDocument' in el ? (el as HTMLIFrameElement).contentDocument : null);
-    if (inside) roots.push(...rootsIn(inside));
-  }
-  return roots;
-}
-
 function advance(ms: number, startNew: boolean, roots: (Document | ShadowRoot)[]): void {
   const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
   for (const a of roots.flatMap((root) => root.getAnimations())) {
@@ -194,6 +187,7 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
   frozen.set(page, cdp);
   freezeEmbeddedFrames(page, cdp);
+  await watchPictures(page, cdp);
   return cdp;
 }
 
@@ -233,9 +227,10 @@ export async function studio(
       await stepAnimations(page, dt, false);
       const ms = Math.round((frame + 1) * dt) - Math.round(frame * dt);
       await runClock(page, ms);
-      const { boxes, played } = await stepPlaying(page, ms);
+      const [{ boxes, played }, pictures] = await Promise.all([stepPlaying(page, ms), stepPictures(page, dt)]);
+      const areas = [...boxes, ...pictures];
       await sound?.moved(played, true, ms);
-      if (JSON.stringify(videos.at(-1)?.[1] ?? []) !== JSON.stringify(boxes)) videos.push([frame, boxes]);
+      if (JSON.stringify(videos.at(-1)?.[1] ?? []) !== JSON.stringify(areas)) videos.push([frame, areas]);
       const until = Date.now() + 3000;
       while (!(await downloadsDone(page))) {
         if (Date.now() >= until) {
@@ -257,7 +252,7 @@ export async function studio(
         await stepAnimations(page, dt, true);
         await runClock(page, Math.round(dt));
         checkDrawing(page);
-        const { played } = await stepPlaying(page, Math.round(dt));
+        const [{ played }] = await Promise.all([stepPlaying(page, Math.round(dt)), stepPictures(page, dt)]);
         await sound?.moved(played, false, Math.round(dt));
       }
     },
