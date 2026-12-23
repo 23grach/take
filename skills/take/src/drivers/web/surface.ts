@@ -1,6 +1,7 @@
 import type { Cursor } from './cursor.ts';
 import type { StepLog } from './events.ts';
 import type { Point } from './geometry.ts';
+import { travelMs } from './pacing.ts';
 import { moveTo } from './pointer.ts';
 import type { PerformState } from './perform-state.ts';
 import { showsNoCursor } from '../../take/format.ts';
@@ -75,11 +76,12 @@ function resting(s: PerformState, log: StepLog) {
   return s.watch && !s.phone && !showsNoCursor(s.take) && (aimed(log) || (log.do === 'hold' && s.current === s.take.steps.length - 1));
 }
 
-export async function park(s: PerformState): Promise<void> {
+export async function park(s: PerformState, ms: number): Promise<void> {
   if (!s.watch || s.phone || showsNoCursor(s.take) || s.current !== s.take.steps.length - 1) return;
   const read = await s.page.evaluate(lookAt, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: false }).catch(() => null);
   if (!read?.spot) return;
   const spot: Point = read.spot;
+  if (travelMs(Math.hypot(spot[0] - s.pointer[0], spot[1] - s.pointer[1])) > ms) return;
   await moveTo(s, async () => spot);
 }
 

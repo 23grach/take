@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { installCssHandles } from '../drivers/web/css-handle.ts';
+import { FILMED_ALONE } from '../drivers/web/focus.ts';
 import { shownFrames } from '../drivers/web/targets.ts';
 
 const SHORT_LENGTH = 60;
@@ -185,10 +186,16 @@ export async function onScreen(page: Page): Promise<OnScreen> {
     .catch(() => ({ text: '', pieces: [] }));
 }
 
+async function pageTree(page: Page): Promise<string> {
+  const alone = page.locator(`${FILMED_ALONE}:not(${FILMED_ALONE} *)`).filter({ visible: true });
+  if (!(await alone.count())) return page.locator('body').ariaSnapshot();
+  return (await Promise.all((await alone.all()).map((part) => part.ariaSnapshot()))).filter(Boolean).join('\n');
+}
+
 export async function pageOutline(page: Page): Promise<string> {
   let tree: string;
   try {
-    tree = await page.locator('body').ariaSnapshot();
+    tree = await pageTree(page);
   } catch (e) {
     return `# outline unavailable: ${(e as Error).message}\n`;
   }

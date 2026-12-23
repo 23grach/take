@@ -53,7 +53,7 @@ Commands:
             --theme <name> (default: the take's)  --out <file> (default: out/<take>.mp4 next to the capture)
             --address <text> (address bar text; default: the take's)
   check     report frame rate, length, hitches and loop seam, and make a contact sheet
-            --no-loop (the video isn't meant to loop)
+            --no-loop (the video isn't meant to loop; known already for a video in its take's out/ folder)
   run       all of the above: take.json → recorded, composed and checked MP4
             --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed  --no-update (skip the version check)
             once the video passes its checks, its frames and rehearsal pictures are deleted; --keep leaves them
@@ -277,8 +277,10 @@ async function checkCommand(): Promise<number> {
   if (!existsSync(file)) return fail(`take check: ${file} not found`);
   const problem = ffmpegProblem();
   if (problem) return fail(`✗ take check: ${problem}`);
-  const loop = !opts['no-loop'];
-  const report = check(file, { loop });
+  const takeDir = path.resolve(path.dirname(file), '..');
+  const taken = loadTake(path.join(takeDir, 'take.json'));
+  const loop = !opts['no-loop'] && !(taken.ok && taken.take.loop === 'none');
+  const report = check(file, { loop, exactFrames: taken.ok && path.resolve(file) !== videoFile(takeDir, 'live') });
   const phone = phoneVideoBeside(file, report);
   if (phone) report.findings.push(...checkPhone(phone));
   report.ok = report.findings.every((f) => f.status !== 'fail');

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
 import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
+import { probe } from '../src/probe/probe.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
@@ -130,6 +131,56 @@ test('studio films only the component on white, enlarged to 1920×1080, with wha
   assert.ok(reds(first) > 0, 'the heart is in the picture');
   const last = pixels(path.join(out, capture.frames.at(-1)!));
   assert.ok(reds(last) > reds(first), 'the heart the click added to the page shows too');
+});
+
+const MENU = `<!doctype html><meta charset="utf-8"><style>
+  #menu { position: absolute; left: 20px; top: 60px; margin: 0; }
+  #reveal { opacity: 0; }
+  #tall { height: 1500px; width: 300px; }
+</style>
+<button id="open">Options</button>
+<div id="menu" role="menu" hidden><div role="menuitem">Duplicate</div></div>
+<p id="reveal">Another part of the page</p>
+<div id="card"><a href="/next">More</a></div>
+<div id="tall"><h2>Tall panel</h2></div>
+<script>
+  document.getElementById('open').onclick = () => {
+    document.getElementById('menu').hidden = false;
+    document.getElementById('reveal').style.opacity = 1;
+  };
+</script>`;
+
+const rehearse = async (site: TestSite, name: string, on: object, steps: unknown[]) => {
+  const out = path.join(tmp, name);
+  const result = await probe(validTake(base({ url: site.url, focus: { on } }, steps)), out);
+  return { ...result, outlines: result.shots.map((shot) => fs.readFileSync(path.join(out, shot.outline), 'utf8')) };
+};
+
+test('a menu that waits hidden in the page shows when the component opens it, the rest of the page stays hidden, and the outline lists what is filmed', async () => {
+  const site = await servePage(MENU);
+  try {
+    const { ok, error, outlines } = await rehearse(site, 'menu', { role: 'button', name: 'Options' }, [
+      { do: 'click', target: { role: 'button', name: 'Options' }, waitFor: { visible: { role: 'menuitem', name: 'Duplicate' } } },
+    ]);
+    assert.ok(ok, error);
+    assert.equal(outlines[0].trim(), '- button "Options"');
+    assert.match(outlines[1], /- menuitem "Duplicate"/);
+    assert.doesNotMatch(outlines[1], /Another part/);
+  } finally {
+    await site.close();
+  }
+});
+
+test('a component larger than the page, or a step that leaves its page, stops the rehearsal and says what to do', async () => {
+  const site = await servePage(MENU);
+  try {
+    const tall = await rehearse(site, 'tall', { css: '#tall' }, [{ do: 'hold', ms: 100 }]);
+    assert.match(tall.error ?? '', /is 300×1500, larger than the 1440×900 page.*set target\.viewport to \[1440, 1596\]/);
+    const left = await rehearse(site, 'left', { css: '#card' }, [{ do: 'click', target: { role: 'link', name: 'More' } }, { do: 'hold', ms: 500 }]);
+    assert.match(left.error ?? '', /^step [12]: this step opened another page \(.*\/next\)/);
+  } finally {
+    await site.close();
+  }
 });
 
 test('quick clicks given a length start slower and speed up to the fastest rhythm', () => {

@@ -33,7 +33,7 @@ export function sitePassword(url: string): SitePassword | undefined {
 
 export function addressWarning(target: WebTarget): string | undefined {
   const phone = target.device === 'phone';
-  if ((phone ? target.address : target.address !== undefined) || target.frame === 'plain' || !isLocalUrl(target.url)) return undefined;
+  if ((phone ? target.address : target.address !== undefined) || target.frame === 'plain' || target.focus || !isLocalUrl(target.url)) return undefined;
   if (phone) return `no address: the address bar will show "${new URL(target.url).hostname}", where the app runs. Add the product's domain as target.address, e.g. "boards.app"`;
   return `no address: the app runs at ${new URL(target.url).host}, which isn't shown, so the address bar will be blank. Add the product's domain as target.address, e.g. "boards.app"`;
 }

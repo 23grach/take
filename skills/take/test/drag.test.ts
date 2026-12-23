@@ -92,13 +92,20 @@ test('select stops when the words are missing or shown twice', async () => {
   await assert.rejects(() => runFast([{ do: 'select', text: 'started this morning' }]), (e: unknown) => e instanceof TakeError && /2 places show "started this morning"/.test((e as Error).message));
 });
 
-test('the closing hold moves the cursor off the words it was covering', async () => {
-  const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 200 }]);
+test('the closing hold moves the cursor off the words it was covering, within its own length', async () => {
+  const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 800 }]);
   assert.match(log.steps[0].note ?? '', /covers the words/);
   assert.equal(log.steps[1].note, undefined);
   const end = log.pointer.at(-1)!;
   assert.ok(Math.hypot(end[0] - 1170, end[1] - 58) > 12, `cursor stayed at ${end.join(', ')}`);
   assert.ok(log.covered?.includes(log.steps[0].end) || (log.covered?.length ?? 0) > 0);
+  assert.equal(log.frames - log.steps[1].start, 48);
+});
+
+test('a closing hold too short for the cursor to move aside keeps its length', async () => {
+  const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 200 }]);
+  assert.equal(log.frames - log.steps[1].start, 12);
+  assert.match(log.steps[1].note ?? '', /covers the words/);
 });
 
 test('a hold on empty page leaves the cursor where it is', async () => {

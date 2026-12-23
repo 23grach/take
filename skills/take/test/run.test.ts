@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { run } from '../src/run.ts';
@@ -20,11 +22,11 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function writeTake(name: string, steps: unknown[], url = app.url): string {
+function writeTake(name: string, steps: unknown[], url = app.url, loop = 'crossfade-to-start'): string {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'take.json');
-  fs.writeFileSync(file, JSON.stringify({ version: 0, title: name, target: { kind: 'web', url, viewport: [640, 400], scale: 1 }, steps }));
+  fs.writeFileSync(file, JSON.stringify({ version: 0, title: name, target: { kind: 'web', url, viewport: [640, 400], scale: 1 }, steps, loop }));
   return file;
 }
 
@@ -45,6 +47,16 @@ test('run goes from take.json to a checked MP4 with a contact sheet', async () =
   assert.deepEqual(lines.filter((l) => l.startsWith('✓')).map((l) => l.split(/\s+/)[1]), ['recorded', 'composed', 'checked']);
   assert.ok(lines.some((l) => l.startsWith('⚠ no address')), 'warns that the address bar will be blank');
   assert.equal(r.report?.findings.some((f) => f.name === 'rehearsal'), false, 'nothing to compare with');
+});
+
+test('the closing hold is as long as the take says, with the cursor moving aside inside it, and a video that plays once passes a check on its own', async () => {
+  const file = writeTake('aside', [{ do: 'click', target: { role: 'button', name: 'New project' } }, { do: 'hold', ms: 800 }], app.url, 'none');
+  const r = await run(file);
+  assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+  assert.deepEqual(r.script?.lines.at(-1), { step: 2, label: 'Hold 0.8 s', start: r.script!.lines[1].start, length: 0.8, fixed: true });
+  const checked = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/take', import.meta.url)), 'check', r.video!], { encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.doesNotMatch(checked.stdout, /loop seam/);
 });
 
 test('a video that passes leaves only the take and the video: the frames, the rehearsal and the video before it are deleted, and nothing else', async () => {

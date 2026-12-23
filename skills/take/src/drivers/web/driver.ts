@@ -6,6 +6,7 @@ import type { Clock } from './clock.ts';
 import { caretReader } from './caret.ts';
 import { cursorReader } from './cursor.ts';
 import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
+import { stopIfLeft } from './focus.ts';
 import { fillSkipped } from './geometry.ts';
 import { besideTheField, coversThePage, shownBefore } from './native-windows.ts';
 import { afterError, brokenPage, noteErrors, watchOf } from './page-watch.ts';
@@ -177,6 +178,7 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
     await runStep(s, step, log);
     await watch.caughtUp();
     stopIfOutside(s);
+    if (options.focus) await stopIfLeft(page, i);
     for (const note of new Set(watch.native.splice(0).map(besideTheField))) if (note) addNote(log, note);
     log.end = Math.max(log.start, clock.frame - 1);
     const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);

@@ -133,8 +133,8 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       else log.waitedFor = await until(s, step.for, step.timeout);
       break;
     case 'hold':
-      await park(s);
-      await wait(s, step.ms);
+      await park(s, step.ms);
+      while (s.clock.frame - log.start < frames(step.ms)) await tick(s);
       break;
     case 'appearance':
       await s.page.emulateMedia({ colorScheme: step.to });
