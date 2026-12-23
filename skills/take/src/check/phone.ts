@@ -70,7 +70,7 @@ export function phoneSheet({ log, themeName }: Pick<PhoneVideo, 'log' | 'themeNa
   return {
     device: whole(box.left, box.top, box.width, box.height),
     screen: whole(box.screenLeft, box.screenTop, box.screenWidth, box.screenHeight),
-    steps: log.steps.map((s) => Math.min(s.end, log.frames - 1)),
+    steps: log.steps.map((_, i) => Math.max(0, (log.steps[i + 1]?.start ?? log.frames) - 1)),
   };
 }
 

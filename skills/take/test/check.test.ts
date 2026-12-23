@@ -106,6 +106,8 @@ test('a phone video whose strips or clock are not what the page gave is caught; 
   assert.match(old.detail, /behind the clock .* at 0\.43 s, 0\.65 s/, 'a strip that stays after its header left is caught');
 
   const { screen, device } = phoneSheet(beside)!;
+  const settled = (steps: [number, number][]) => phoneSheet({ ...beside, log: { ...log, steps: steps.map(([start, end], index) => ({ index, do: 'waitFor', start, end })) } })!.steps;
+  assert.deepEqual(settled([[0, 0], [0, 10], [25, 30]]), [0, 24, 39], 'each step is pictured once what it opened has settled, right before the next one');
   assert.ok(Math.abs(screen.width / screen.height - 402 / 874) < 0.003 && device.x < screen.x && device.x + device.width > screen.x + screen.width);
   const painted = (name: string, box: string) => {
     const file = path.join(dir, name);
