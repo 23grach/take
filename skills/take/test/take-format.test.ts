@@ -127,6 +127,8 @@ test('typos get a suggestion', () => {
   assert.ok(errors.includes('steps[0]: missing "target" (what to click)'), errors.join('\n'));
   assert.ok(errors.includes('steps[0].taget: unknown field (did you mean "target"?)'), errors.join('\n'));
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'clik', target: { text: 'x' } }] })[0], /did you mean "click"/);
+  assert.match(errorsOf({ ...minimal(), steps: [{ do: 'long-press', target: { text: 'x' } }] })[0], /unknown action "long-press": that is "click" with "hold": 800$/);
+  assert.match(errorsOf({ ...minimal(), steps: [{ do: 'swipe', by: [0, 1] }] })[0], /that is "scroll" with "by"/);
 });
 
 test('a target needs exactly one way to find the element', () => {
@@ -221,6 +223,21 @@ test('"timeout" goes with something to wait for, and "exact" with a text', () =>
   assert.equal(validateTake(withSteps([{ ...go, waitFor: { text: 'Ready', exact: true }, timeout: 20000 }])).ok, true);
   assert.deepEqual(errorsOf(withSteps([{ ...go, timeout: 20000 }])), ['steps[0].timeout: is how long "waitFor" may take, and this step has none; add a "waitFor" or leave "timeout" out']);
   assert.deepEqual(errorsOf(withSteps([{ ...go, waitFor: { text: 'Ready' }, timeout: 0 }])), ['steps[0].timeout: must be a number above 0, got 0']);
+});
+
+test('a click takes one way of pressing, held keys by name, and none of them on a phone', () => {
+  const click = (more: object) => ({ do: 'click', target: { text: 'x' }, ...more });
+  const take = (step: object, device = 'desktop') => ({ ...minimal(), target: { kind: 'web', url: 'http://localhost', device }, steps: [step] });
+  const wrong = (step: object, device?: string) => errorsOf(take(step, device));
+  for (const step of [click({ hold: 800 }), click({ button: 'right', with: ['Shift'] }), click({ confirm: 'ok' }), { do: 'press', key: 'ArrowDown', times: 3 }, { do: 'scroll', by: [0, 100], with: ['Meta'] }]) assert.ok(validateTake(take(step)).ok, JSON.stringify(step));
+  assert.match(wrong(click({ hold: 800, clicks: 2 }))[0], /not both$/);
+  assert.match(wrong(click({ with: ['Cmd'] }))[0], /^steps\[0\]\.with: must be a list of the keys held down meanwhile/);
+  assert.match(wrong(click({ button: 'middle' }))[0], /can only be "right"/);
+  assert.match(wrong(click({ confirm: true }))[0], /can only be "ok"/);
+  assert.match(wrong({ do: 'press', key: 'Tab', times: 90 })[0], /from 2 to 50/);
+  assert.match(wrong({ do: 'scroll', target: { text: 'x' }, with: ['Meta'] })[0], /goes with "by"/);
+  assert.match(wrong(click({ button: 'right' }), 'phone')[0], /a phone has no right button/);
+  assert.match(wrong(click({ with: ['Meta'] }), 'phone')[0], /a phone has no keys to hold/);
 });
 
 test('docs/take-format.md lists every field the take accepts, and no others', () => {

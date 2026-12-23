@@ -10,7 +10,7 @@ import { PACING, frames } from './pacing.ts';
 import { elementAt, holds, parentOf, withHelpers } from './page-function.ts';
 import { idle, shown, tick, wait, type PerformState } from './perform-state.ts';
 import { liftKeyboardOver } from './phone-follow.ts';
-import { clickHere, moveTo, press, release } from './pointer.ts';
+import { clickHere, moveTo, press, release, type Clicking } from './pointer.ts';
 import { scroll } from './scroll.ts';
 import { describe, describeMatches, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
@@ -165,9 +165,9 @@ async function reach(s: PerformState, loc: Locator, t: Target, grip?: Grip): Pro
   }
 }
 
-export async function click(s: PerformState, loc: Locator, t: Target, times = 1, left?: () => number): Promise<Box> {
+export async function click(s: PerformState, loc: Locator, t: Target, how: Clicking = {}, left?: () => number): Promise<Box> {
   const box = await reach(s, loc, t);
-  await clickHere(s, times, left);
+  await clickHere(s, how, left);
   return box;
 }
 

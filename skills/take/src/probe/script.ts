@@ -26,16 +26,18 @@ export function timeline(take: Take, logs: StepLog[], total: number, { fps, loop
   return { steps, total: (spans.reduce((sum, span) => sum + span, 0) + loopFrames) / fps };
 }
 
+const heldKeys = (keys: string[] = []) => keys.map((key) => `${key} + `).join('');
+
 export function describeStep(s: Step): string {
   let text: string;
   switch (s.do) {
-    case 'click': text = `${s.clicks === 2 ? 'Double-click' : s.clicks === 3 ? 'Triple-click' : 'Click'} ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}${s.clicks && s.clicks > 3 ? ` ${s.clicks} times quickly` : ''}`; break;
+    case 'click': text = `${heldKeys(s.with)}${s.hold ? 'Press and hold' : s.button ? 'Right-click' : s.clicks === 2 ? 'Double-click' : s.clicks === 3 ? 'Triple-click' : 'Click'} ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}${s.clicks && s.clicks > 3 ? ` ${s.clicks} times quickly` : ''}${s.hold ? ` for ${+(s.hold / 1000).toFixed(2)} s` : ''}`; break;
     case 'hover': text = `Hover ${Array.isArray(s.target) ? `at ${s.target.join(', ')}` : describe(s.target)}`; break;
     case 'drag': text = `Drag from ${describeSpot(s.from)} to ${describeSpot(s.to)}`; break;
     case 'select': text = `Select "${s.text}"`; break;
     case 'type': text = `Type "${s.text}"${s.target ? ` into ${describe(s.target)}` : ''}`; break;
-    case 'press': text = `Press ${s.key}`; break;
-    case 'scroll': text = 'target' in s ? `Scroll to ${describe(s.target)}` : `Scroll by ${s.by.join(', ')} px`; break;
+    case 'press': text = `Press ${s.key}${s.times ? ` ${s.times} times` : ''}`; break;
+    case 'scroll': text = 'target' in s ? `Scroll to ${describe(s.target)}` : `${heldKeys(s.with)}Scroll by ${s.by.join(', ')} px`; break;
     case 'wait': text = `Wait for ${describeCondition(s.for)}${s.film === false ? ', not filmed' : ''}`; break;
     case 'hold': text = `Hold ${+(s.ms / 1000).toFixed(2)} s`; break;
     case 'appearance': text = `Switch the computer to ${s.to} mode`; break;

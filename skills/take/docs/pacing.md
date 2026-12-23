@@ -30,8 +30,8 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
 | click, tap, open | `click` on its target |
 | hover "Share" | `hover`, only to show a tooltip or a hover state; a click already travels there |
 | type "Moodboard" into Name | `type` with `target`; it clicks the field itself |
-| change Name to "Moodboard" (the field has text) | `click` the field, `press` `Meta+A`, then `type` without a target. On a phone, `press` `Backspace` once for each character |
-| press Enter, Cmd+K | `press` with `Enter`, `Escape`, `Meta+K`. A shortcut draws its keys at the bottom of the frame |
+| change Name to "Moodboard" (the field has text) | `click` the field, `press` `Meta+A`, then `type` without a target. On a phone, `press` `Backspace` with `"times"`, once for each character |
+| press Enter, Cmd+K, go down three results | `press` with `Enter`, `Escape`, `Meta+K`; `ArrowDown` with `"times": 3`. A shortcut draws its keys at the bottom of the frame |
 | "Saved" appears | `waitFor` on the step before it, or a `wait` step if nothing triggers it directly |
 | scroll to "Pricing", scroll down | `scroll` with `target`, or `by: [0, 600]` |
 | scroll slowly, glide down the page | one `scroll` with `"ms"`, about 2 s per screen. Several scrolls would move in pulses |
@@ -41,6 +41,9 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
 | click an icon that only shows on hover and has no name | `hover` its row, probe, read the point off that step's picture, then `click` with `"target": [x, y]` |
 | click the heart 12 times quickly | one `click` with `"clicks": 12` (up to 20), about 8 a second. With `ms` they speed up |
 | select a word, a line | `click` with `"clicks": 2`, or `3` |
+| right-click, press and hold, Cmd-click, Shift-click | `click` with `"button": "right"`, `"hold": 800`, `"with": ["Meta"]` or `["Shift"]` |
+| delete it, and the browser asks "Are you sure?" | `"confirm": "ok"` on that step: it's answered, not shown |
+| start with the form filled in, with the setting on | the same steps in `setup` |
 | slowly, quickly (typing) | `cps` 8, 22 (normal 14). On a phone 5, 11 (normal 7) |
 | pause 1 s | `hold` |
 | show the dialog for 3 s, this step takes 2 s | `"ms"` on that step: it lasts exactly that long |

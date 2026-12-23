@@ -2,6 +2,7 @@ import type { Edges, Point } from './geometry.ts';
 import { PACING, ease, frames, scrollMs, swipeProgress } from './pacing.ts';
 import { shown, tick, wait, type PerformState } from './perform-state.ts';
 import { contact, moveTo } from './pointer.ts';
+import { onGlass } from './safari-window.ts';
 import { glideToSnap, pauseSnapping, placeToScroll, positionOf, push, scrollerAt, SNAP_FRAMES, takes, type Place, type Scroller } from './scroller.ts';
 
 export function onScreen(s: PerformState): Edges {
@@ -95,6 +96,7 @@ async function wheel(s: PerformState, scroller: Scroller, { at, by: [dx, dy], us
   const n = Math.max(usual, snaps ? room - SNAP_FRAMES : room);
   let done: Point = [0, 0];
   let waitForMove = !byHand && scroller.moves;
+  const spot = onGlass(s.page, at);
   const f0 = s.clock.frame;
   for (let k = 1; ; k = Math.min(n, s.clock.frame - f0 + 1)) {
     const p = progress(k / n);
@@ -103,7 +105,7 @@ async function wheel(s: PerformState, scroller: Scroller, { at, by: [dx, dy], us
     if (step[0] || step[1]) {
       const before = waitForMove ? await positionOf(scroller) : undefined;
       if (byHand || !(await takes(scroller))) await push(scroller, step);
-      else if (s.phone) await s.phone.glass.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: at[1], deltaX: step[0], deltaY: step[1] });
+      else if (s.phone) await s.phone.glass.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: spot[0], y: spot[1], deltaX: step[0], deltaY: step[1] });
       else await s.page.mouse.wheel(...step);
       if (before) waitForMove = await movedFrom(scroller, before);
       s.events.push({ frame: s.clock.frame, type: 'scroll', dx: step[0], dy: step[1] });

@@ -55,7 +55,7 @@ Write the take following [docs/pacing.md](docs/pacing.md) and prove it with `tak
 
 If the same step still fails after three tries, stop and tell the user what you see on the page. Pass a note about a visible window on to the user before the window appears.
 
-**Pop-ups.** Cookie banners and welcome windows are closed in the take's `setup` steps (done after the page opens, not filmed), with `"optional": true` for one that only shows sometimes. Use `setup` only for getting things out of the way, never to reach a state.
+**Before filming.** `setup` steps run after the page opens, fast and not filmed. Close cookie banners and welcome windows there, with `"optional": true` for one that only shows sometimes. Prepare the screen there too when the story starts later: a form already filled in, a setting changed, another page opened.
 
 ### 3. Record and check
 
@@ -80,7 +80,7 @@ A take starts signed in with `"login": "<the site's domain>"` in its `target`. I
 
 Never type a password, a code or any other secret yourself, and never read or print a saved login file.
 
-If the video has to start in another state (a particular record, a setting on), look for a URL that opens it, demo data or a seed script in the project. If there is none, say what is missing.
+If the video has to start in another state (a particular record, a setting on), look for a URL that opens it, demo data or a seed script in the project, or reach it with `setup` steps. If none of these gets there, say what is missing.
 
 ## Changing a video later
 
@@ -108,8 +108,8 @@ An older take may be a folder, `takes/<name>/take.json`, with its video in `out/
 
 ## Not supported yet
 
-- Filling in forms or choosing settings off camera.
-- Anything the browser or the system draws outside the page: native lists of choices and suggestions, date and colour pickers, file and print windows, alert and confirm windows, a second tab or window. A step that opens one stops the take.
+- Uploading files.
+- Showing anything the browser or the system draws outside the page: native lists of choices and suggestions, date and colour pickers, file and print windows, alert and confirm windows (`"confirm": "ok"` answers them unseen), tooltips from a `title`, a second window. A link that opens a new tab opens in the same page instead.
 - Animated SVG files shown as a picture (`<img>`), and GIFs written into a style sheet or inside a page embedded from another site, at their true speed: they play too fast.
 
 Say so plainly when a request needs something listed here or in the target's page, and offer the closest version that works.

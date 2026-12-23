@@ -96,15 +96,16 @@ test('a page that stops answering ends the take in words, and an embedded one is
   }
 });
 
-test('a link inside an embedded page that opens a new tab stops the take', async () => {
+test('a link inside an embedded page that opens a new tab opens in the whole page', async () => {
   const site = await servePage((req, res) => {
     const other = site.url.replace('127.0.0.1', 'localhost');
     const pages: Record<string, string> = { '/': `<!doctype html><h1>Shop</h1><iframe src="${other}inside"></iframe>`, '/inside': '<!doctype html><a href="/terms" target="_blank">Terms</a>' };
     res.writeHead(200, { 'content-type': 'text/html' }).end(pages[req.url!] ?? 'Terms');
   });
   try {
-    const take = validTake({ version: 0, title: 'Embedded', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'click', target: { role: 'link', name: 'Terms' } }] });
-    await assert.rejects(record(take, { mode: 'studio', out: path.join(tmp, 'embedded-tab') }), /^Error: step 1: link "Terms" opened a new tab \(http:.*\/terms\)\. Take films one page\./);
+    const take = validTake({ version: 0, title: 'Embedded', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'click', target: { role: 'link', name: 'Terms' } }, { do: 'hold', ms: 300 }] });
+    const { events } = await record(take, { mode: 'studio', out: path.join(tmp, 'embedded-tab') });
+    assert.equal(events.urls!.at(-1)![1], `${site.url.replace('127.0.0.1', 'localhost')}terms`);
   } finally {
     await site.close();
   }

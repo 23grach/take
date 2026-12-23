@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from 'playwright';
 import { PHONE, phonePage, SAFARI_WINDOW, type WindowShape } from '../../take/phone-geometry.ts';
+import type { Point } from './geometry.ts';
 import { addPageStyle, type StyledWindow } from './page-style.ts';
 
 export const UPRIGHT = { type: 'portraitPrimary', angle: 0 } as const;
@@ -52,29 +53,44 @@ function keepInitialScale(): void {
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] });
 }
 
+function fullSizeTouches(scale: number): void {
+  if (typeof Touch === 'undefined') return;
+  for (const side of ['X', 'Y'] as const) {
+    const moved = Object.getOwnPropertyDescriptor(MouseEvent.prototype, `movement${side}`)!;
+    Object.defineProperty(MouseEvent.prototype, `movement${side}`, { ...moved, get(this: MouseEvent) { return moved.get!.call(this) / (this.isTrusted ? scale : 1); } });
+    for (const { prototype } of [Touch, MouseEvent]) {
+      const onScreen = Object.getOwnPropertyDescriptor(prototype, `screen${side}`)!;
+      Object.defineProperty(prototype, `screen${side}`, { ...onScreen, get(this: Touch & MouseEvent) { return this.isTrusted === false || window.top !== window ? onScreen.get!.call(this) : this[`client${side}`]; } });
+    }
+  }
+}
+
 export async function openSafariWindow(page: Page, scale: number): Promise<void> {
   const window = { shape: await page.context().newCDPSession(page), surface: await page.context().newCDPSession(page), pictureScale: scale / layoutDensity(scale), height: PHONE.innerHeight.open };
   windows.set(page, window);
   await page.addInitScript(addPageStyle, [ROOT_HEIGHTS, ''] as [string, string]);
   await page.addInitScript(keepOpenHeights, { id: ROOT_HEIGHTS, ...SAFARI_WINDOW });
   await page.addInitScript(keepInitialScale);
-  await draw(window, 1);
+  await page.addInitScript(fullSizeTouches, window.pictureScale);
+  await shapeWindow(window);
+  await showPart(window, phonePage());
 }
 
 export async function resizeSafariWindow(page: Page, height: number): Promise<void> {
   const window = windows.get(page)!;
   window.height = height;
-  await shapeWindow(window, 1);
+  await shapeWindow(window);
 }
 
-async function draw(window: SafariWindow, scale: number, size = phonePage()): Promise<void> {
-  const [width, height] = size.map((side) => Math.ceil(side * scale));
-  await window.shape.send('Emulation.setVisibleSize', { width, height });
-  await shapeWindow(window, scale);
-}
+const showPart = ({ shape, pictureScale }: SafariWindow, size: [number, number]) => {
+  const [width, height] = size.map((side) => Math.ceil(side * pictureScale));
+  return shape.send('Emulation.setVisibleSize', { width, height });
+};
 
-const shapeWindow = ({ shape, height }: SafariWindow, scale: number) =>
-  shape.send('Emulation.setDeviceMetricsOverride', { width: PHONE.screen[0], height, screenWidth: PHONE.screen[0], screenHeight: PHONE.screen[1], screenOrientation: UPRIGHT, deviceScaleFactor: PHONE.density, mobile: true, dontSetVisibleSize: true, scale });
+const shapeWindow = ({ shape, height, pictureScale }: SafariWindow) =>
+  shape.send('Emulation.setDeviceMetricsOverride', { width: PHONE.screen[0], height, screenWidth: PHONE.screen[0], screenHeight: PHONE.screen[1], screenOrientation: UPRIGHT, deviceScaleFactor: PHONE.density, mobile: true, dontSetVisibleSize: true, scale: pictureScale });
+
+export const onGlass = (page: Page, at: Point): Point => at.map((side) => side * (windows.get(page)?.pictureScale ?? 1)) as Point;
 
 interface Photo {
   type: 'png' | 'jpeg';
@@ -85,8 +101,8 @@ interface Photo {
 export async function photograph(page: Page, { type, quality, size }: Photo): Promise<Buffer> {
   const window = windows.get(page);
   if (!window) return page.screenshot({ type, quality, clip: size && { x: 0, y: 0, width: size[0], height: size[1] } });
-  await draw(window, window.pictureScale, size);
+  if (size) await showPart(window, size);
   const { data } = await window.surface.send('Page.captureScreenshot', { format: type, quality });
-  await draw(window, 1);
+  if (size) await showPart(window, phonePage());
   return Buffer.from(data, 'base64');
 }

@@ -20,6 +20,7 @@ export interface PerformState {
   clock: Clock;
   unfilmed?: Clock;
   watch: boolean;
+  quick: boolean;
   phone?: PhoneTrack;
   window?: WindowTrack;
   viewport: [number, number];

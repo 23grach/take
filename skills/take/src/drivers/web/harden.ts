@@ -91,6 +91,10 @@ function answerLikeIPhone(): void {
   const claims = { platform: 'iPhone', vendor: 'Apple Computer, Inc.', maxTouchPoints: 5, standalone: false };
   for (const [name, value] of Object.entries(claims)) Object.defineProperty(Navigator.prototype, name, { configurable: true, enumerable: true, get: () => value });
   Object.defineProperty(window, 'outerHeight', { configurable: true, enumerable: true, get: () => screen.height });
+  addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData;
   delete (window as { chrome?: unknown }).chrome;
 }

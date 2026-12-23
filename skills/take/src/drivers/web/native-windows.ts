@@ -2,15 +2,18 @@ import type { Dialog } from 'playwright';
 import type { Device, Step } from '../../take/format.ts';
 import { describe } from './targets.ts';
 
-export type Picker = 'menu' | 'date' | 'time' | 'color' | 'file' | 'print' | 'listbox' | 'suggestions';
+type Picker = 'menu' | 'date' | 'time' | 'color' | 'file' | 'print' | 'listbox' | 'contextmenu';
+type Beside = 'suggestions' | 'bubble' | 'permission' | 'download';
+export type Control = Picker | Beside | 'tab';
 
 export type Native =
   | { kind: Picker }
+  | { kind: Beside }
   | { kind: 'dialog'; type: string; says: string }
-  | { kind: 'tab'; url: string };
+  | { kind: 'tab'; url?: string };
 
 export function watchNativeControls(): void {
-  const w = globalThis as unknown as { __takeWatchesControls?: true; __takeNative?: (kind: string) => void } & Window;
+  const w = globalThis as unknown as { __takeWatchesControls?: true; __takeNative?: (kind: string) => void } & typeof globalThis;
   if (w.__takeWatchesControls || typeof HTMLSelectElement === 'undefined') return;
   w.__takeWatchesControls = true;
   const kinds: Record<string, string> = { date: 'date', 'datetime-local': 'date', month: 'date', time: 'time', color: 'color' };
@@ -42,11 +45,37 @@ export function watchNativeControls(): void {
   addEventListener('click', (e) => {
     const field = fieldUnder(e);
     if (field instanceof HTMLInputElement && field.type === 'file' && !field.disabled) afterwards(() => !e.defaultPrevented && opened('file'));
+    const beside = (e.metaKey || e.ctrlKey || e.shiftKey) && e.composedPath().some((el) => el instanceof HTMLAnchorElement && el.href);
+    if (beside) afterwards(() => !e.defaultPrevented && opened('tab'));
   }, true);
   addEventListener('keydown', (e) => {
     const field = fieldUnder(e);
     if (field instanceof HTMLSelectElement && kindOf(field)) afterwards(() => field.matches(':open') && opened('menu'));
   }, true);
+  addEventListener('contextmenu', (e) => afterwards(() => !e.defaultPrevented && opened('contextmenu')), true);
+  let quietly = false;
+  for (const { prototype } of [HTMLFormElement, HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement]) {
+    const check = prototype.checkValidity;
+    prototype.checkValidity = function () {
+      quietly = true;
+      try {
+        return check.call(this);
+      } finally {
+        quietly = false;
+      }
+    };
+  }
+  addEventListener('invalid', (e) => {
+    if (!quietly) afterwards(() => !e.defaultPrevented && opened('bubble'));
+  }, true);
+  const permissions: [owner: object | undefined, ask: string][] = [[w.Geolocation?.prototype, 'getCurrentPosition'], [w.Geolocation?.prototype, 'watchPosition'], [w.MediaDevices?.prototype, 'getUserMedia'], [w.Notification, 'requestPermission']];
+  for (const [owner, name] of permissions as [Record<string, (...args: unknown[]) => unknown> | undefined, string][]) {
+    const ask = owner?.[name];
+    if (owner && ask) owner[name] = function (...args) {
+      opened('permission');
+      return ask.apply(this, args);
+    };
+  }
   w.print = () => void opened('print');
   for (const proto of [HTMLInputElement.prototype, HTMLSelectElement.prototype] as { showPicker?: (this: Element) => void }[]) {
     const show = proto.showPicker;
@@ -64,11 +93,13 @@ const PHONE_LIST: [what: string, instead: string] = ["the phone's own list of ch
 
 const PICKERS: Record<Picker, Partial<Record<Device, [what: string, instead: string]>>> = {
   menu: {
-    desktop: ["the browser's own list of choices", 'Choose from the keyboard instead, which opens no list: "press" steps with "Tab" until it has the focus, then a "type" step with the choice and no "target". Or film a menu the app draws itself'],
+    desktop: ["the browser's own list of choices", 'Choose from the keyboard instead, which opens no list: click its label (or "press" "Tab" until it has the focus), then a "type" step with the choice and no "target"'],
     phone: PHONE_LIST,
   },
   listbox: { phone: PHONE_LIST },
-  suggestions: {},
+  contextmenu: {
+    desktop: ["the browser's own right-click menu", 'Right-click something that opens a menu the app draws itself, or leave this step out'],
+  },
   date: {
     desktop: ["the browser's own calendar", 'Type the date instead: a "type" step with this target and the digits'],
     phone: ["the phone's own date picker", FROM_THE_START],
@@ -90,12 +121,14 @@ const PICKERS: Record<Picker, Partial<Record<Device, [what: string, instead: str
   },
 };
 
+type Covering = Exclude<Native, { kind: Beside }>;
+
 export const dialogShown = (dialog: Dialog): Native => ({ kind: 'dialog', type: dialog.type(), says: dialog.message().replace(/\s+/g, ' ').trim().slice(0, 120) });
 
-export function coversThePage(native: Native, step: Step | undefined, device: Device): boolean {
+export function coversThePage(native: Native, step: Step | undefined, device: Device): native is Covering {
   if (native.kind === 'dialog' || native.kind === 'tab') return true;
   const typesTheDate = device === 'desktop' && native.kind === 'date' && step?.do === 'type';
-  return !typesTheDate && !!PICKERS[native.kind][device];
+  return !typesTheDate && !isBeside(native) && !!PICKERS[native.kind][device];
 }
 
 function doer(step: Step): string {
@@ -103,25 +136,32 @@ function doer(step: Step): string {
   return step.do === 'press' ? `pressing ${step.key}` : 'the page';
 }
 
-const nameOf = (native: Native, device: Device): string => {
-  if (native.kind === 'tab') return `a new tab${/^https?:/.test(native.url) ? ` (${native.url})` : ''}`;
+const nameOf = (native: Covering, device: Device): string => {
+  if (native.kind === 'tab') return `a new window${native.url && /^https?:/.test(native.url) ? ` (${native.url})` : ''}`;
   if (native.kind !== 'dialog') return PICKERS[native.kind][device]![0];
   return native.type === 'beforeunload' ? "the browser's own question before leaving the page" : `the browser's own ${native.type} window${native.says ? ` ("${native.says}")` : ''}`;
 };
 
-function adviceFor(native: Native, byStep: boolean, device: Device): string {
-  const without = byStep ? 'Leave this step out, or film' : 'Film';
-  if (native.kind === 'tab') return 'Leave this step out and start the take on the address it opens, or use a link that opens in the same tab';
+function adviceFor(native: Covering, device: Device): string {
+  if (native.kind === 'tab') return 'Leave this step out and start the take on the address it opens; for signing in, use a saved login ("login" in "target")';
   if (native.kind !== 'dialog') return PICKERS[native.kind][device]![1];
-  return `${native.type === 'alert' ? '' : 'Take answered Cancel, so nothing happened. '}${without} the app with a dialog it draws itself`;
+  return `${native.type === 'alert' ? '' : 'Take answered Cancel, so nothing happened. '}Give the step that opens it "confirm": "ok", and Take answers OK without showing it`;
 }
 
-export function outsideThePage(native: Native, step: Step | undefined, device: Device): string {
+export function outsideThePage(native: Covering, step: Step | undefined, device: Device): string {
   const why = native.kind === 'tab' ? 'Take films one page' : "It isn't part of the page, so the video can't show it";
-  return `${step ? doer(step) : 'the page'} opened ${nameOf(native, device)}. ${why}. ${adviceFor(native, !!step, device)}`;
+  return `${step ? doer(step) : 'the page'} opened ${nameOf(native, device)}. ${why}. ${adviceFor(native, device)}`;
 }
 
-export const besideTheField = (native: Native): string | undefined =>
-  native.kind === 'suggestions' ? 'the field has a list of suggestions that the browser draws itself, so the video does not show it' : undefined;
+const BESIDE: Record<Beside, string> = {
+  suggestions: 'the field has a list of suggestions that the browser draws itself, so the video does not show it',
+  bubble: "the browser's own message about a field that isn't filled in right is not part of the page, so the video does not show it",
+  permission: 'the page asked to use the location, the camera, the microphone or notifications: the browser asks that outside the page, so the video does not show it, and Take answers no',
+  download: 'a file was downloaded: the browser shows that outside the page, so the video does not',
+};
 
-export const shownBefore = (native: Native, device: Device) => `the page opened ${nameOf(native, device)} before filming started, and Take closed it`;
+const isBeside = (native: Native): native is { kind: Beside } => native.kind in BESIDE;
+
+export const besideThePage = (native: Native): string | undefined => (isBeside(native) ? BESIDE[native.kind] : undefined);
+
+export const shownBefore = (native: Covering, device: Device) => `the page opened ${nameOf(native, device)} before filming started, and Take closed it`;

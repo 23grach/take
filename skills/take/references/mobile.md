@@ -11,6 +11,18 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 | "no keyboard", "text just appears" | `target.keyboard` → `false`. The keyboard shows by default. |
 | "no finger", "no cursor" | `"cursor": false`. Taps and scrolls stay; the finger isn't drawn. |
 
+## Gestures
+
+| The user says | Step |
+|---|---|
+| swipe the cards, the next photo | `scroll` with `"by": [300, 0]`: the row under it moves and snaps |
+| swipe a message to delete it | `drag` from its text to a point about 200 px to the left, at the same height, then `click` "Delete" |
+| pull to refresh | `drag` from the heading at the top to a point about 250 px lower |
+| pull the sheet up, close it | `drag` from its handle to a point `[x, y]` where it should end |
+| press and hold | `click` with `"hold": 800` |
+
+Points come from the rehearsal's pictures.
+
 ## What the phone shows
 
 The phone is drawn to match iOS 27 Safari with its bar at the bottom, so the video behaves the way the site does on an iPhone:
@@ -23,7 +35,7 @@ The phone is drawn to match iOS 27 Safari with its bar at the bottom, so the vid
 - Tapping a text field brings up Safari's keyboard with ↑, ↓ and ✓ above it, in English, or Russian when the typed text is Russian. The page moves up so the field sits above the keyboard, and a pinned header goes up with it until the keyboard is gone. A list with its own scroll doesn't move: to reach a field further down in it, swipe the list first (`scroll` with `by`).
 - The field chooses the keyboard and its return key, as in Safari: email, web address, phone, numbers, search, password. A sign-in form also gets Safari's "Passwords" row above the keys, and a field about a person (name, email, phone, address) gets AutoFill Contact. If a field shows plain letters where the user expects digits, the site doesn't ask for them (`inputmode`, `type`).
 - The keyboard stays down for read-only fields, `inputmode="none"`, date and time fields, and a field the page focuses by itself. Typing there stops the probe with the reason: tap the field first, or tap the page's own keys.
-- `press` takes only keys an iPhone has: a character, `Enter`, `Backspace`, `Space`. Instead of `Escape` tap the close button or the page beside it, instead of `Tab` tap the next field. To replace text, `press` `Backspace` once for each character, then `type` without a target.
+- `press` takes only keys an iPhone has: a character, `Enter`, `Backspace`, `Space`. Instead of `Escape` tap the close button or the page beside it, instead of `Tab` tap the next field. To replace text, `press` `Backspace` with `"times"`, once for each character, then `type` without a target.
 - A focused field gets Safari's blue ring, unless the site draws its own, and Safari's blue caret, unless the site colours it.
 - The glass and the keyboard are light, or dark with `target.appearance` set to `"dark"`.
 
@@ -31,7 +43,7 @@ The storyboard shows the same phone, bar and keyboard as the video. In the video
 
 ## Not part of the page
 
-A tap that opens the phone's own list of choices, date or time picker, file or print window, a confirm window or a new tab stops the take: the message names the element and what to do instead. Usually that is opening the page with the choice already made. A menu or calendar the site draws itself films as usual.
+A tap that opens the phone's own list of choices, date or time picker, file or print window or a second window stops the take: the message names the element and what to do instead. Usually that is opening the page with the choice already made. A menu or calendar the site draws itself films as usual.
 
 ## Typing speed
 

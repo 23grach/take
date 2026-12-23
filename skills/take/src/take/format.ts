@@ -27,14 +27,14 @@ interface Common {
 
 export type Step = Common &
   (
-    | { do: 'click'; target: Spot; clicks?: number }
+    | { do: 'click'; target: Spot; clicks?: number; hold?: number; button?: 'right'; with?: HeldKey[]; confirm?: 'ok' }
     | { do: 'hover'; target: Spot }
-    | { do: 'drag'; from: Spot; to: Spot }
+    | { do: 'drag'; from: Spot; to: Spot; confirm?: 'ok' }
     | { do: 'select'; text: string }
     | { do: 'type'; target?: Target; text: string; cps: number }
-    | { do: 'press'; key: string }
+    | { do: 'press'; key: string; times?: number; confirm?: 'ok' }
     | { do: 'scroll'; target: Target }
-    | { do: 'scroll'; by: [number, number] }
+    | { do: 'scroll'; by: [number, number]; with?: HeldKey[] }
     | { do: 'wait'; for: Condition; timeout: number; film?: false }
     | { do: 'hold'; ms: number }
     | { do: 'appearance'; to: Appearance }
@@ -43,6 +43,10 @@ export type Step = Common &
 export type SetupStep = Step & { optional?: true };
 
 const MAX_CLICKS = 20;
+const MAX_PRESSES = 50;
+
+const HELD_KEYS = ['Meta', 'Control', 'Alt', 'Shift'] as const;
+type HeldKey = (typeof HELD_KEYS)[number];
 
 const DEVICES = ['desktop', 'phone'] as const;
 export type Device = (typeof DEVICES)[number];
@@ -115,13 +119,13 @@ export const ACTIONS = ['click', 'hover', 'drag', 'select', 'type', 'press', 'sc
 export const STEP_COMMON = ['do', 'mark', 'waitFor', 'timeout', 'ms'] as const;
 export const SETUP_ONLY = ['optional'] as const;
 export const STEP_FIELDS = {
-  click: ['target', 'clicks'],
+  click: ['target', 'clicks', 'hold', 'button', 'with', 'confirm'],
   hover: ['target'],
-  drag: ['from', 'to'],
+  drag: ['from', 'to', 'confirm'],
   select: ['text'],
   type: ['target', 'text', 'cps'],
-  press: ['key'],
-  scroll: ['target', 'by'],
+  press: ['key', 'times', 'confirm'],
+  scroll: ['target', 'by', 'with'],
   wait: ['for', 'film'],
   hold: [],
   appearance: ['to'],
@@ -129,6 +133,15 @@ export const STEP_FIELDS = {
 export const TAKE_FIELDS = ['version', 'title', 'resolution', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'cursor', 'sound'] as const;
 export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard', 'locale'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
+
+const INSTEAD: Record<string, string> = {
+  tap: '"click"',
+  doubleclick: '"click" with "clicks": 2',
+  rightclick: '"click" with "button": "right"',
+  longpress: '"click" with "hold": 800',
+  swipe: '"scroll" with "by", or "drag" for something that follows the finger',
+  goto: '"click" on a link; the first page is target.url',
+};
 
 const appearanceChoice = () => APPEARANCES.map((a) => `"${a}"`).join(' or ');
 
@@ -144,8 +157,9 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
   if (!('do' in v)) return void c.fail(path, `missing "do" (one of ${ACTIONS.join(', ')})`);
   const action = v.do;
   if (!ACTIONS.includes(action as (typeof ACTIONS)[number])) {
+    const instead = INSTEAD[`${action}`.toLowerCase().replace(/[^a-z]/g, '')];
     const near = typeof action === 'string' ? closest(action, ACTIONS) : undefined;
-    return void c.fail(`${path}.do`, `unknown action ${show(action)}${near ? ` (did you mean "${near}"?)` : ''}; use one of ${ACTIONS.join(', ')}`);
+    return void c.fail(`${path}.do`, `unknown action ${show(action)}${instead ? `: that is ${instead}` : `${near ? ` (did you mean "${near}"?)` : ''}; use one of ${ACTIONS.join(', ')}`}`);
   }
   c.optText(v, 'mark', path);
   if (action !== 'hold' && 'ms' in v) c.positive(v, 'ms', path);
@@ -156,6 +170,10 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
   checkOptional(c, v, path, inSetup);
   c.onlyKeys(v, path, [...STEP_COMMON, ...SETUP_ONLY, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
 
+  if ('confirm' in v && v.confirm !== 'ok') c.fail(`${path}.confirm`, `can only be "ok" (the browser's own window that this step opens is answered OK and not shown), got ${show(v.confirm)}`);
+  if ('with' in v && !(Array.isArray(v.with) && v.with.length && v.with.every((key) => HELD_KEYS.includes(key)) && new Set(v.with).size === v.with.length))
+    c.fail(`${path}.with`, `must be a list of the keys held down meanwhile: "Meta" (⌘), "Control", "Alt" (⌥) or "Shift", e.g. ["Meta"], got ${show(v.with)}`);
+
   switch (action) {
     case 'click':
     case 'hover':
@@ -163,6 +181,9 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
       else c.spot(v.target, `${path}.target`);
       if ('clicks' in v && !(Number.isInteger(v.clicks) && (v.clicks as number) >= 2 && (v.clicks as number) <= MAX_CLICKS))
         c.fail(`${path}.clicks`, `must be a whole number from 2 to ${MAX_CLICKS}: 2 double-clicks (selects a word), 3 triple-clicks (selects a line), more clicks that many times in quick succession, got ${show(v.clicks)}`);
+      if ('button' in v && v.button !== 'right') c.fail(`${path}.button`, `can only be "right" (a right-click); leave it out for the usual one, got ${show(v.button)}`);
+      if ('hold' in v) c.positive(v, 'hold', path);
+      if ('hold' in v && 'clicks' in v) c.fail(path, 'give "clicks" (several quick ones) or "hold" (one, held down for that many milliseconds), not both');
       break;
     case 'drag':
       for (const k of ['from', 'to']) {
@@ -185,6 +206,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
       const key = c.text(v, 'key', path);
       const bad = key === undefined ? undefined : keyProblem(key);
       if (bad) c.fail(`${path}.key`, bad);
+      if ('times' in v && !(Number.isInteger(v.times) && (v.times as number) >= 2 && (v.times as number) <= MAX_PRESSES)) c.fail(`${path}.times`, `must be a whole number from 2 to ${MAX_PRESSES}: how many times the key is pressed in a row, got ${show(v.times)}`);
       break;
     }
     case 'scroll':
@@ -192,6 +214,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
       else if ('target' in v) c.target(v.target, `${path}.target`);
       else if (!Array.isArray(v.by) || v.by.length !== 2 || !v.by.every((n) => typeof n === 'number' && Number.isFinite(n)))
         c.fail(`${path}.by`, `must be [x, y] in pixels, e.g. [0, 600], got ${show(v.by)}`);
+      if ('with' in v && 'target' in v) c.fail(`${path}.with`, 'goes with "by": holding a key while the wheel turns, as to zoom a canvas');
       break;
     case 'wait':
       if (!('for' in v)) c.fail(path, 'missing "for" (what to wait for)');
@@ -285,6 +308,8 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
       list.forEach((s, i) => {
         if (s.do === 'hover') c.fail(`${name}[${i}].do`, 'a phone has no hover: tap the element ("click") or leave the step out');
         if (s.do === 'select') c.fail(`${name}[${i}].do`, "selecting text works on desktop only: it drags a mouse across the words, and Take doesn't draw the iPhone's selection handles. Leave the step out, or film it on desktop");
+        if ('with' in s) c.fail(`${name}[${i}].with`, 'a phone has no keys to hold down; leave it out');
+        if ('button' in s) c.fail(`${name}[${i}].button`, 'a phone has no right button: press and hold instead ("hold": 800), or leave it out');
         const noKey = s.do === 'press' && !keyProblem(s.key) && phoneKeyProblem(s.key);
         if (noKey) c.fail(`${name}[${i}].key`, noKey);
         if (s.do === 'appearance' && name === 'steps') c.fail(`${name}[${i}].do`, 'switching light and dark mid-video works on desktop only for now; on a phone, set target.appearance for the whole video');

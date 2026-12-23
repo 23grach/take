@@ -2,15 +2,17 @@ import { DEFAULTS, type Condition, type Step } from '../../take/format.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
 import { addNote, type StepLog } from './events.ts';
 import type { Clock } from './clock.ts';
+import type { Point } from './geometry.ts';
 import { PACING, frames, typingSchedule } from './pacing.ts';
 import { fieldInFocus } from './phone-field.ts';
 import { idle, keyboardUp, tick, wait, type PerformState } from './perform-state.ts';
-import { clickAt, moveTo } from './pointer.ts';
+import { elementAt, focusedElement, withHelpers } from './page-function.ts';
+import { clickAt, holding, moveTo } from './pointer.ts';
 import { selectText } from './select.ts';
 import { noteCover, park } from './surface.ts';
 import { scrollToSee } from './bring-into-view.ts';
 import { boxOf, click, drag, find, travel } from './reach-target.ts';
-import { scroll } from './scroll.ts';
+import { onScreen, scroll } from './scroll.ts';
 import { describe, describeCondition, holds } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
@@ -49,6 +51,8 @@ function afterTheText(el: Element) {
   else getSelection()?.modify('move', 'forward', field instanceof HTMLInputElement ? 'lineboundary' : 'documentboundary');
 }
 
+const listInFocus = withHelpers(() => focusedElement()?.localName === 'select', focusedElement);
+
 async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, log: StepLog, length: number | undefined) {
   const { page, clock } = s;
   if (step.target) {
@@ -58,11 +62,11 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
   }
   if (s.phone) await keyboardUp(s, s.phone, step.target);
   if (step.target) await wait(s, PACING.settle);
-  if ((await fieldInFocus(page).catch(() => null)) === null)
+  if ((await fieldInFocus(page).catch(() => null)) === null && !(await page.evaluate(listInFocus).catch(() => false)))
     log.note = 'no text field had focus when typing started, so the keys went to the page itself (an app may take them as shortcuts): check the picture, and click or open the field first';
   const f0 = clock.frame;
   const chars = [...step.text].length;
-  let cps = step.cps;
+  let cps = s.quick ? PACING.quick.cps : step.cps;
   if (length !== undefined && chars > 1) {
     const room = Math.max(1, length - (s.clock.frame - log.start) - frames(PACING.gap));
     const { min, max } = PACING.fittedTyping;
@@ -77,10 +81,32 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
   await tick(s);
 }
 
+async function pressKey(s: PerformState, { key, times = 1 }: Extract<Step, { do: 'press' }>, left?: () => number) {
+  const apart = Math.max(PACING.repeat, left ? left() / times : 0);
+  for (let n = 1; n <= times; n++) {
+    if (n > 1) await wait(s, apart);
+    s.events.push({ frame: s.clock.frame, type: 'key', key });
+    await s.page.keyboard.press(asPressed(key)).catch((e: Error) => {
+      const unknown = /Unknown key: "([^"]*)"/.exec(e.message)?.[1];
+      throw unknown === undefined ? e : new TakeError(s.current, `unknown key "${unknown}" in "${key}"; use the browser's key names, e.g. Meta, Control, Alt, Shift, Enter, Escape`);
+    });
+  }
+  await tick(s);
+}
+
+const titleAt = withHelpers(([x, y]: Point) => elementAt(x, y)?.closest('[title]')?.getAttribute('title') ?? '', elementAt);
+
+async function noteTitle(s: PerformState, log: StepLog) {
+  const title = await s.page.evaluate(titleAt, s.pointer).catch(() => '');
+  if (title) addNote(log, `the browser's own tooltip here ("${title.slice(0, 60)}") is not part of the page, so the video does not show it`);
+}
+
 async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>, log: StepLog, length: number | undefined) {
   const room = length === undefined ? 0 : Math.max(0, length - (s.clock.frame - log.start) - frames(PACING.gap));
   if ('by' in step) {
-    if (!(await scroll(s, step.by, { room })))
+    const here = step.with && { place: { at: s.pointer, view: onScreen(s) } };
+    const moved = await holding(s, step.with, 'scroll', () => scroll(s, step.by, { room, ...here }));
+    if (!moved && !step.with)
       addNote(log, s.eventLog.focus ? 'nothing scrolled: a component video keeps the page still, and no list in the component scrolls that way' : "the page didn't scroll (fine if something under the pointer was meant to, like a map; otherwise the page may be locked, e.g. by an open menu)");
     return;
   }
@@ -97,13 +123,14 @@ export async function runStep(s: PerformState, step: Step, log: StepLog, held: b
   const heldBefore = !!step.waitFor && (await holds(s.page, step.waitFor));
   switch (step.do) {
     case 'click':
-      log.target = Array.isArray(step.target) ? await clickAt(s, step.target, step.clicks, left) : await click(s, await find(s, step.target), step.target, step.clicks, left);
+      log.target = Array.isArray(step.target) ? await clickAt(s, step.target, step, left) : await click(s, await find(s, step.target), step.target, step, left);
       break;
     case 'hover':
       if (Array.isArray(step.target)) {
         const point = step.target;
         await moveTo(s, async () => point);
       } else log.target = await travel(s, await find(s, step.target), step.target);
+      await noteTitle(s, log);
       break;
     case 'drag':
       log.target = await drag(s, step.from, step.to, left);
@@ -116,12 +143,7 @@ export async function runStep(s: PerformState, step: Step, log: StepLog, held: b
       break;
     case 'press':
       if (s.phone) await keyboardUp(s, s.phone, undefined);
-      s.events.push({ frame: s.clock.frame, type: 'key', key: step.key });
-      await s.page.keyboard.press(asPressed(step.key)).catch((e: Error) => {
-        const unknown = /Unknown key: "([^"]*)"/.exec(e.message)?.[1];
-        throw unknown === undefined ? e : new TakeError(s.current, `unknown key "${unknown}" in "${step.key}"; use the browser's key names, e.g. Meta, Control, Alt, Shift, Enter, Escape`);
-      });
-      await tick(s);
+      await pressKey(s, step, left);
       break;
     case 'scroll':
       await scrollStep(s, step, log, length);

@@ -1,5 +1,7 @@
 import type { BrowserContext, CDPSession, Page, Request } from 'playwright';
-import { dialogShown, watchNativeControls, type Native, type Picker } from './native-windows.ts';
+import type { Step } from '../../take/format.ts';
+import { dialogShown, watchNativeControls, type Control, type Native } from './native-windows.ts';
+import { openInThisTab } from './new-tabs.ts';
 import { onUnanswered } from './new-document.ts';
 import { PACING } from './pacing.ts';
 import { brokenScreen, ownError, recovered } from './page-errors.ts';
@@ -14,6 +16,7 @@ interface PageWatch {
   thrown: Thrown[];
   thrownBefore: number;
   native: Native[];
+  confirming?: { step: string; answered: boolean };
   notes: string[];
   pending: Set<Request>;
   gaveUp?: string;
@@ -36,12 +39,25 @@ export function watchOf(page: Page): PageWatch {
   });
   for (const over of ['requestfinished', 'requestfailed'] as const) page.on(over as 'requestfinished', (r) => watch.pending.delete(r));
   page.on('dialog', (dialog) => {
+    if (watch.confirming) {
+      watch.confirming.answered = true;
+      return void dialog.accept(dialog.defaultValue()).catch(() => {});
+    }
     watch.native.push(dialogShown(dialog));
     void dialog.dismiss().catch(() => {});
   });
   page.on('filechooser', () => watch.native.push({ kind: 'file' }));
+  page.on('download', () => watch.native.push({ kind: 'download' }));
   page.on('popup', (tab) => void tab.close().catch(() => {}));
   return watch;
+}
+
+export function confirmDuring(watch: PageWatch, step?: Step, name = ''): void {
+  const { confirming: last } = watch;
+  const asks = !!step && 'confirm' in step && !!step.confirm;
+  if (last && !last.answered && (asks || !step)) watch.notes.push(`${last.step}: no window opened, so its "confirm" did nothing`);
+  if (asks) watch.confirming = { step: name, answered: false };
+  else if (last?.answered || !step) watch.confirming = undefined;
 }
 
 const passMessage = () =>
@@ -53,8 +69,9 @@ const passMessage = () =>
 
 export async function watchNative(context: BrowserContext, page: Page): Promise<void> {
   const watch = watchOf(page);
-  await context.exposeBinding('__takeNative', (_, kind: Picker) => void watch.native.push({ kind }));
+  await context.exposeBinding('__takeNative', (_, kind: Control) => void watch.native.push({ kind } as Native));
   await context.addInitScript(watchNativeControls);
+  await context.addInitScript(openInThisTab);
   const session = await context.newCDPSession(page);
   await watchTabs(page, session);
   onUnanswered(page, {

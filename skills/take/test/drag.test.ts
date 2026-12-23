@@ -1,8 +1,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
+import { record } from '../src/drivers/web/record.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { fastClock, servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
@@ -144,4 +148,31 @@ test('drag points are checked against the page size', () => {
   assert.ok(errors.some((e) => e.startsWith('steps[1].from: must be an object')), errors.join('\n'));
   assert.ok(errors.some((e) => e.startsWith('steps[1].to: must be a target such as')), errors.join('\n'));
   assert.ok(errors.some((e) => e.startsWith('steps[2]: missing "from"')), errors.join('\n'));
+});
+
+test('a finger is where the page sees it in every frame of a recording, so a sheet follows it', async () => {
+  let seen = '';
+  const site = await servePage((req, res) => {
+    if (req.url!.startsWith('/seen?')) seen = decodeURIComponent(req.url!.slice(6));
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><meta name="viewport" content="width=device-width"><div role="button" aria-label="Sheet" style="position:fixed;left:0;right:0;bottom:0;height:120px;background:#eee;touch-action:none"></div><script>
+      const sheet = document.querySelector('div'); const all = [];
+      for (const type of ['pointerdown', 'pointermove']) sheet.addEventListener(type, (e) => all.push([e.clientY, e.screenY, e.movementY]));
+      sheet.addEventListener('pointerup', () => fetch('/seen?' + encodeURIComponent(JSON.stringify(all))));
+    </script>`);
+  });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'take-finger-'));
+  try {
+    const take = validTake({ version: 0, title: 'Sheet', target: { kind: 'web', device: 'phone', url: site.url }, loop: 'none', steps: [{ do: 'drag', from: { role: 'button', name: 'Sheet' }, to: [200, 200] }, { do: 'hold', ms: 200 }] });
+    const { events } = await record(take, { out: path.join(out, 'capture') });
+    const [from] = events.events.flatMap((e) => (e.type === 'down' ? [e.y] : []));
+    const finger: [number, number, number][] = JSON.parse(seen);
+    assert.ok(finger.length > 30, `${finger.length}`);
+    assert.ok(Math.abs(finger[0][0] - from) < 1 && Math.abs(finger.at(-1)![0] - 200) < 1, `${finger[0]} ${finger.at(-1)}`);
+    assert.ok(finger.every(([y], i) => !i || y <= finger[i - 1][0]), 'it never jumps back');
+    assert.ok(finger.every(([y, screen]) => y === screen));
+    assert.ok(Math.abs(finger.reduce((sum, [, , moved]) => sum + moved, 0) - (200 - from)) < 3);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+    await site.close();
+  }
 });
