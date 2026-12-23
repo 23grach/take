@@ -1,53 +1,57 @@
 import type { Point } from './geometry.ts';
-import { PACING } from './pacing.ts';
-import { shown, wait, type PerformState } from './perform-state.ts';
+import { PACING, frames } from './pacing.ts';
+import { withHelpers } from './page-function.ts';
+import { idle, shown, wait, type PerformState } from './perform-state.ts';
 import { followPath, moveTo, press, release } from './pointer.ts';
+import { rootsIn } from './roots.ts';
 import { scroll } from './scroll.ts';
 import { TakeError } from './take-error.ts';
 
 type Found = { points: Point[] } | { count: number } | null;
 
-function phrasePoints(text: string): Found {
+function phrasePoints(text: string, anyCase: boolean): Found {
   const groups: Point[][] = [];
-  const parts: { n: Text; start: number }[] = [];
+  const alike = (t: string) => (anyCase ? t.toLowerCase() : t);
+  const chars: { node: Text; at: number }[] = [];
   let all = '';
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let node: Node | null;
-  while ((node = walker.nextNode())) {
-    const parent = (node as Text).parentElement;
-    if (!parent || parent.closest('script, style, noscript, textarea')) continue;
-    parts.push({ n: node as Text, start: all.length });
-    all += node.textContent ?? '';
-  }
-  const locate = (index: number) => {
-    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].start <= index) return parts[i];
-    return null;
+  const add = (char: string, node: Text, at: number) => {
+    all += char;
+    chars.push({ node, at });
   };
-  const pointsOf = (rects: { left: number; right: number; top: number; height: number }[]): Point[] => {
-    const points: Point[] = [];
-    rects.forEach((r, i) => {
-      const y = r.top + r.height / 2;
-      const x0 = i === 0 ? r.left - 1 : r.left;
-      const x1 = r.right + (i === rects.length - 1 ? 1 : 0);
-      points.push([x0, y]);
-      points.push([x1, y]);
-    });
-    return points;
+  const blockOf = (el: Element | null) => {
+    while (el && getComputedStyle(el).display.startsWith('inline')) el = el.parentElement;
+    return el;
   };
-  let from = 0;
-  while (from <= all.length) {
-    const at = all.indexOf(text, from);
-    if (at < 0) break;
-    const start = locate(at);
-    const end = locate(at + text.length);
-    if (start && end) {
-      const range = document.createRange();
-      range.setStart(start.n, at - start.start);
-      range.setEnd(end.n, at + text.length - end.start);
-      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
-      if (rects.length) groups.push(pointsOf(rects));
+  for (const root of rootsIn(document)) {
+    if (root !== document && !(root instanceof ShadowRoot)) continue;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let block: Element | null = null;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const parent = node.parentElement;
+      if (parent?.closest('script, style, noscript, textarea')) continue;
+      const nowIn = blockOf(parent);
+      if (nowIn !== block && all && !all.endsWith(' ')) add(' ', node, 0);
+      block = nowIn;
+      [...node.data].reduce((at, char) => {
+        if (!/\s/.test(char)) add(alike(char).slice(0, char.length), node!, at);
+        else if (!all.endsWith(' ')) add(' ', node!, at);
+        return at + char.length;
+      }, 0);
     }
-    from = at + Math.max(1, text.length);
+  }
+  text = alike(text).replace(/\s+/g, ' ').trim();
+  const pointsOf = (rects: DOMRect[]): Point[] =>
+    rects.flatMap((r, i): Point[] => {
+      const y = r.top + r.height / 2;
+      return [[i === 0 ? r.left - 1 : r.left, y], [r.right + (i === rects.length - 1 ? 1 : 0), y]];
+    });
+  for (let at = all.indexOf(text); at >= 0; at = all.indexOf(text, at + text.length)) {
+    const [start, end] = [chars[at], chars[at + text.length - 1]];
+    const range = document.createRange();
+    range.setStart(start.node, start.at);
+    range.setEnd(end.node, end.at + 1);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+    if (rects.length && start.node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) !== false) groups.push(pointsOf(rects));
   }
   const textual = new Set(['text', 'search', 'email', 'url', 'tel', 'number', '']);
   for (const el of document.querySelectorAll('input, textarea')) {
@@ -96,26 +100,33 @@ function phrasePoints(text: string): Found {
   return { points: groups[0] };
 }
 
+const phraseIn = withHelpers(({ text, anyCase }: { text: string; anyCase: boolean }) => phrasePoints(text, anyCase), phrasePoints, rootsIn);
+
 async function findPhrase(s: PerformState, text: string): Promise<Point[]> {
-  const found = await s.page.evaluate(phrasePoints, text);
-  if (!found) throw new TakeError(s.current, `can't find the text "${text}"`);
-  if ('count' in found) throw new TakeError(s.current, `${found.count} places show "${text}"; quote a longer piece that appears once`);
-  return found.points;
+  const give = s.clock.frame + frames(PACING.find);
+  for (;;) {
+    const found = (await s.page.evaluate(phraseIn, { text, anyCase: false })) ?? (await s.page.evaluate(phraseIn, { text, anyCase: true }));
+    if (found && 'points' in found) return found.points;
+    if (s.clock.frame >= give) throw new TakeError(s.current, found ? `${found.count} places show "${text}"; quote a longer piece that appears once` : `can't find the text "${text}" (looked for ${PACING.find / 1000} s)`);
+    await idle(s);
+  }
 }
 
-function chosen(page: PerformState['page']): Promise<string> {
-  return page.evaluate(() => {
-    const el = document.activeElement;
+const chosen = (s: PerformState) =>
+  s.page.evaluate(() => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
     return getSelection()?.toString() ?? '';
   });
-}
+
+const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export async function selectText(s: PerformState, text: string): Promise<void> {
   let points = await findPhrase(s, text);
   const [lo, hi] = shown(s);
   if (points[0][1] < lo + 8 || points[0][1] > hi - 8) {
-    await scroll(s, 0, Math.round(points[0][1] - (lo + hi) / 2));
+    await scroll(s, [0, Math.round(points[0][1] - (lo + hi) / 2)]);
     points = await findPhrase(s, text);
   }
   const start = points[0];
@@ -126,6 +137,6 @@ export async function selectText(s: PerformState, text: string): Promise<void> {
   await wait(s, PACING.drag.grip);
   await release(s);
   await wait(s, PACING.settle);
-  const got = await chosen(s.page);
-  if (got !== text) throw new TakeError(s.current, got ? `the drag selected "${got.slice(0, 60)}"` : `the drag didn't select "${text}"`);
+  const got = await chosen(s);
+  if (plain(got) !== plain(text)) throw new TakeError(s.current, got ? `the drag selected "${got.slice(0, 60)}"` : `the drag didn't select "${text}"`);
 }

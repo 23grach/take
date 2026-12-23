@@ -145,7 +145,9 @@ export async function perform(page: Page, take: Take, clock: Clock, options: Per
   } catch (e) {
     const { gaveUp, native } = watchOf(page);
     if (gaveUp) throw new TakeError(s.current, gaveUp);
-    throw e instanceof TakeError ? new TakeError(s.current, native.length ? e.reason : afterError(page, e.reason)) : e;
+    if (e instanceof TakeError) throw new TakeError(s.current, native.length ? e.reason : afterError(page, e.reason));
+    const badSelector = /while parsing (?:css )?selector "(.*)"/.exec((e as Error).message)?.[1] ?? /: '(.*)' is not a valid selector/.exec((e as Error).message)?.[1];
+    throw badSelector === undefined ? e : new TakeError(s.current, `the browser can't read the "css" ${JSON.stringify(badSelector)}: check its brackets and quotes`);
   } finally {
     page.off('request', onRequest);
     reloads.stop();

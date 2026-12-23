@@ -1,18 +1,12 @@
 import type { Box } from './events.ts';
-import { PACING } from './pacing.ts';
 
 export type Point = [number, number];
 export type Span = [number, number];
+export type Edges = [left: number, top: number, right: number, bottom: number];
 
 export const round = (n: number) => Math.round(n * 10) / 10;
 
 export const center = (b: Box): Point => [b.x + b.width / 2, b.y + b.height / 2];
-
-export const belowLabel = (b: Box): Point => {
-  const { right, down, maxRight, maxDown } = PACING.aim;
-  const [x, y] = center(b);
-  return [x + Math.min(b.width * right, maxRight), y + Math.min(b.height * down, maxDown)];
-};
 
 export const fits = (start: number, size: number, [lo, hi]: Span) =>
   size <= hi - lo ? start >= lo - 2 && start + size <= hi + 2 : start + size / 2 >= lo && start + size / 2 <= hi;

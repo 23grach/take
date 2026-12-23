@@ -12,6 +12,7 @@ import { stopIfGaveUp } from './page-watch.ts';
 import type { Box, CAPTURE_FORMAT } from './events.ts';
 import { clipToViewport } from './focus.ts';
 import { stepPictures, watchPictures } from './pictures.ts';
+import { withHelpers } from './page-function.ts';
 import { rootsIn } from './roots.ts';
 import { hasSafariWindow, photograph, UPRIGHT } from './safari-window.ts';
 import type { SoundCatcher } from './sound.ts';
@@ -157,8 +158,10 @@ function advance(ms: number, startNew: boolean, roots: (Document | ShadowRoot)[]
   }
 }
 
+const advanceAll = withHelpers(([ms, startNew]: [number, boolean]) => advance(ms, startNew, rootsIn(document)), advance, rootsIn);
+
 export const stepAnimations = (page: Page, ms: number, startNew: boolean) =>
-  acrossReload(page, () => inEveryOrigin(page, (frame) => frame.evaluate(`(() => { ${rootsIn}; (${advance})(${ms}, ${startNew}, rootsIn(document)); })()`)));
+  acrossReload(page, () => inEveryOrigin(page, (frame) => frame.evaluate(advanceAll, [ms, startNew] as [number, boolean])));
 
 const frozen = new WeakMap<Page, CDPSession>();
 

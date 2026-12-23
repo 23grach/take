@@ -2,11 +2,11 @@ import { round, type Point } from './geometry.ts';
 import { PACING, clickGaps, dragMs, frames, spring, travelMs } from './pacing.ts';
 import { tick, wait, type PerformState } from './perform-state.ts';
 
-export async function moveTo(s: PerformState, to: () => Promise<Point>, { drag = false } = {}): Promise<void> {
+export async function moveTo(s: PerformState, to: () => Promise<Point>, { drag = false, atLeast = 0 } = {}): Promise<void> {
   const from = s.pointer;
   let dest = await to();
   const dist = Math.hypot(dest[0] - from[0], dest[1] - from[1]);
-  const n = frames(drag ? dragMs(dist) : travelMs(dist));
+  const n = Math.max(atLeast, frames(drag ? dragMs(dist) : travelMs(dist)));
   const arc = drag ? PACING.drag.arc : PACING.arc;
   const f0 = s.clock.frame;
   for (;;) {

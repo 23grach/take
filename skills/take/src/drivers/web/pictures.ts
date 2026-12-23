@@ -2,6 +2,7 @@ import type { CDPSession, Page, Response } from 'playwright';
 import type { Box } from './events.ts';
 import { acrossReload } from './new-document.ts';
 import { watchOf } from './page-watch.ts';
+import { withHelpers } from './page-function.ts';
 import { rootsIn } from './roots.ts';
 
 interface Animated {
@@ -159,6 +160,8 @@ async function source(url: string, picture: Animated, frame: number, drawn: Watc
   return picture.drawn.get(frame)!;
 }
 
+const showAll = withHelpers((list: Shown[]) => showPictures(list, rootsIn(document)), showPictures, rootsIn);
+
 export async function stepPictures(page: Page, ms: number): Promise<Box[]> {
   const seen = watched.get(page);
   if (!seen) return [];
@@ -170,7 +173,7 @@ export async function stepPictures(page: Page, ms: number): Promise<Box[]> {
     const frame = frameAt(picture, picture.elapsed ?? 0);
     return { url, now: await source(url, picture, frame, drawn), next: await source(url, picture, (frame + 1) % picture.ends.length, drawn) };
   }));
-  const shown = await acrossReload(page, () => page.evaluate<Awaited<ReturnType<typeof showPictures>>>(`(() => { ${rootsIn}; return (${showPictures})(${JSON.stringify(list)}, rootsIn(document)); })()`));
+  const shown = await acrossReload(page, () => page.evaluate(showAll, list));
   if (shown.newPage) for (const picture of animated.values()) picture.elapsed = undefined;
   for (const url of shown.seen) animated.get(url)!.elapsed ??= 0;
   for (const url of shown.failed) {

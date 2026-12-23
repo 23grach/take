@@ -9,7 +9,8 @@ import { idle, keyboardUp, tick, wait, type PerformState } from './perform-state
 import { clickAt, moveTo } from './pointer.ts';
 import { selectText } from './select.ts';
 import { noteCover, park } from './surface.ts';
-import { boxOf, click, drag, find, inView, toMiddle, travel } from './reach-target.ts';
+import { scrollToSee } from './bring-into-view.ts';
+import { boxOf, click, drag, find, travel } from './reach-target.ts';
 import { scroll } from './scroll.ts';
 import { describe, describeCondition, holds, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
@@ -46,9 +47,20 @@ async function until(s: PerformState, c: Condition, { timeout = DEFAULTS.timeout
   }
 }
 
+function afterTheText(el: Element) {
+  const field = (el.getRootNode() as Document | ShadowRoot).activeElement;
+  if (!field || getSelection()?.toString()) return;
+  if (field instanceof HTMLTextAreaElement) field.setSelectionRange(field.value.length, field.value.length);
+  else getSelection()?.modify('move', 'forward', field instanceof HTMLInputElement ? 'lineboundary' : 'documentboundary');
+}
+
 async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, log: StepLog, length: number | undefined) {
   const { page, clock } = s;
-  if (step.target) log.target = await click(s, await find(s, step.target), step.target);
+  if (step.target) {
+    const loc = await find(s, step.target);
+    log.target = await click(s, loc, step.target);
+    await loc.evaluate(afterTheText).catch(() => {});
+  }
   if (s.phone) await keyboardUp(s, s.phone, step.target);
   if (step.target) await wait(s, PACING.settle);
   if ((await fieldInFocus(page).catch(() => null)) === null)
@@ -73,30 +85,25 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
 async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>, log: StepLog, length: number | undefined) {
   const room = length === undefined ? 0 : Math.max(0, length - (s.clock.frame - log.start) - frames(PACING.gap));
   if ('by' in step) {
-    const at = () => s.page.evaluate(() => [scrollX, scrollY]).catch(() => [0, 0]);
-    const before = await at();
-    await scroll(s, ...step.by, room);
-    const after = await at();
-    if (before[0] === after[0] && before[1] === after[1])
-      log.note = "the page didn't scroll (fine if something under the pointer was meant to, like a map or a list; otherwise the page may be locked, e.g. by an open menu)";
+    if (!(await scroll(s, step.by, { room })))
+      addNote(log, "the page didn't scroll (fine if something under the pointer was meant to, like a map; otherwise the page may be locked, e.g. by an open menu)");
     return;
   }
   const loc = await find(s, step.target);
-  const box = await boxOf(s, loc, step.target);
-  if (!inView(s, box)) await scroll(s, 0, toMiddle(s, box), room);
-  else log.note = `nothing scrolled: ${describe(step.target)} is already on screen; scroll "by" a distance to move the page`;
+  const { seen, moved } = await scrollToSee(s, loc, room);
+  if (!seen || seen[2] - seen[0] < 2 || seen[3] - seen[1] < 2) throw new TakeError(s.current, `${describe(step.target)} can't be scrolled into view: nothing that holds it scrolls that far`);
+  if (!moved) addNote(log, `nothing scrolled: ${describe(step.target)} is already on screen; scroll "by" a distance to move the page`);
   log.target = await boxOf(s, loc, step.target);
 }
 
 export async function runStep(s: PerformState, step: Step, log: StepLog, held: boolean) {
   const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);
+  const left = length === undefined ? undefined : () => ((length - frames(PACING.gap) - (s.clock.frame - log.start)) * 1000) / s.clock.fps;
   const heldBefore = !!step.waitFor && (await holds(s.page, step.waitFor));
   switch (step.do) {
-    case 'click': {
-      const left = length === undefined ? undefined : () => ((length - frames(PACING.gap) - (s.clock.frame - log.start)) * 1000) / s.clock.fps;
+    case 'click':
       log.target = Array.isArray(step.target) ? await clickAt(s, step.target, step.clicks, left) : await click(s, await find(s, step.target), step.target, step.clicks, left);
       break;
-    }
     case 'hover':
       if (Array.isArray(step.target)) {
         const point = step.target;
@@ -104,7 +111,7 @@ export async function runStep(s: PerformState, step: Step, log: StepLog, held: b
       } else log.target = await travel(s, await find(s, step.target), step.target);
       break;
     case 'drag':
-      log.target = await drag(s, step.from, step.to);
+      log.target = await drag(s, step.from, step.to, left);
       break;
     case 'select':
       await selectText(s, step.text);

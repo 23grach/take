@@ -11,7 +11,7 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
     { "do": "hold", "ms": 1000 },
     { "do": "click", "target": { "role": "button", "name": "New project" }, "waitFor": { "visible": { "role": "dialog", "name": "New project" } } },
     { "do": "type", "target": { "label": "Name" }, "text": "Moodboard" },
-    { "do": "click", "target": { "role": "button", "name": "Create", "exact": true }, "waitFor": { "visible": { "role": "heading", "name": "Moodboard" } } },
+    { "do": "click", "target": { "role": "button", "name": "Create" }, "waitFor": { "visible": { "role": "heading", "name": "Moodboard" } } },
     { "do": "hold", "ms": 2000 }
   ]
 }
@@ -62,7 +62,7 @@ Take names from the outline, in this order:
 3. `{ "text": "…" }` for things that aren't controls (a card title).
 4. `{ "css": "…" }` only when the outline or a message offers it, or for a name with a live count.
 
-A name matches part of the element's name; add `"exact": true` when it's part of another name on the page (`Create` and `Create project`). A target must match exactly one visible element.
+A name matches part of the element's name; a full name wins over longer ones (`Create` next to `Create project`). A target must match exactly one visible element.
 
 ## Length
 

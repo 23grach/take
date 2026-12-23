@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { elementAt, withHelpers } from './page-function.ts';
 
 const CURSOR_KEYWORDS = [
   'default', 'pointer', 'text', 'vertical-text', 'crosshair', 'grab', 'grabbing', 'move', 'not-allowed', 'copy', 'alias',
@@ -24,22 +25,15 @@ export function keyword(css: string): CursorKeyword {
 
 type Raw = { css: string; field: boolean };
 
-async function rawAt(page: Page, [x, y]: [number, number]): Promise<Raw> {
-  return page.evaluate(([x, y]) => {
-    let el = document.elementFromPoint(x, y);
-    while (el?.shadowRoot) {
-      const inner = el.shadowRoot.elementFromPoint(x, y);
-      if (!inner || inner === el) break;
-      el = inner;
-    }
-    if (!el) return { css: 'default', field: false };
-    const css = getComputedStyle(el).cursor;
-    const f = el.closest('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], input');
-    const textual = ['text', 'search', 'email', 'url', 'tel', 'password', 'number', ''];
-    const field = !!f && !(f as HTMLInputElement).disabled && (!(f instanceof HTMLInputElement) || textual.includes(f.type));
-    return { css, field };
-  }, [x, y] as [number, number]);
-}
+const rawAt = withHelpers(([x, y]: [number, number]): Raw => {
+  const el = elementAt(x, y);
+  if (!el) return { css: 'default', field: false };
+  const css = getComputedStyle(el).cursor;
+  const f = el.closest('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], input');
+  const textual = ['text', 'search', 'email', 'url', 'tel', 'password', 'number', ''];
+  const field = !!f && !(f as HTMLInputElement).disabled && (!(f instanceof HTMLInputElement) || textual.includes(f.type));
+  return { css, field };
+}, elementAt);
 
 export function parseCursor(css: string): { images: { url: string; hotspot?: [number, number] }[]; keyword: string } {
   const images: { url: string; hotspot?: [number, number] }[] = [];
@@ -72,7 +66,7 @@ export function cursorReader(page: Page) {
   }
 
   return async function cursorAt(point: [number, number]): Promise<Cursor> {
-    const { css, field } = await rawAt(page, point);
+    const { css, field } = await page.evaluate(rawAt, point);
     const parsed = parseCursor(css);
     const fallback: CursorKeyword = parsed.keyword === 'auto' ? (field ? 'text' : 'default') : keyword(parsed.keyword);
     for (const img of parsed.images) {

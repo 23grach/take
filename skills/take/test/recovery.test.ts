@@ -177,8 +177,8 @@ test('a click that opens another page is logged with the frame it shows from', a
 
 test('names the matches when a target is ambiguous', async () => {
   assert.equal(
-    await failure('/twins', [{ do: 'click', target: { role: 'button', name: 'Create' } }]),
-    'step 1: 2 elements match button "Create" ("Create" on screen: { "css": "body > button:nth-of-type(1)" }, "Create project" on screen: { "css": "body > button:nth-of-type(2)" }); make the target more specific: the full name with "exact": true, or the "css" given for the one on screen',
+    await failure('/twins', [{ do: 'click', target: { role: 'button', name: 'Creat' } }]),
+    'step 1: 2 elements match button "Creat" ("Create" on screen: { "css": "body > button:nth-of-type(1)" }, "Create project" on screen: { "css": "body > button:nth-of-type(2)" }); make the target more specific: the full name with "exact": true, or the "css" given for the one on screen',
   );
 });
 

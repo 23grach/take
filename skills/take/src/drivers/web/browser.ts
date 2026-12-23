@@ -11,6 +11,7 @@ import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
 import { siteHost, readLogin, type SavedLogin } from './login.ts';
+import { showDraggedCards } from './drag-image.ts';
 import { focusLikeSafari } from './phone-field.ts';
 import { translateSheets } from './safari-css.ts';
 import { openSafariWindow, safariWindowArgs } from './safari-window.ts';
@@ -66,6 +67,7 @@ export async function launch({
   await applyHarden(context);
   if (phone) await actLikeIPhone(context, safari);
   if (phone) await focusLikeSafari(context);
+  else await showDraggedCards(context);
   return { browser, context, userAgent };
 }
 

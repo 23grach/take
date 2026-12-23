@@ -2,6 +2,7 @@ import type { Cursor } from './cursor.ts';
 import { addNote, type StepLog } from './events.ts';
 import type { Point } from './geometry.ts';
 import { travelMs } from './pacing.ts';
+import { elementAt, withHelpers } from './page-function.ts';
 import { moveTo } from './pointer.ts';
 import type { PerformState } from './perform-state.ts';
 import { showsNoCursor } from '../../take/format.ts';
@@ -49,8 +50,7 @@ function lookAt(arg: Look): { covered: boolean; spot: [number, number] | null } 
   const near = (px: number, py: number) => rects.some((r) => px > r.l - 48 && px < r.r + 48 && py > r.t - 48 && py < r.b + 48);
   const blocked = (px: number, py: number) => {
     if (overlaps(px, py, false) || near(px, py)) return true;
-    const el = document.elementFromPoint(px, py);
-    return !!el?.closest(interactive);
+    return !!elementAt(px, py)?.closest(interactive);
   };
   const covered = overlaps(x, y, warn);
   if (warn || (!overlaps(x, y, false) && !near(x, y))) return { covered, spot: null };
@@ -70,6 +70,8 @@ function lookAt(arg: Look): { covered: boolean; spot: [number, number] | null } 
   return { covered, spot: null };
 }
 
+const look = withHelpers(lookAt, elementAt);
+
 const aimed = (log: StepLog) => log.do === 'click' || log.do === 'hover' || log.do === 'drag' || log.do === 'type';
 
 function resting(s: PerformState, log: StepLog) {
@@ -78,7 +80,7 @@ function resting(s: PerformState, log: StepLog) {
 
 export async function park(s: PerformState, ms: number): Promise<void> {
   if (!s.watch || s.phone || showsNoCursor(s.take) || s.current !== s.take.steps.length - 1) return;
-  const read = await s.page.evaluate(lookAt, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: false }).catch(() => null);
+  const read = await s.page.evaluate(look, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: false }).catch(() => null);
   if (!read?.spot) return;
   const spot: Point = read.spot;
   if (travelMs(Math.hypot(spot[0] - s.pointer[0], spot[1] - s.pointer[1])) > ms) return;
@@ -87,7 +89,7 @@ export async function park(s: PerformState, ms: number): Promise<void> {
 
 export async function noteCover(s: PerformState, log: StepLog): Promise<void> {
   if (!resting(s, log)) return;
-  const read = await s.page.evaluate(lookAt, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: true }).catch(() => null);
+  const read = await s.page.evaluate(look, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: true }).catch(() => null);
   if (!read?.covered) return;
   (s.eventLog.covered ??= []).push(Math.max(0, s.clock.frame - 1));
   addNote(log, 'the cursor covers the words');

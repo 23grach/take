@@ -20,11 +20,6 @@ export function addPageStyle([id, css]: [string, string]): void {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets];
 }
 
-export function togglePageStyle([id, on]: [string, boolean]): void {
-  const sheet = (window as StyledWindow).__takeStyles?.get(id);
-  if (sheet) sheet.disabled = !on;
-}
-
 export function styleFocusedComponent(id: string): void {
   addEventListener('focusin', (e) => {
     const root = (e.composedPath()[0] as Node).getRootNode();
