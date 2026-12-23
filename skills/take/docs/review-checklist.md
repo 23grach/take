@@ -15,9 +15,11 @@ Open `probe/storyboard.jpg`.
 
 ## 2. Finished video (before delivering)
 
-Read the report from `take run` and open `out/<name>.contact.jpg`.
+Read the report from `take run` and open `out/<name>.contact.jpg`. The report ends with the script as recorded: lengths the user set should match.
 
-- **Every check passes** (✓), with two exceptions you explain instead of fixing: a doubled frame (⚠ in final videos) that is the site's own behaviour (it repeats at the same moment every time: content that vanishes in one frame, a picture popping in), and a ⚠ that you've looked at and found harmless. Anything else ✗ is fixed and recorded again, never delivered.
+- **Every check passes** (✓). A ✗ is fixed and recorded again, never delivered. A ⚠ is looked at: fix it, or tell the user why it's harmless.
+- **Motion never stalls** (`smoothness` line). A doubled frame is usually the site's own (content that vanishes in one frame, a picture popping in, a video in the page) and comes back at the same moment on every recording: deliver, and tell the user what it is. Record again, once, only when it looks like a recording glitch.
+- **The page doesn't flash.** After `⚠ the page loaded itself again …`, look at that moment. If it flashes, load the page once in `setup` with a `wait` for what the finished page shows, then record again.
 - **Each step looks like its rehearsal** (`rehearsal` line). A ⚠ there puts the rehearsal picture next to the video frame on the contact sheet: a panel, menu or map missing from the video is a broken recording, so record again and, if it repeats, tell the user; live content that changed (a rotating banner, a new headline) is fine. This check sees large areas only: also look at the frames yourself.
 - **The video opens on a finished page** (`opening` line). A ⚠ there means parts of the first picture were empty and filled in by themselves: name what the finished page shows in `ready` and record again.
 - **The frames along the top tell the story** in order, with no surprise screens (an error page, a login wall, an empty state).
