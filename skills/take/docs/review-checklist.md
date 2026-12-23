@@ -16,7 +16,7 @@ Open the contact sheet and read the report. A ✗ is fixed and recorded again, n
 
 - `smoothness`: a doubled frame is usually the site's own (a picture popping in, content that vanishes in one frame) and comes back at the same moment every time. Record again, once, only when it looks like a glitch.
 - `⚠ the page loaded itself again …`: look at that moment. If it flashes, load the page once in `setup` with a `wait` for what the finished page shows, then record again.
-- `rehearsal`: the contact sheet puts the rehearsal picture next to the video frame. A panel, a menu or a map missing from the video is a broken recording: record again and, if it repeats, tell the user. Live content that changed is fine.
+- `rehearsal`: for a step that looks different, the contact sheet puts the rehearsal picture next to the video frame. A panel, a menu or a map missing from the video is a broken recording: record again and, if it repeats, tell the user. Live content that changed is fine.
 - `opening`: name what the finished page shows in `ready` and record again.
 - `cursor`: the arrow sits on a label at those moments. The step before shows where the click landed; the closing hold already moves it away.
 - `stillness`: a long still stretch usually means a step waits too long.

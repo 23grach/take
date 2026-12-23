@@ -28,7 +28,7 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
 | The user says | Step |
 |---|---|
 | click, tap, open | `click` on its target |
-| hover "Share" | `hover`, only to show a tooltip or a hover state; a click already travels there |
+| hover "Share" | `hover`, only to show a tooltip or a hover state, or to move the cursor off something it covers; a click already travels there |
 | type "Moodboard" into Name | `type` with `target`; it clicks the field itself |
 | change Name to "Moodboard" (the field has text) | `click` the field, `press` `Meta+A`, then `type` without a target. On a phone, `press` `Backspace` with `"times"`, once for each character |
 | press Enter, Cmd+K, go down three results | `press` with `Enter`, `Escape`, `Meta+K`; `ArrowDown` with `"times": 3`. A shortcut draws its keys at the bottom of the frame |

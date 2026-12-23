@@ -71,7 +71,7 @@ If the video has to start in another state (a particular record, a setting on), 
 
 ## Changing a video later
 
-Change the take, then probe and run in one command (`take probe … && take run …`). "Run" alone is enough where the table says so.
+Change the take, then probe and run in one command (`take probe … && take run …`). A run that passes deletes the storyboard, so for a new video look at it before you run. "Run" alone is enough where the table says so.
 
 | The user asks | Change | |
 |---|---|---|
