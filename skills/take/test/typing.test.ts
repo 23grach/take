@@ -147,6 +147,14 @@ test('on a phone the caret is Safari\'s: 2 pt wide in the middle of the line, a 
       <input id="readonly" readonly value="Hx"><input id="big" value="Hx" style="font-size: 32px; padding: 0">` }));
     await phone.goto('http://phone.test/');
     const width = await phone.evaluate(() => { const c = new OffscreenCanvas(1, 1).getContext('2d')!; c.font = '17px system-ui'; return c.measureText('Hx').width; });
+    const fontHeight = await phone.evaluate(() => {
+      const letter = document.body.appendChild(document.createElement('span'));
+      letter.style.fontSize = '1000px';
+      letter.textContent = 'H';
+      const { height } = letter.getBoundingClientRect();
+      letter.remove();
+      return height / 1000;
+    });
     const caretIn = async (id: string) => {
       await phone.locator('#' + id).tap();
       await phone.keyboard.press('End');
@@ -156,11 +164,13 @@ test('on a phone the caret is Safari\'s: 2 pt wide in the middle of the line, a 
     await phone.evaluate(() => document.getElementById('plain')!.focus());
     assert.equal(await measurePhoneCaret(phone), null, 'a field focused by a script has no caret until it is tapped');
     const plain = (await caretIn('plain'))!;
-    near(plain.height, 21, 'height at 17 px, as measured in Safari');
+    near(plain.height, 17 * fontHeight + 1, 'height at 17 px');
     near(plain.x + 1, 10 + width, 'the caret stands on the end of the text');
     near(plain.y + plain.height / 2, 22, 'the middle of the line');
     assert.equal(plain.color, 'auto');
-    near((await caretIn('big'))!.height, 39, 'height at 32 px, as measured in Safari');
+    const big = (await caretIn('big'))!;
+    near(big.height, 32 * fontHeight + 1, 'height at 32 px');
+    if (process.platform === 'darwin') assert.deepEqual([plain, big].map((caret) => Math.round(caret.height)), [21, 39], "with Apple's font, as measured in Safari");
     assert.equal((await caretIn('coloured'))!.color, 'rgb(255, 0, 80)');
     assert.equal((await caretIn('black'))!.color, 'rgb(0, 0, 0)', 'a caret the site paints in the colour of the text');
     assert.equal((await caretIn('eased'))!.color, 'auto', 'a field that eases every change');
