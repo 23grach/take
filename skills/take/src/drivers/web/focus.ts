@@ -1,6 +1,7 @@
 import type { Locator, Page } from 'playwright-core';
 import { PAGE_LIMITS, type Focus, type Room, type Target } from '../../take/format.ts';
 import type { Box } from './events.ts';
+import { needsTint } from './ground.ts';
 import { withHelpers } from './page-function.ts';
 import { addPageStyle, type StyledWindow } from './page-style.ts';
 import { rootsIn } from './roots.ts';
@@ -11,6 +12,7 @@ import { TakeError } from './take-error.ts';
 export interface FocusTokens {
   size: [number, number];
   background: string;
+  tinted: string;
   maxZoom: number;
 }
 
@@ -35,9 +37,14 @@ export function clipToViewport(region: Box, [vw, vh]: [number, number]): Box {
 
 const ALONE = 'take-focus';
 
-const aloneOn = (light: string, dark: string) => `[data-take-off] { visibility: hidden !important; } :where([data-take-on]) { visibility: visible; }
+const aloneOn = ([light, dark]: string[], still: boolean) => `[data-take-off] { visibility: hidden !important; } :where([data-take-on]) { visibility: visible; }
 :where(html) { color-scheme: light dark; }
-html { background: light-dark(${light}, ${dark}) !important; box-sizing: content-box !important; width: 100% !important; padding: 100vh 100vw !important; }`;
+html { background: light-dark(${light}, ${dark}) !important; box-sizing: content-box !important; width: 100% !important; padding: 100vh 100vw !important; ${still ? 'transition: none !important; ' : ''}}`;
+
+function repaint([id, css]: [string, string]): string {
+  (window as StyledWindow).__takeStyles!.get(id)!.replaceSync(css);
+  return getComputedStyle(document.documentElement).backgroundColor;
+}
 
 function hideAllBut(element: Element, id: string): void {
   const opensLater = (el: Element) => {
@@ -84,6 +91,7 @@ export interface Framing {
   region: Box;
   element: Box;
   viewport: [number, number];
+  tinted: boolean;
 }
 
 async function theOne(page: Page, on: Target): Promise<Locator> {
@@ -100,7 +108,9 @@ async function theOne(page: Page, on: Target): Promise<Locator> {
 
 export async function isolate(page: Page, focus: Focus, viewport: [number, number], look: { light: FocusLook; dark: FocusLook }, grow: (viewport: [number, number]) => Promise<unknown>): Promise<Framing> {
   const found = await theOne(page, focus.on);
-  await page.evaluate(addPageStyle, [ALONE, aloneOn(look.light.background, look.dark.background)] as [string, string]);
+  const grounds = (tinted: boolean) => [look.light, look.dark].map((l) => (tinted ? l.tinted : l.background));
+  const paint = (tinted: boolean, still = true) => page.evaluate(repaint, [ALONE, aloneOn(grounds(tinted), still)] as [string, string]);
+  await page.evaluate(addPageStyle, [ALONE, aloneOn(grounds(false), false)] as [string, string]);
   await found.evaluate(filmAlone, ALONE);
   const placed = async () => {
     await found.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
@@ -120,7 +130,10 @@ export async function isolate(page: Page, focus: Focus, viewport: [number, numbe
   }
   const now = grown ? wanted : viewport;
   if (!fits(pageFor(element, now), now)) throw new TakeError(-1, `the component to film, ${describe(focus.on)}, is ${Math.round(element.width)}×${Math.round(element.height)}, larger than any page Take can film it on: film a smaller part of it`);
-  return { region: focusRegion(element, focus.room, look.light.size, look.light.maxZoom), element, viewport: now };
+  const tinted = await needsTint(page, element, now, paint);
+  await paint(tinted, true);
+  await paint(tinted, false);
+  return { region: focusRegion(element, focus.room, look.light.size, look.light.maxZoom), element, viewport: now, tinted };
 }
 
 type Edge = [top: number, right: number, bottom: number, left: number];

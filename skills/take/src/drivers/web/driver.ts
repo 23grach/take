@@ -93,7 +93,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     ...(frame ? { edges: frame.edges, history: frame.history } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
-    ...(focus ? { focus: focus.region } : {}),
+    ...(focus ? { focus: focus.region, ...(focus.tinted ? { tinted: true as const } : {}) } : {}),
   };
   return { ...s, eventLog };
 }

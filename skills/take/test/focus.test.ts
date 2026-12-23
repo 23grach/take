@@ -272,3 +272,37 @@ test('quick clicks given a length start slower and speed up to the fastest rhyth
   assert.ok(Math.abs(gaps.reduce((a, b) => a + b, 0) + 16 * PACING.multiClickPress - 3550) < 1, 'fills the time it is given');
   assert.deepEqual(clickGaps(16, 500), Array(15).fill(PACING.multiClickGap), 'too little time: the fastest rhythm throughout');
 });
+
+test('a component whose edges would vanish stands on grey, in the page and in the whole picture, and any other on white or black', async () => {
+  const kinds: Record<string, string> = {
+    white: '<div id="x" style="background:#fff">Report</div>',
+    glass: '<div id="x" style="background:#ffffff44;border:1px solid #fff8">Report</div>',
+    inside: '<div id="x" style="padding:20px"><div style="background:#fff;height:100%">Report</div></div>',
+    bordered: '<div id="x" style="background:#fff;border:1px solid #ddd">Report</div>',
+    shadowed: '<div id="x" style="background:#fff;box-shadow:0 2px 8px rgb(0 0 0 / .15)">Report</div>',
+    coloured: '<div id="x" style="background:#5b5bd6">Report</div>',
+    text: '<div id="x">Report</div>',
+    black: '<div id="x" style="background:#000;color:#fff">Report</div>',
+  };
+  const site = await servePage((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><style>html { transition: background 1s; } body { background: #eef; } #x { box-sizing: border-box; width: 240px; height: 160px; margin: 60px; border-radius: 16px; font: 16px system-ui; }</style>${kinds[req.url!.slice(1)] ?? ''}`));
+  try {
+    const cornerOf = async (kind: string, appearance: 'light' | 'dark') => {
+      const out = path.join(tmp, `ground-${kind}-${appearance}`);
+      const { shots } = await probe(validTake({ version: 0, title: kind, target: { kind: 'web', url: `${site.url}${kind}`, viewport: [480, 320], appearance, focus: { on: { css: '#x' } } }, steps: [{ do: 'hold', ms: 100 }] }), out);
+      return shots[0].around;
+    };
+    const grounds = Object.fromEntries(await Promise.all(Object.keys(kinds).map(async (kind) => [kind, await cornerOf(kind, 'light')])));
+    const [white, grey] = ['rgb(255, 255, 255)', 'rgb(235, 235, 235)'];
+    assert.deepEqual(grounds, { white: grey, glass: grey, inside: grey, bordered: white, shadowed: white, coloured: white, text: white, black: white });
+    assert.deepEqual([await cornerOf('black', 'dark'), await cornerOf('white', 'dark')], ['rgb(31, 31, 31)', 'rgb(0, 0, 0)']);
+
+    const take = path.join(tmp, 'on-grey.json');
+    fs.writeFileSync(take, JSON.stringify({ version: 0, title: 'On grey', target: { kind: 'web', url: `${site.url}white`, viewport: [480, 320], scale: 1, focus: { on: { css: '#x' }, room: [20, 200] } }, resolution: [960, 540], loop: 'none', steps: [{ do: 'hold', ms: 100 }] }));
+    const { video } = await run(take);
+    const row = execFileSync(ffmpegPath(), ['-v', 'error', '-i', video, '-frames:v', '1', '-vf', 'format=gray,crop=960:1:0:270', '-f', 'rawvideo', '-']);
+    for (const x of [2, 200, 757, 957]) assert.ok(Math.abs(row[x] - 235) <= 2, `${row[x]} at ${x}`);
+    assert.ok(row[320] >= 253, `the card itself is ${row[320]}`);
+  } finally {
+    await site.close();
+  }
+});

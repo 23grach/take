@@ -197,6 +197,7 @@ function sceneCss(theme: Theme, win: Window, box: Layout): string {
 interface Bare {
   size: [number, number];
   shows: Box;
+  tinted?: true;
 }
 
 const fullView = (box: Layout): Box => ({ x: 0, y: 0, width: box.width / box.k, height: box.height / box.k });
@@ -219,7 +220,7 @@ export function stageHtml(theme: Theme, address: string, box: Layout, cursors: R
   const { cursor } = theme;
   const looks: [string, Theme, Appearance][] = dark ? [['light', theme, 'light'], ['dark', dark, 'dark']] : [['only', theme, start]];
   const [W, H] = bare?.size ?? theme.stage.size;
-  const css = (t: Theme) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box) : bareSceneCss(t.stage.background, box, fullView(box)));
+  const css = (t: Theme) => (bare ? bareSceneCss(bare.tinted ? t.focus!.tinted : t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box) : bareSceneCss(t.stage.background, box, fullView(box)));
   const html = (look: string, t: Theme, seen: Appearance) => sceneHtml(look, bare || !t.window ? '' : barHtml(t, look, seen, box.width, themeDir, address));
   const keys = Object.keys(cursors);
   const face = (t: Theme, seen: Appearance) => {

@@ -133,7 +133,7 @@ async function composeIn(launching: Promise<Browser>, { capture, out, theme: the
   const themeDir = stage.phone ? stage.phoneDir : ownDir;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
-  const bare = stage.focus && { size: stage.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
+  const bare = stage.focus && { size: stage.size, tinted: log.tinted, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = stage.phone
     ? phoneStageHtml(theme, stage.phone, stage.glass, themeDir, stage.box, log.viewport, shown, stage.frame === 'safari')
     : log.appearances && base.dark
