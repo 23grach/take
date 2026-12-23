@@ -77,6 +77,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     device: take.target.device,
     frame: take.target.frame,
     viewport: take.target.viewport,
+    ...(take.resolution ? { resolution: take.resolution } : {}),
     scale: take.target.scale,
     frames: clock.frame,
     pointer: s.path,

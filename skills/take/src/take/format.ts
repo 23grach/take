@@ -1,6 +1,6 @@
 import { closest } from './closest.ts';
 import { Checks, isObj, show, type Obj } from './checks.ts';
-import { PLAIN_PHONE_SCALE, phonePage } from './phone-geometry.ts';
+import { phonePage } from './phone-geometry.ts';
 import { keyProblem, phoneKeyProblem } from './keys.ts';
 
 const TAKE_VERSION = 0;
@@ -64,7 +64,7 @@ export interface WebTarget {
   url: string;
   address?: string;
   viewport: [number, number];
-  scale: 1 | 1.5 | 2 | typeof PLAIN_PHONE_SCALE;
+  scale: number;
   login?: string;
   appearance?: Appearance;
   focus?: Focus;
@@ -76,7 +76,9 @@ export interface WebTarget {
 export interface Take {
   version: 0;
   title: string;
+  resolution?: [number, number];
   target: WebTarget;
+  given: { viewport: boolean; scale: boolean };
   theme: string;
   ready?: Condition[];
   setup?: SetupStep[];
@@ -101,6 +103,9 @@ export const DEFAULTS = {
   room: 48,
 };
 
+export const PAGE_LIMITS = [320, 3840] as const;
+const VIDEO_LIMITS = [240, 3840] as const;
+
 export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
 export const ACTIONS = ['click', 'hover', 'drag', 'select', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
@@ -118,7 +123,7 @@ export const STEP_FIELDS = {
   hold: [],
   appearance: ['to'],
 } satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
-export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'cursor', 'sound'] as const;
+export const TAKE_FIELDS = ['version', 'title', 'resolution', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'cursor', 'sound'] as const;
 export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard', 'locale'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
 
@@ -237,8 +242,8 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (address !== undefined && (typeof address !== 'string' || /^[a-z]+:\/\//i.test(address) || /\s/.test(address.trim())))
     c.fail('target.address', `must be the address as it should appear in the address bar, e.g. "boards.app" or "boards.app/projects" (no http://), got ${show(address)}`);
   const viewport = phone ? phonePage() : t.viewport ?? DEFAULTS.viewport;
-  if (!Array.isArray(viewport) || viewport.length !== 2 || !viewport.every((n) => Number.isInteger(n) && n >= 320 && n <= 3840))
-    c.fail('target.viewport', `must be [width, height] in whole pixels between 320 and 3840, e.g. [1440, 900], got ${show(t.viewport)}`);
+  if (!Array.isArray(viewport) || viewport.length !== 2 || !viewport.every((n) => Number.isInteger(n) && n >= PAGE_LIMITS[0] && n <= PAGE_LIMITS[1]))
+    c.fail('target.viewport', `must be [width, height] in whole pixels between ${PAGE_LIMITS.join(' and ')}, e.g. [1440, 900], got ${show(t.viewport)}`);
   const scale = t.scale ?? DEFAULTS.scale;
   if (scale !== 1 && scale !== 1.5 && scale !== 2) c.fail('target.scale', `must be 1, 1.5 or 2, got ${show(t.scale)}`);
   const login = t.login;
@@ -260,7 +265,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
     url: url ?? '',
     ...(typeof address === 'string' ? { address: address.trim() } : {}),
     viewport: viewport as [number, number],
-    scale: scale as 1 | 1.5 | 2,
+    scale: scale as number,
     ...(typeof login === 'string' ? { login } : {}),
     ...(appearance !== undefined ? { appearance: appearance as Appearance } : {}),
     ...(focus ? { focus } : {}),
@@ -282,12 +287,6 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
   if (web?.focus)
     steps.forEach((s, i) => s.do === 'scroll' && c.fail(`steps[${i}].do`, 'a component video keeps the camera still on the component, and scrolling would move it out of the picture; leave the scroll out (Take scrolls the component into view before filming)'));
   setup.forEach((s, i) => s.do === 'appearance' && c.fail(`setup[${i}].do`, 'setup isn\'t filmed, so a switch there only changes how the video starts: set target.appearance instead'));
-
-  if (web && Array.isArray(web.viewport)) {
-    const [w, h] = web.viewport;
-    for (const [path, [x, y]] of c.points)
-      if (x < 0 || y < 0 || x > w || y > h) c.fail(path, `point [${x}, ${y}] is outside the ${w}×${h} page`);
-  }
 
   const marks = steps.map((s) => s.mark).filter((m): m is string => !!m);
   for (const m of new Set(marks.filter((m, i) => marks.indexOf(m) !== i))) c.fail('steps', `mark "${m}" is used more than once; marks must be unique`);
@@ -319,6 +318,12 @@ export function validateTake(input: unknown): Result {
   else steps = checkSteps(c, input.steps, 'steps', device);
 
   checkStepRules(c, web, setup, steps);
+  const given = { viewport: isObj(input.target) && 'viewport' in input.target, scale: isObj(input.target) && 'scale' in input.target };
+  if (web && given.viewport && Array.isArray(web.viewport)) c.errors.push(...pointsOutside({ target: web, setup, steps }));
+
+  const { resolution } = input;
+  if (resolution !== undefined && !(Array.isArray(resolution) && resolution.length === 2 && resolution.every((n) => Number.isInteger(n) && n % 2 === 0 && n >= VIDEO_LIMITS[0] && n <= VIDEO_LIMITS[1])))
+    c.fail('resolution', `must be the video's [width, height] in even pixels between ${VIDEO_LIMITS.join(' and ')}, e.g. [2560, 1440], [1920, 1080], [1080, 1920] or [3840, 2160], got ${show(resolution)}`);
 
   const loop = input.loop ?? DEFAULTS.loop;
   if (!LOOPS.includes(loop as (typeof LOOPS)[number])) c.fail('loop', `must be one of ${LOOPS.join(', ')}, got ${show(input.loop)}`);
@@ -333,7 +338,9 @@ export function validateTake(input: unknown): Result {
     take: {
       version: 0,
       title: input.title as string,
+      ...(resolution ? { resolution: resolution as [number, number] } : {}),
       target: web!,
+      given,
       theme: (input.theme as string | undefined) ?? DEFAULTS.theme,
       ...(ready ? { ready: ready as Condition[] } : {}),
       ...(setup.length ? { setup } : {}),
@@ -343,6 +350,15 @@ export function validateTake(input: unknown): Result {
       sound: sound as boolean,
     },
   };
+}
+
+export function pointsOutside({ target, setup = [], steps }: Pick<Take, 'target' | 'setup' | 'steps'>): string[] {
+  const [w, h] = target.viewport;
+  const inList = (list: Step[], name: string) => list.flatMap((step, i) => Object.entries(step).flatMap(([field, at]) => {
+    if (!['target', 'from', 'to'].includes(field) || !Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite) || (at[0] >= 0 && at[1] >= 0 && at[0] <= w && at[1] <= h)) return [];
+    return [`${name}[${i}].${field}: point [${at.join(', ')}] is outside the ${w}×${h} page`];
+  }));
+  return [...inList(setup, 'setup'), ...inList(steps, 'steps')];
 }
 
 function localeOf(v: unknown): string | undefined {

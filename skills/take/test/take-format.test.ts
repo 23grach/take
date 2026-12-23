@@ -170,7 +170,7 @@ test('each problem is reported with where it is', () => {
 
 test('take validate reports a good and a broken take', () => {
   const out = execFileSync(process.execPath, [bin, 'validate', example], { encoding: 'utf8' });
-  assert.match(out, /✓ .*"Create a project", 5 steps, 1440×900 at 1\.5×/);
+  assert.match(out, /✓ .*"Create a project", 5 steps, page 1440×900, video 2560×1440/);
   const bad = spawnSync(process.execPath, [bin, 'validate', bin], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /is not valid JSON/);

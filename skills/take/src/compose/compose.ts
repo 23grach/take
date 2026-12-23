@@ -109,7 +109,6 @@ export function composeWorkers(frames: number, cpus = os.availableParallelism(),
 }
 
 export async function compose({ capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow, workers: asked }: ComposeOptions): Promise<ComposeResult> {
-  const { theme: base, dir: ownDir } = loadTheme(themeName);
   const t0 = performance.now();
   const workers = asked ?? (follow ? Math.min(2, composeWorkers(Infinity)) : undefined);
   const launches = follow ? Array.from({ length: workers! }, () => launchBrowser({ args: ARGS })) : [];
@@ -125,13 +124,14 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     throw e;
   }
   const { log, info } = source;
+  const { theme: base, dir: ownDir } = loadTheme(themeName, log.resolution);
   let { recorded, ended } = source;
   const theme = themeFor(base, start);
   const stage = stageLayout(log, theme, themeName);
   const themeDir = stage.phone ? stage.phoneDir : ownDir;
   const shown = address ?? log.address;
   const art = cursorArt(theme, themeDir);
-  const bare = stage.focus && { size: stage.focus.light.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
+  const bare = stage.focus && { size: stage.size, shows: info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] } };
   const html = stage.phone
     ? phoneStageHtml(theme, stage.phone, stage.glass, themeDir, stage.box, log.viewport, shown, stage.frame === 'safari')
     : log.appearances && base.dark
@@ -149,7 +149,7 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   const part = `${out}.part`;
   const mixed = `${out}.sound.part`;
   const browsers: Browser[] = [];
-  const ffmpeg = encoder(part, info.fps);
+  const ffmpeg = encoder(part, info.fps, stage.output);
   let frames = 0;
   try {
     const opening = follow ? launches : Array.from({ length: workers ?? composeWorkers(range ? range[1] - range[0] + 1 : totalFrames(log, theme)) }, () => launchBrowser({ args: ARGS }));
@@ -223,7 +223,7 @@ export interface PhoneView {
 
 export async function phoneStills({ log, dir, pictures, at, themeName, appearance }: Stills): Promise<{ view: PhoneView; stills: { jpeg: Buffer; lift: number }[] }> {
   const start = appearance ?? pageAppearance(path.join(dir, pictures[0]));
-  const theme = themeFor(loadTheme(themeName).theme, start);
+  const theme = themeFor(loadTheme(themeName, log.resolution).theme, start);
   const stage = stageLayout(log, theme, themeName);
   if (!stage.phone) throw new Error('only a phone take has phone pictures');
   const { phone, box, size, scale, phoneDir: themeDir } = stage;
@@ -267,7 +267,7 @@ async function openStagePages(launches: Promise<Browser>[], browsers: Browser[],
     launches.map(async (launch) => {
       const browser = await launch;
       browsers.push(browser);
-      const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
+      const page = await browser.newPage({ viewport: { width: Math.ceil(W), height: Math.ceil(H) }, deviceScaleFactor: scale });
       await page.route(`${HOST}**`, (route) => {
         const url = new URL(route.request().url());
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
@@ -414,7 +414,7 @@ const SAMPLED_FROM_EDGE = 5;
 
 const ARGS = ['--force-color-profile=srgb', '--hide-scrollbars'];
 
-const previousOf = (video: string) => video.replace(/(\.mp4)?$/i, '.previous.mp4');
+export const previousOf = (video: string) => video.replace(/(\.mp4)?$/i, '.previous.mp4');
 
 function replaceKeepingPrevious(fresh: string, video: string) {
   if (fs.existsSync(video)) fs.renameSync(video, previousOf(video));

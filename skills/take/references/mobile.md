@@ -6,8 +6,8 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 
 | The user asks | Do |
 |---|---|
-| "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone on the same 2560×1440 video. Phones have no hover, so tap instead (a tap is a `click` step) or drop `hover` steps; probe again (the layout changes), then run. |
-| "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. Probe again (the page is taller), then run. |
+| "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone in the middle of a 2560×1440 video, or the take's `resolution`. Phones have no hover, so tap instead (a tap is a `click` step) or drop `hover` steps; probe again (the layout changes), then run. |
+| "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. With a `resolution` of another shape (`[1080, 1920]`) the screen stays whole in the middle, with white, or black in dark mode, beside it. Probe again (the page is taller), then run. |
 | "no keyboard", "text just appears" | `target.keyboard` → `false`. The keyboard shows by default. |
 | "no finger", "no cursor" | `"cursor": false`, then `take run`. Taps and scrolls stay; the finger isn't drawn. |
 
@@ -39,4 +39,4 @@ A tap that opens the phone's own list of choices, date or time picker, file or p
 
 ## Not supported yet
 
-Selecting text (`select`); suggested words above the keys (the keyboard looks as it does with predictive text turned off); Apple's date and time pickers; multi-finger gestures; landscape; Safari's bar at the top; video sizes other than 2560×1440 (phone) and 1206×2622 (plain phone). The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's; their pop-ups can't be filmed. Safari's scroll bar, its loading states and the grey flash on a tapped link, button or field aren't drawn. Apple Pay isn't offered to the site. Keyboards other than English and Russian.
+Selecting text (`select`); suggested words above the keys (the keyboard looks as it does with predictive text turned off); Apple's date and time pickers; multi-finger gestures; landscape; Safari's bar at the top. The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's; their pop-ups can't be filmed. Safari's scroll bar, its loading states and the grey flash on a tapped link, button or field aren't drawn. Apple Pay isn't offered to the site. Keyboards other than English and Russian.

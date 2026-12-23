@@ -126,7 +126,7 @@ async function runFast(steps: unknown[]) {
 }
 
 test('drag points are checked against the page size', () => {
-  const r = validateTake({ version: 0, title: 'd', target: { kind: 'web', url: 'http://x.test/' }, steps: [
+  const r = validateTake({ version: 0, title: 'd', target: { kind: 'web', url: 'http://x.test/', viewport: [1440, 900] }, steps: [
     { do: 'drag', from: [10, 10], to: [2000, 10] },
     { do: 'drag', from: 'here', to: [1, 2, 3] },
     { do: 'drag', to: [1, 1] },

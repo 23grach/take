@@ -1,6 +1,7 @@
 import { PHONE } from '../take/phone-geometry.ts';
 import type { InkRule } from './phone-status-band.ts';
 import type { Theme } from './stage.ts';
+import { scaleOf, type Stage } from './video-size.ts';
 
 type Colors = Record<string, string>;
 
@@ -43,10 +44,12 @@ export interface PhoneLayout {
   pageTop: number;
 }
 
-function onGrid(theme: Theme, at: number): number {
-  const [[size], [output]] = [theme.stage.size, theme.stage.output];
-  const divisor = (a: number, b: number): number => (b ? divisor(b, a % b) : a);
-  const step = size / divisor(size, output);
+const WIDEST_STEP = 8;
+
+function onGrid(stage: Stage, at: number): number {
+  const scale = scaleOf(stage);
+  const whole = (n: number) => Math.abs(n * scale - Math.round(n * scale)) < 1e-4;
+  const step = Array.from({ length: WIDEST_STEP }, (_, i) => i + 1).find(whole) ?? 1 / scale;
   return Math.round(at / step) * step;
 }
 
@@ -59,7 +62,7 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   const [x, y, w, h] = phone.screen;
   const k = (w * s) / page[0];
   const [screenWidth, screenHeight] = [w * s, h * s];
-  const [screenLeft, screenTop] = [onGrid(theme, (W - width) / 2 + x * s), onGrid(theme, (H - height) / 2 + y * s)];
+  const [screenLeft, screenTop] = [onGrid(theme.stage, (W - width) / 2 + x * s), onGrid(theme.stage, (H - height) / 2 + y * s)];
   const [left, top] = [screenLeft - x * s, screenTop - y * s];
   const contentTop = screenTop + PHONE.pageTop * k;
   return {
@@ -70,12 +73,13 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   };
 }
 
-export function plainPhoneLayout(): PhoneLayout {
+export function plainPhoneLayout(stage: Stage): PhoneLayout {
   const [width, height] = PHONE.screen;
+  const [left, top] = [onGrid(stage, (stage.size[0] - width) / 2), onGrid(stage, (stage.size[1] - height) / 2)];
   return {
-    left: 0, top: 0, width, height,
-    screenLeft: 0, screenTop: 0, screenWidth: width, screenHeight: height, screenRadius: 0,
-    contentLeft: 0, contentTop: 0, k: 1,
+    left, top, width, height,
+    screenLeft: left, screenTop: top, screenWidth: width, screenHeight: height, screenRadius: 0,
+    contentLeft: left, contentTop: top, k: 1,
     pageTop: 0,
   };
 }

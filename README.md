@@ -2,7 +2,7 @@
 
 Describe a demo video in plain words. Take plays it in your real web app and gives you a finished video.
 
-You write a few lines: the app's address and the steps (click "New project", type "Moodboard", click "Create"). Your AI agent tries the steps in the app, shows you a storyboard with one picture per step, and after you say yes, Take records it. The result is a finished video, ready for a landing page or a release note.
+You write a few lines: the app's address and the steps (click "New project", type "Moodboard", click "Create"). Your AI agent tries the steps in the app, shows you the video's timeline, and after you say yes, Take records it. The result is a finished video, ready for a landing page or a release note.
 
 https://github.com/user-attachments/assets/24e638ea-0fe2-4974-9e82-72ded24a3ccb
 
@@ -61,14 +61,15 @@ Open your project and ask your agent:
 
 > Make a demo video of our app at http://localhost:3000: click "New project", type "Moodboard" into Name, click "Create", and show the new card.
 
-The agent plays the steps in the app and shows you a storyboard, then waits for you to press Record. Take plays the steps again at a person's pace and records the video. You can also write the scenario in a file, which is handy for longer videos.
+The agent plays the steps in the app and shows you the timeline, then waits for you to press Record. Take plays the steps again at a person's pace and records the video. You can also write the scenario in a file, which is handy for longer videos.
 
 For each video you can choose:
 
 - The look:
-  - Desktop: the site in a Safari window (2560×1440), or just the page (1920×1080)
-  - Phone: the site in an iPhone with Safari's bars (2560×1440), or just the page, edge to edge, as a vertical video (1206×2622)
-  - One component on white or black (1920×1080)
+  - Desktop: the site in a Safari window, or just the page
+  - Phone: the site in an iPhone with Safari's bars, or just the page, edge to edge, as a vertical video
+  - One component on white or black
+- The resolution, for any of these: 2560×1440, 1920×1080, 4K, vertical, square or your own
 - Light or dark mode, with a matching background (light grey or dark navy), or no background if you film just the page
 - Loop or not (by default the end dissolves back into the start)
 - Typing speed: slowly or quickly

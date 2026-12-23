@@ -64,7 +64,7 @@ export interface PhoneSheet {
 }
 
 export function phoneSheet({ log, themeName }: Pick<PhoneVideo, 'log' | 'themeName'>): PhoneSheet | undefined {
-  const { phone, box, scale } = stageLayout(log, loadTheme(themeName).theme, themeName);
+  const { phone, box, scale } = stageLayout(log, loadTheme(themeName, log.resolution).theme, themeName);
   if (!phone) return undefined;
   const whole = (x: number, y: number, width: number, height: number): Box => ({ x: Math.round(x * scale), y: Math.round(y * scale), width: Math.round(width * scale), height: Math.round(height * scale) });
   return {
@@ -80,7 +80,7 @@ export function phoneVideoBeside(video: string, report: Pick<Report, 'width' | '
   if (!fs.existsSync(recorded) || JSON.parse(fs.readFileSync(recorded, 'utf8')).version !== CAPTURE_FORMAT) return undefined;
   const { info, log } = readCaptureFiles(capture);
   const themeName = info.theme ?? DEFAULTS.theme;
-  const { theme } = loadTheme(themeName);
+  const { theme } = loadTheme(themeName, log.resolution);
   if (log.device !== 'phone' || totalFrames(log, theme) !== report.frames) return undefined;
   if (stageLayout(log, theme, themeName).output.join() !== `${report.width},${report.height}`) return undefined;
   return { video, log, themeName, captured: capturedFrame(capture, info.frames) };

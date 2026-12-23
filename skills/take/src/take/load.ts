@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { shownUrl } from './address.ts';
 import { validateTake, type Result, type Take } from './format.ts';
-import { lookedAs, narrowProblem, themeProblem } from '../compose/themes.ts';
+import { lookedAs, pageProblem } from '../compose/looked.ts';
+import { themeProblem } from '../compose/themes.ts';
 
 export function loadTake(file: string): Result {
   let raw: string;
@@ -30,7 +31,7 @@ export async function readyTake(file: string, theme?: string): Promise<{ take: T
   const badTheme = themeProblem(look);
   if (badTheme) return { error: badTheme };
   const take = lookedAs(loaded.take, look);
-  const problem = narrowProblem(take) ?? (await appIsDown(take.target.url));
+  const problem = pageProblem(take) ?? (await appIsDown(take.target.url));
   return problem ? { error: problem } : { take };
 }
 

@@ -5,10 +5,14 @@ import { addPageStyle } from './page-style.ts';
 import { describe, locate } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
-export interface FocusLook {
+export interface FocusTokens {
   size: [number, number];
   background: string;
   maxZoom: number;
+}
+
+export interface FocusLook extends FocusTokens {
+  output: [number, number];
 }
 
 export function focusRegion(element: Box, [top, right, bottom, left]: Room, [vw, vh]: [number, number], [W, H]: [number, number], maxZoom: number): Box {

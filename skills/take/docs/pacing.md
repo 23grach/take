@@ -9,8 +9,9 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `Title: Create a project` | `"title": "Create a project"`; folder `takes/create-project/` |
 | `App: http://localhost:3000` | `target.url` |
 | `Address: boards.app` | `target.address`. Local app and no address: pick the product's real domain yourself and list it with the settings at **Record?**. |
-| `Size: desktop` (default) | `viewport: [1440, 900]`, `scale: 1.5` |
+| `Size: desktop` (default) | `viewport: [1440, 900]`, no `scale` |
 | `Size: phone` | `"device": "phone"`, no `viewport` or `scale` |
+| `Resolution: 3840×2160` | `"resolution": [3840, 2160]`; none by default. Leave `scale` out, so the frames are sharp enough for it |
 | `Loop: yes` (default) / `no` | `"loop": "crossfade-to-start"` / `"none"` |
 | `Cursor: yes` (default) / `no` | leave `cursor` out / `"cursor": false` (on a phone, "no finger"). The steps stay; only the cursor isn't drawn. |
 | `Theme:` | `"theme"`; default `"default"` |

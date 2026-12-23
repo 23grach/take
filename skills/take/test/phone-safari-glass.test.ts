@@ -42,7 +42,7 @@ async function onPhone(run: (phone: { draw: (state?: object, page?: string) => P
   const { dir } = loadTheme();
   const viewport = phonePage();
   const phone = { ...theme, stage: { ...theme.stage, size: PHONE.screen, background: '#000' } };
-  const box = { ...plainPhoneLayout(), contentTop: PHONE.pageTop, pageTop: PHONE.pageTop };
+  const box = { ...plainPhoneLayout({ size: PHONE.screen, output: PHONE.screen }), contentTop: PHONE.pageTop, pageTop: PHONE.pageTop };
   const [width, height] = PHONE.screen;
   const { browser, context } = await launch({ viewport: { width, height }, scale: PHONE.density });
   try {

@@ -14,11 +14,7 @@ const PHONE_COLS = 9;
 const STRIP = { width: 450, top: 0.13, bottom: 0.17 };
 const MOST_STEPS = 16;
 
-export async function saveCheck(report: Report, video: string, options: Parameters<typeof contactSheet>[2] = {}): Promise<string> {
-  const base = video.replace(/\.[^./]+$/, '');
-  fs.writeFileSync(`${base}.check.json`, JSON.stringify(report, null, 1));
-  return contactSheet(report, `${base}.contact.jpg`, options);
-}
+export const sheetBeside = (video: string) => video.replace(/\.[^./]+$/, '.contact.jpg');
 
 export async function contactSheet(report: Report, out: string, { loop = true, rehearsal = [], phone }: { loop?: boolean; rehearsal?: StepMatch[]; phone?: PhoneSheet } = {}): Promise<string> {
   const n = report.frames;

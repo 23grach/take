@@ -118,7 +118,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
       if (!(e instanceof TakeError)) throw e;
       error = e.message;
     }
-    const look = take.target.focus && !error ? focusLook(take.theme) : undefined;
+    const look = take.target.focus && !error ? focusLook(take.theme, take.resolution) : undefined;
     if (look) try {
       focus = await isolate(page, take.target.focus!, take.target.viewport, look);
     } catch (e) {

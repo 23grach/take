@@ -2,6 +2,7 @@ Title: Create a project
 App: http://localhost:3000 (start with: npm run dev)
 Address: boards.app
 Size: desktop
+Resolution: 2560×1440
 Loop: yes
 Cursor: yes
 

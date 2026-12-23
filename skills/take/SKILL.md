@@ -1,11 +1,11 @@
 ---
 name: take
-description: Make a demo video of a web app from a plain-text scenario. Plays the steps in the real app at human pace, records frames straight from the browser, and composes a finished 60 fps MP4 with a browser window, cursor and a seamless loop (2560×1440), the site's mobile layout in an iPhone at the same size or alone as a 1206×2622 vertical video, or just the page or a single component on white at 1920×1080. Use when the user asks for a demo video, product video, screen recording, walkthrough clip or "video of the app doing X", or wants an existing take re-recorded or changed.
+description: Make a demo video of a web app from a plain-text scenario. Plays the steps in the real app at human pace, records frames straight from the browser, and composes a finished 60 fps MP4 with a browser window, cursor and a seamless loop, the site's mobile layout in an iPhone or alone as a vertical video, just the page, or a single component on white, in any resolution (2560×1440 by default for a window). Use when the user asks for a demo video, product video, screen recording, walkthrough clip or "video of the app doing X", or wants an existing take re-recorded or changed.
 ---
 
 # Take
 
-You turn the user's scenario into an exact `take.json`, prove every step works with a storyboard, show the user the timeline and wait for them to press Record, then a script records and composes the video. You are never in the loop while recording: everything you decide goes into `take.json`.
+You turn the user's scenario into an exact `take.json`, prove every step works in a rehearsal, show the user the timeline and wait for them to press Record, then a script records and composes the video. You are never in the loop while recording: everything you decide goes into `take.json`.
 
 The CLI lives in this skill's base directory, the folder that holds this `SKILL.md`: run it as `node <base>/bin/take <command>`. Below, `take` means that.
 
@@ -18,14 +18,14 @@ The CLI lives in this skill's base directory, the folder that holds this `SKILL.
 | `take logout <name>` | Forgets a saved login. |
 | `take validate takes/<name>/take.json` | Checks the file's shape and explains every problem. |
 | `take probe takes/<name>/take.json` | Plays the take in the app without recording, twice as fast as the video (`--slow`: at the video's pace, for a step that fails only because the app hadn't caught up). Prints the timecoded script when every step passes; on a failure, the reason and what the page had instead. Writes `probe/storyboard.jpg`, and for each step a picture and an outline: `step-00.*` is the first screen, `step-NN.*` the screen after step NN. The last storyboard that passed stays as `storyboard.passed.jpg`. |
-| `take run takes/<name>/take.json` | Records, composes and checks: `out/<name>.mp4`, `out/<name>.check.json`, `out/<name>.contact.jpg`. Exit code 1 if the check fails. A step that fails while recording leaves its screen in `failed/`. |
-| `take compose takes/<name>/capture --address …` | Re-composes without re-recording (address, theme). |
+| `take run takes/<name>/take.json` | Records, composes and checks: `out/<name>.mp4` and `out/<name>.contact.jpg`. Once the check passes it deletes its working files: `capture/`, `probe/` and the video this one replaces (`--keep` leaves them). Exit code 1 if the check fails. A step that fails while recording leaves its screen in `failed/`. |
+| `take compose takes/<name>/capture --address …` | Composes again without re-recording (address, theme), from the frames of a failed check, `take run --keep` or `take record`. |
 
 Read when you need it: [docs/pacing.md](docs/pacing.md) (turning a scenario into a take), [docs/take-format.md](docs/take-format.md) (every field; look up the row you need), [docs/scenario-format.md](docs/scenario-format.md) (what the user writes), [docs/review-checklist.md](docs/review-checklist.md) (what to look for before showing anything).
 
 ## Workflow
 
-Work in the user's project. Each video gets its own folder `takes/<name>/` (`<name>` from the title, lowercase with dashes) holding `scenario.md` and `take.json`; the CLI adds `probe/`, `capture/` and `out/`. If the project is a git repository, offer once, when you deliver, to add `takes/*/probe/`, `takes/*/capture*/` and `takes/*/out/` to `.gitignore`.
+Work in the user's project. Each video gets its own folder `takes/<name>/` (`<name>` from the title, lowercase with dashes) holding `scenario.md` and `take.json`; the CLI adds `out/` with the video, and `probe/` and `capture/` while it works. If the project is a git repository, offer once, when you deliver, to add `takes/*/probe/`, `takes/*/capture*/` and `takes/*/out/` to `.gitignore`.
 
 ### Target
 
@@ -85,12 +85,13 @@ Every video waits here for the user's yes, even when they asked for it in one me
 
 First check the storyboard against the first part of [docs/review-checklist.md](docs/review-checklist.md) and fix what you can. Then, so the user doesn't wait after saying yes, start `take run takes/<name>/take.json` in the background in the same message that asks **Record?**, when your host can keep a background command running after your turn ends; otherwise run it after the answer. Say no more about it than one short line ("I'm recording it meanwhile, so it'll be ready when you say Record"). If the user asks for any change instead, stop that run before you edit or probe again, and start a new one with the next **Record?**.
 
-Show the user, in this order:
-1. **The timeline**, from the timecoded script at the end of the probe's output, as a table: start, length, and one plain-language line per step (what the viewer sees, not the probe's labels), then the loop and the total length.
-2. `probe/storyboard.jpg`.
-3. The settings you chose (address, loop, size, sound, cursor), and anything personal on screen in a signed-in video.
+When `out/` already holds a finished video, don't record ahead: that would replace it before the user says yes.
 
-Say they can change any step's length ("make the dialog stay 3 s", "type slower"). Then end your turn with one question, **Record?**, answered by a **Record** button (first) and a **Change timing** button when your host has buttons or a question tool, otherwise as the last line of your message. A new length goes into that step's `"ms"` ([Timing](docs/take-format.md#timing)); probe again, show the new timeline (the storyboard only if it changed) and ask again. A `⚠ … it can't be under …` means the step can't be that short: tell the user the shortest it can be. Any other change goes back to step 3. Record only after the user answers Record or says yes in their own words.
+The storyboard is for you: don't show it unless the user asks. Show the user, in this order:
+1. **The timeline**, from the timecoded script at the end of the probe's output, as a table: start, length, and one plain-language line per step (what the viewer sees, not the probe's labels), then the loop and the total length.
+2. The settings you chose (address, loop, resolution, sound, cursor), and anything personal on screen in a signed-in video.
+
+Say they can change any step's length ("make the dialog stay 3 s", "type slower"). Then end your turn with one question, **Record?**, answered by a **Record** button (first) and a **Change timing** button when your host has buttons or a question tool, otherwise as the last line of your message. A new length goes into that step's `"ms"` ([Timing](docs/take-format.md#timing)); probe again, show the new timeline and ask again. A `⚠ … it can't be under …` means the step can't be that short: tell the user the shortest it can be. Any other change goes back to step 3. Record only after the user answers Record or says yes in their own words.
 
 ### 5. Record
 
@@ -100,11 +101,11 @@ The video carries the page's own sound, each on its frame; `"sound": false` make
 
 ### 6. Check
 
-Read the report `take run` prints and look at `out/<name>.contact.jpg`, following the second part of the [review checklist](docs/review-checklist.md): it says what to do about each ⚠ and ✗. If a step failed during recording, look at `failed/screen.png` and its outline, probe again, fix, run again. Never patch the video by hand: every fix goes into `take.json` and is recorded again.
+Read the report `take run` prints and look at `out/<name>.contact.jpg`, following the second part of the [review checklist](docs/review-checklist.md): it says what to do about each ⚠ and ✗. If a step failed during recording, look at `failed/screen.png` and its outline, probe again, fix, run again. Once you have looked, delete the contact sheet. Never patch the video by hand: every fix goes into `take.json` and is recorded again.
 
 ### 7. Deliver
 
-Give the user the MP4 path, its length, and the contact sheet. Say that `scenario.md` and `take.json` stay in the folder, so the video can be changed or re-recorded later by asking. After a new recording, the one before it stays next to it as `out/<name>.previous.mp4`.
+Give the user the MP4 path, its length and its resolution. Say that `scenario.md` and `take.json` stay in the folder, so the video can be changed or re-recorded later by asking. A new recording replaces the old one; if the user wants both, record the new one with `--out out/<other name>.mp4`.
 
 Then offer one concrete cut and what it saves, picked from the timeline (for example "the dialog holds 3 s; 1.5 s would make the video 1.5 s shorter"), not a list of options. Skip it when the video has nothing to cut.
 
@@ -120,7 +121,8 @@ Change `take.json`, then do what the last column says. "Ask" means: probe, show 
 | "dark mode", "light mode" | `target.appearance` → `"dark"` / `"light"`; left out, it follows the site | probe, run |
 | "switch to dark and back", "show the theme change" | An `appearance` step for each switch (`{ "do": "appearance", "to": "dark", "ms": 2500 }`), and `target.appearance` set to the mode the video starts in | probe, run |
 | "in German", a site in the wrong language | `target.locale` → e.g. `"de-DE"`. The words change, so take the targets from the new outline. A site that ignores it has its own setting ([pacing](docs/pacing.md)) | probe, run |
-| "change the address" | `target.address` | `take compose takes/<name>/capture --address <new>` |
+| "change the address" | `target.address` | run |
+| "in 4K", "1920×1080", "square", "for Reels" | `resolution` → `[width, height]`, e.g. `[3840, 2160]`, `[1080, 1080]`, `[1080, 1920]` | run; with `plain`, probe first: the page takes the video's shape |
 | "show the result longer", "pause after X" | Change or add `hold` steps | probe, run |
 | "shorter", "faster", "too slow" | Cut holds and step lengths as [Length](docs/pacing.md#length) says | ask |
 | "make step 3 last 4 s", "the dialog should stay longer" | `"ms"` on that step | ask |

@@ -35,16 +35,28 @@ test('run goes from take.json to a checked MP4 with a contact sheet', async () =
     { do: 'hold', ms: 300 },
   ]);
   const lines: string[] = [];
-  const r = await run(file, { log: (l) => lines.push(l) });
+  const r = await run(file, { keep: true, log: (l) => lines.push(l) });
   assert.equal(r.error, undefined);
   assert.equal(r.ok, true, JSON.stringify(r.report?.findings));
   const dir = path.dirname(file);
   assert.equal(r.video, path.join(dir, 'out', 'quick.mp4'));
-  for (const f of ['capture/capture.json', 'capture/events.json', 'out/quick.mp4', 'out/quick.check.json', 'out/quick.contact.jpg'])
+  for (const f of ['capture/capture.json', 'capture/events.json', 'out/quick.mp4', 'out/quick.contact.jpg'])
     assert.ok(fs.existsSync(path.join(dir, f)), f);
   assert.deepEqual(lines.filter((l) => l.startsWith('✓')).map((l) => l.split(/\s+/)[1]), ['recorded', 'composed', 'checked']);
   assert.ok(lines.some((l) => l.startsWith('⚠ no address')), 'warns that the address bar will be blank');
-  assert.match(r.report?.findings.find((f) => f.name === 'rehearsal')?.detail ?? '', /^not compared with the rehearsal/);
+  assert.equal(r.report?.findings.some((f) => f.name === 'rehearsal'), false, 'nothing to compare with');
+});
+
+test('a video that passes leaves only the take and the video: the frames, the rehearsal and the video before it are deleted, and nothing else', async () => {
+  const file = writeTake('tidy', [{ do: 'hold', ms: 300 }]);
+  const dir = path.dirname(file);
+  for (const [name, text] of [['scenario.md', 'mine'], ['probe/step-01.png', 'old'], ['probe/storyboard.passed.jpg', 'old'], ['probe/notes.txt', 'mine'], ['out/tidy.mp4', 'the video before']]) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  const r = await run(file);
+  assert.deepEqual([r.ok, r.tidied], [true, true], r.error ?? JSON.stringify(r.report?.findings));
+  assert.deepEqual((fs.readdirSync(dir, { recursive: true }) as string[]).sort(), ['out', 'out/tidy.contact.jpg', 'out/tidy.mp4', 'probe', 'probe/notes.txt', 'scenario.md', 'take.json']);
 });
 
 test('a phone run also checks what is drawn around the page, and shows it enlarged', async () => {

@@ -8,7 +8,8 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { compose } from '../src/compose/compose.ts';
-import { loadTheme, lookedAs } from '../src/compose/themes.ts';
+import { lookedAs } from '../src/compose/looked.ts';
+import { loadTheme } from '../src/compose/themes.ts';
 import { phoneLayout } from '../src/compose/phone.ts';
 import { fingerAt } from '../src/compose/phone-finger.ts';
 import { validateTake } from '../src/take/format.ts';
@@ -56,7 +57,7 @@ test('in the plain look a phone page fills the whole 402×874 screen at 3×, and
   assert.deepEqual(lookedAs(phone.take, 'default').target, phone.take.target);
   const desktop = draft({});
   assert.ok(desktop.ok);
-  assert.deepEqual(lookedAs(desktop.take, 'plain').target, { ...desktop.take.target, frame: 'plain' });
+  assert.deepEqual(lookedAs(desktop.take, 'plain').target, { ...desktop.take.target, frame: 'plain', viewport: [1920, 1080] });
   const off = draft({ device: 'phone', keyboard: false });
   assert.ok(off.ok && off.take.target.keyboard === false);
   const on = draft({ device: 'phone', keyboard: true });
@@ -204,7 +205,7 @@ test('a plain phone take records the whole screen with no Safari parts and compo
   const take = lookedAs(phoneTake(app.url, [
     { do: 'click', target: { role: 'button', name: 'New project' }, waitFor: { visible: { role: 'dialog', name: 'New project' } } },
     { do: 'type', target: { label: 'Name' }, text: 'Ab', cps: 30 },
-  ]), 'plain');
+  ], { scale: 1.5 }), 'plain');
   const out = path.join(tmp, 'plain-capture');
   const { events, capture } = await record(take, { mode: 'studio', out });
   assert.deepEqual(events.viewport, [402, 874]);

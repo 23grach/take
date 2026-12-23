@@ -9,7 +9,8 @@ import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
 import { barColors } from '../src/compose/bar-colors.ts';
 import { barLook, layout, stageHtml, themeFor } from '../src/compose/stage.ts';
 import { stageLayout } from '../src/compose/stage-layout.ts';
-import { loadTheme, lookedAs, narrowProblem } from '../src/compose/themes.ts';
+import { lookedAs, pageProblem } from '../src/compose/looked.ts';
+import { loadTheme } from '../src/compose/themes.ts';
 import { historyAt, totalFrames } from '../src/compose/timeline.ts';
 import { fastClock, servePage, validTake } from './fixtures.ts';
 
@@ -73,11 +74,11 @@ test('a long address ends in dots inside the field', async () => {
 
 test('a page too narrow for a Mac window is turned away before recording, with what to do', () => {
   const take = (target: object, theme?: string) => lookedAs(validTake({ version: 0, title: 't', ...(theme ? { theme } : {}), target: { kind: 'web', url: 'http://localhost:3000/', ...target }, steps: [{ do: 'hold', ms: 100 }] }));
-  const problem = narrowProblem(take({ viewport: [390, 844] }));
-  assert.match(problem ?? '', /^a page 390×844 is too narrow for a Mac window: .* at least 556 wide.*"device": "phone".*"plain" theme/);
-  assert.equal(narrowProblem(take({ viewport: [556, 844] })), undefined);
-  assert.equal(narrowProblem(take({ viewport: [390, 844] }, 'plain')), undefined);
-  assert.equal(narrowProblem(take({ device: 'phone' })), undefined);
+  const problem = pageProblem(take({ viewport: [390, 844] }));
+  assert.match(problem ?? '', /^target\.viewport: a page 390×844 is too narrow for a Mac window: .* at least 556 wide.*"device": "phone".*"plain" theme/);
+  assert.equal(pageProblem(take({ viewport: [556, 844] })), undefined);
+  assert.equal(pageProblem(take({ viewport: [390, 844] }, 'plain')), undefined);
+  assert.equal(pageProblem(take({ device: 'phone' })), undefined);
   assert.throws(() => stageLayout(log(10, { viewport: [390, 844] }), theme, 'default'), /too narrow for a Mac window/);
 });
 

@@ -12,7 +12,6 @@ export const show = (v: unknown) => (typeof v === 'string' ? `"${v}"` : JSON.str
 
 export class Checks {
   errors: string[] = [];
-  points: [string, [number, number]][] = [];
 
   fail(path: string, msg: string) {
     this.errors.push(`${path}: ${msg}`);
@@ -77,7 +76,6 @@ export class Checks {
     if (!Array.isArray(v)) return void this.target(v, path);
     if (v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n)))
       return void this.fail(path, `must be a target such as { "role": "button", "name": "Card" } or a point [x, y] in pixels, e.g. [600, 400], got ${show(v)}`);
-    this.points.push([path, v as [number, number]]);
   }
 
   condition(v: unknown, path: string): Condition | undefined {

@@ -5,7 +5,7 @@ import type { PhoneTheme } from './phone.ts';
 import { blend, colorLuma, glassArt, glassOver, type GlassLook } from './glass.ts';
 import type { Strip } from './phone-edges.ts';
 import type { Appearance } from '../take/format.ts';
-import type { FocusLook } from '../drivers/web/focus.ts';
+import type { FocusTokens } from '../drivers/web/focus.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
 
@@ -28,9 +28,9 @@ export type Theme = Frames & {
   caret: { width: number; radius: number; blink: [second: number, opacity: number][] };
   loop: { frames: number };
   appearance: { frames: number };
-  focus?: FocusLook;
+  focus?: FocusTokens;
   phone?: PhoneTheme;
-  dark?: Overrides<{ stage: Theme['stage']; window: Window; focus: FocusLook }>;
+  dark?: Overrides<{ stage: Theme['stage']; window: Window; focus: FocusTokens }>;
 };
 
 interface Toolbar {

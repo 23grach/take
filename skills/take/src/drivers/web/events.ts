@@ -70,6 +70,7 @@ export interface EventLog {
   device: Device;
   frame: Frame;
   viewport: [number, number];
+  resolution?: [number, number];
   scale: number;
   frames: number;
   pointer: [number, number][];

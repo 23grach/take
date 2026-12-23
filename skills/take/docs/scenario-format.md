@@ -1,6 +1,6 @@
 # Scenario format v1
 
-A scenario is what you write: a short plain-text description of the video you want. The agent reads it, tries it in the app, turns it into an exact `take.json` ([take-format.md](take-format.md)), shows you the video's timeline and one screenshot per step, and records the video once you press Record.
+A scenario is what you write: a short plain-text description of the video you want. The agent reads it, tries it in the app, turns it into an exact `take.json` ([take-format.md](take-format.md)), shows you the video's timeline, and records the video once you press Record.
 
 Write it the way you'd brief a colleague. Any language is fine. Copy [templates/scenario.md](../templates/scenario.md) to `takes/<name>/scenario.md` to start, or just tell the agent in chat and it writes the file for you.
 
@@ -9,6 +9,7 @@ Title: Create a project
 App: http://localhost:3000 (start with: npm run dev)
 Address: boards.app
 Size: desktop or phone
+Resolution: 2560×1440
 Loop: yes
 Cursor: yes
 
@@ -34,8 +35,9 @@ Only **Title**, **App** and **Steps** are needed. For anything else left out, th
 | `Title:` | — | What the video shows. Names the folder and the file (`create-project.mp4`). |
 | `App:` | — | Where the app runs, and how to start it if it isn't running. The page the video starts on. |
 | `Address:` | the app's domain, or empty for a local app (its host on the phone) | What the window's address bar shows, e.g. `boards.app`. Like Safari, it shows only the site once a step opens another page. Write the product's real domain; the browser window never shows the local address the app runs on. The phone shows its host, e.g. `localhost`, when you give no address. |
-| `Size:` | `desktop` | `desktop` is a 1440×900 browser window on a 2560×1440 video. `phone` is the site's mobile layout on an iPhone with Safari's bar and keyboard, in the middle of the same video, tapped and swiped by a finger. Other sizes aren't supported. |
-| `Only:` | the whole page | One component to film instead of the page, e.g. `the heart in the footer, with room above for the hearts it sends`. The video is just that component, enlarged in the middle of a white 1920×1080 picture (black in dark mode), with no browser window. Say what pops or flies out of it, so the picture leaves room. |
+| `Size:` | `desktop` | `desktop` is a 1440×900 browser window on a soft background. `phone` is the site's mobile layout on an iPhone with Safari's bar and keyboard, tapped and swiped by a finger. |
+| `Resolution:` | `2560×1440` with a window or an iPhone; `1920×1080` for just the page or one component; `1206×2622` for just the page on a phone | The size of the video in pixels, any even numbers from 240 to 3840: `3840×2160` (4K), `1080×1920` (vertical), `1080×1080` (square). |
+| `Only:` | the whole page | One component to film instead of the page, e.g. `the heart in the footer, with room above for the hearts it sends`. The video is just that component, enlarged in the middle of a white picture (black in dark mode), with no browser window. Say what pops or flies out of it, so the picture leaves room. |
 | `Mode:` | the site's own | `light` or `dark`: the site is shown in that mode (if it has one), in a light window on a light grey background or a dark window on a dark navy one. Left out, the site opens as usual and the window matches it. |
 | `Language:` | US English | The language to show the site in, if it has it, e.g. `German` or `Brazilian Portuguese`. |
 | `Loop:` | `yes` | `yes`: the end dissolves back into the start so the video loops seamlessly. `no`: it ends on the last step, for videos that play once. |

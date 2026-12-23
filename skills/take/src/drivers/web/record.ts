@@ -32,7 +32,7 @@ interface RecordOptions {
   failedScreen?: string;
 }
 
-const CAPTURE_FILES = ['frames', 'capture.json', 'events.json', 'sound', 'sound.json'];
+export const CAPTURE_FILES = ['frames', 'capture.json', 'events.json', 'sound', 'sound.json'];
 const OWNER = 'owner';
 
 export const stagingDir = (out: string) => path.join(path.dirname(path.resolve(out)), `.${path.basename(path.resolve(out))}.recording`);
@@ -146,9 +146,9 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
     };
     if (await performSetup(page, take, studioMode ? wallPacedClock(drawn) : realtimeClock())) await recorder.warmup(SETTLE_AFTER_SETUP_MS);
     await untilReady(page, take.ready, drawn);
-    const look = take.target.focus && focusLook(take.theme);
+    const look = take.target.focus && focusLook(take.theme, take.resolution);
     const focus = look && (await isolate(page, take.target.focus!, take.target.viewport, look));
-    if (focus) await recorder.crop?.(focus, look.light.size[0]);
+    if (focus) await recorder.crop?.(focus, look.light.output[0]);
     if (studioMode) await alignFrameGrid(page);
     await sound?.start();
     const t0 = performance.now();
@@ -166,7 +166,7 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
     const info = await recorder.finish();
     const warnings = [...pageNotes(page), ...((await sound?.finish(out)) ?? [])];
     if (recorder.videos?.length) events.videos = recorder.videos;
-    const capture: CaptureInfo = { version: CAPTURE_FORMAT, ...info, size: info.shows && look ? look.light.size : size, theme: take.theme, ...(take.target.appearance ? { appearance: take.target.appearance } : {}), renderSeconds: +((performance.now() - t0) / 1000).toFixed(2), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
+    const capture: CaptureInfo = { version: CAPTURE_FORMAT, ...info, size: info.shows && look ? look.light.output : size, theme: take.theme, ...(take.target.appearance ? { appearance: take.target.appearance } : {}), renderSeconds: +((performance.now() - t0) / 1000).toFixed(2), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
     fs.writeFileSync(path.join(out, 'capture.json'), JSON.stringify(capture, null, 1));
     fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify(events));
     return { capture, events, warnings };

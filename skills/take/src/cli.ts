@@ -9,9 +9,10 @@ import { TakeError } from './drivers/web/take-error.ts';
 import type { CaptureInfo, Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { lookedAs, narrowProblem, themeProblem } from './compose/themes.ts';
+import { lookedAs, pageProblem, videoSize } from './compose/looked.ts';
+import { themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
-import { saveCheck } from './check/contact.ts';
+import { contactSheet, sheetBeside } from './check/contact.ts';
 import { checkPhone, phoneSheet, phoneVideoBeside } from './check/phone.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
@@ -47,7 +48,7 @@ Commands:
             prints the timecoded script: when each step starts and how long it lasts (a step's "ms" sets it)
   record    perform a take and capture frames + events
             --mode studio (default, exact, for finals) | live (real time, for drafts)
-            --out <folder> (default: capture/ next to the take)  --headed (show the browser)  --no-update (skip the version check)
+            --out <folder> (default: capture/ next to the take, capture-live/ for a draft)  --headed (show the browser)  --no-update (skip the version check)
   compose   turn a capture folder into a finished MP4
             --theme <name> (default: the take's)  --out <file> (default: out/<take>.mp4 next to the capture)
             --address <text> (address bar text; default: the take's)
@@ -55,6 +56,7 @@ Commands:
             --no-loop (the video isn't meant to loop)
   run       all of the above: take.json → recorded, composed and checked MP4
             --mode studio | live (a quick draft: out/<take>-draft.mp4)  --theme  --out <file>  --headed  --no-update (skip the version check)
+            once the video passes its checks, its frames and rehearsal pictures are deleted; --keep leaves them
 
 Examples:
   take validate takes/new-project/take.json
@@ -78,6 +80,7 @@ try {
       slow: { type: 'boolean', default: false },
       'no-loop': { type: 'boolean', default: false },
       'no-update': { type: 'boolean', default: false },
+      keep: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -99,7 +102,7 @@ const accepts: Record<string, string[]> = {
   record: ['mode', 'out', 'headed', 'no-update'],
   compose: ['theme', 'out', 'address'],
   check: ['no-loop'],
-  run: ['mode', 'theme', 'out', 'headed', 'no-update'],
+  run: ['mode', 'theme', 'out', 'headed', 'keep', 'no-update'],
 };
 
 function misuse(): string | undefined {
@@ -162,9 +165,9 @@ function validateCommand(): number {
   const badTheme = themeProblem(result.take.theme);
   if (badTheme) return fail(`✗ ${file}: theme: ${badTheme}`);
   const take = lookedAs(result.take);
-  const tooNarrow = narrowProblem(take);
-  if (tooNarrow) return fail(`✗ ${file}: target.viewport: ${tooNarrow}`);
-  process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${take.target.device === 'phone' ? 'phone, ' : ''}${take.target.viewport.join('×')} at ${take.target.scale}×\n`);
+  const problem = pageProblem(take);
+  if (problem) return fail(`✗ ${file}: ${problem}`);
+  process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${take.target.device === 'phone' ? 'phone, ' : ''}page ${take.target.viewport.join('×')}, video ${videoSize(take).join('×')}\n`);
   const warning = addressWarning(take.target);
   if (warning) process.stdout.write(`⚠ ${warning}\n`);
   const name = take.target.login;
@@ -189,7 +192,7 @@ async function recordCommand(): Promise<number> {
 async function recordTake(takeFile: string, mode: Mode): Promise<number> {
   const { take, error } = await readyTake(takeFile);
   if (!take) return fail(`✗ take record: ${error}`);
-  const out = outFlag ?? captureDir(takeFile);
+  const out = outFlag ?? captureDir(takeFile, mode);
   process.stdout.write(`Recording "${take.title}" in ${mode} mode…\n`);
   try {
     const { capture, warnings } = await record(take, { mode, out, headed });
@@ -248,13 +251,13 @@ function logoutCommandLine(): number {
 async function composeCommand(): Promise<number> {
   if (!file) return fail('take compose: give a capture folder, e.g. take compose takes/create-project/capture');
   const takeDir = path.dirname(path.resolve(file));
-  const out = outFlag ?? videoFile(takeDir);
   let captured: CaptureInfo;
   try {
     captured = readCaptureFiles(file).info;
   } catch (e) {
     return fail(`✗ take compose: ${(e as Error).message}`);
   }
+  const out = outFlag ?? videoFile(takeDir, captured.mode);
   const theme = themeFlag ?? captured.theme ?? DEFAULTS.theme;
   const problem = themeProblem(theme) ?? ffmpegProblem();
   if (problem) return fail(`✗ take compose: ${problem}`);
@@ -279,7 +282,7 @@ async function checkCommand(): Promise<number> {
   const phone = phoneVideoBeside(file, report);
   if (phone) report.findings.push(...checkPhone(phone));
   report.ok = report.findings.every((f) => f.status !== 'fail');
-  const sheet = await saveCheck(report, file, { loop, phone: phone && phoneSheet(phone) });
+  const sheet = await contactSheet(report, sheetBeside(file), { loop, phone: phone && phoneSheet(phone) });
   process.stdout.write(formatCheckReport(report) + `Contact sheet: ${sheet}\n`);
   return report.ok ? 0 : 1;
 }
@@ -289,13 +292,14 @@ async function runCommand(): Promise<number> {
   const mode = modeOption('run');
   if (mode === false) return 1;
   const say = (line: string) => process.stdout.write(`${line}\n`);
-  const r = await run(file, { mode, theme: themeFlag, out: outFlag, headed, log: say, noUpdate: opts['no-update'] });
+  const r = await run(file, { mode, theme: themeFlag, out: outFlag, headed, keep: opts.keep, log: say, noUpdate: opts['no-update'] });
   if (r.error) return fail(`✗ ${r.error}`);
   const report = r.report!;
   say('');
   say(formatCheckReport({ ...report, file: path.relative(process.cwd(), report.file) }).trimEnd());
   if (!r.ok && mode === 'live') say('Live drafts stutter where the app animates quickly; record without --mode live for the final video.');
   if (r.script) say(`\n${formatScript(r.script).trimEnd()}\n`);
+  if (r.tidied) say('Deleted the working files: the frames, the rehearsal pictures and any older version of the video (--keep leaves them).');
   say(`Contact sheet: ${path.relative(process.cwd(), r.sheet!)}`);
   say(`Done in ${r.seconds} s.`);
   return r.ok ? 0 : 1;
