@@ -232,3 +232,32 @@ test('filming starts once the pictures on screen have loaded, without being aske
     await server.close();
   }
 });
+
+async function boxOn(name: string, html: string, target: object, steps: object[]): Promise<number> {
+  const site = await servePage(html);
+  try {
+    const out = path.join(tmp, name);
+    const { capture } = await record(validTake({ version: 0, title: 't', loop: 'none', target: { kind: 'web', url: site.url, ...target }, steps }), { mode: 'studio', out });
+    return boxLeft(out, capture);
+  } finally {
+    await site.close();
+  }
+}
+
+test('a recording hovers only what is under the cursor, on a screen as large as the window', async () => {
+  const card = `<!doctype html><style>div { position: absolute; left: 250px; top: 160px; width: 100px; height: 80px; background: #eee; } div:hover, .small { background: #2563eb; }</style><div></div>
+    <script>setInterval(() => document.body.classList.toggle('small', screen.width < innerWidth || screen.height < innerHeight), 50);</script>`;
+  const large = { viewport: [900, 700], scale: 2 };
+  const hover = (at: [number, number]) => [{ do: 'hover', target: at }, { do: 'hold', ms: 300 }];
+  assert.equal(await boxOn('hover-on', card, large, hover([300, 200])), 500);
+  assert.equal(await boxOn('hover-off', card, large, hover([600, 400])), -1);
+});
+
+test('a page that starts at its right edge is recorded where it stands', async () => {
+  const wide = (dir: string) => `<!doctype html><html dir="${dir}"><style>body { margin: 0; width: 900px; } div { position: fixed; left: 100px; top: 50px; width: 200px; height: 100px; background: #2563eb; }</style><div></div>`;
+  const hold = [{ do: 'hold', ms: 100 }];
+  assert.equal(await boxOn('rtl', wide('rtl'), { viewport: [600, 400], scale: 1 }, hold), 100);
+  assert.equal(await boxOn('rtl-scrolled', wide('rtl'), { viewport: [600, 400], scale: 1 }, [{ do: 'scroll', by: [-200, 0] }]), 100);
+  const part = { viewport: [600, 400], focus: { on: { css: 'div' } } };
+  assert.equal(await boxOn('rtl-part', wide('rtl'), part, hold), await boxOn('ltr-part', wide('ltr'), part, hold));
+});

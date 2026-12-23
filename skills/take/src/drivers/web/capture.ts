@@ -182,6 +182,11 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
 
 const stepPlaying = (page: Page, ms: number) => (pageState.get(page)?.media ? stepMedia(page, ms) : { boxes: [], played: [] as Played[] });
 
+const startsAtRight = () => {
+  const { direction, writingMode } = getComputedStyle(document.body);
+  return writingMode === 'horizontal-tb' ? direction === 'rtl' : writingMode.endsWith('-rl');
+};
+
 export async function studio(
   page: Page,
   dir: string,
@@ -193,15 +198,21 @@ export async function studio(
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
   const safari = hasSafariWindow(page);
   let [width, height] = viewport;
-  const draw = (deviceScaleFactor: number) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile, ...(mobile ? { screenOrientation: UPRIGHT } : {}) });
+  const draw = (deviceScaleFactor: number) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor, mobile, ...(mobile ? { screenOrientation: UPRIGHT } : {}) });
   if (!safari) await draw(scale);
   let frame = 0;
   let clip: (Box & { scale: number }) | undefined;
+  const onPage = async (area: typeof clip) => {
+    if (!area) return undefined;
+    const { cssVisualViewport: shown, cssContentSize: content } = await cdp.send('Page.getLayoutMetrics');
+    const beyond = content.width - shown.clientWidth;
+    const start = beyond > 0 && (await page.evaluate(startsAtRight)) ? beyond : 0;
+    return { ...area, x: area.x + shown.pageX + start, y: area.y + shown.pageY };
+  };
   const shoot = async (): Promise<Buffer> => {
     if (safari) return photograph(page, { type: 'jpeg', quality: QUALITY });
-    const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
-    const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) });
+    const keepsHover = mobile ? undefined : { x: 0, y: 0, width, height, scale: 1 };
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, clip: await onPage(clip ?? keepsHover) });
     return Buffer.from(data, 'base64');
   };
   const dt = 1000 / fps;
