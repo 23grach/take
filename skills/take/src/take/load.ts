@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { shownUrl } from './address.ts';
 import { validateTake, type Result, type Take } from './format.ts';
-import { lookedAs, themeProblem } from '../compose/themes.ts';
+import { lookedAs, narrowProblem, themeProblem } from '../compose/themes.ts';
 
 export function loadTake(file: string): Result {
   let raw: string;
@@ -28,23 +29,20 @@ export async function readyTake(file: string, theme?: string): Promise<{ take: T
   const look = theme ?? loaded.take.theme;
   const badTheme = themeProblem(look);
   if (badTheme) return { error: badTheme };
-  const problem = await answers(loaded.take.target.url);
-  return problem ? { error: problem } : { take: lookedAs(loaded.take, look) };
+  const take = lookedAs(loaded.take, look);
+  const problem = narrowProblem(take) ?? (await appIsDown(take.target.url));
+  return problem ? { error: problem } : { take };
 }
 
 const ANSWER_MS = 30_000;
 
-export async function answers(url: string, ms = ANSWER_MS): Promise<string | undefined> {
+async function appIsDown(url: string): Promise<string | undefined> {
+  if (!onThisComputer(url)) return undefined;
   try {
-    await fetch(url, { signal: AbortSignal.timeout(ms) });
+    await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) });
     return undefined;
   } catch (e) {
-    const err = e as Error & { cause?: { code?: string } };
-    if (/CERT|SSL|TLS/i.test(err.cause?.code ?? '')) return undefined;
-    const local = onThisComputer(url);
-    if (err.name === 'TimeoutError')
-      return local ? `${url} didn't answer within ${ms / 1000} s. Is the app running, and does its first page load in a browser?` : `${url} didn't answer within ${ms / 1000} s. Check that it opens in a browser; a busy site often answers on a second try`;
-    return local ? `nothing answers at ${url}. Is the app running?` : `nothing answers at ${url}. Check the address and the internet connection`;
+    return (e as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED' ? `nothing answers at ${shownUrl(url)}. Is the app running?` : undefined;
   }
 }
 

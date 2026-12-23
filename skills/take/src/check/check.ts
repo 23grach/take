@@ -31,6 +31,8 @@ interface CheckOptions {
 const GRID = { w: 320, h: 180, cols: 8, rows: 5 };
 const STILL = 0.15;
 const MOVING = 2.5;
+const AROUND = [-3, -2, -1, 1, 2, 3];
+const IN_MOTION = 4;
 const LONGEST_STILL_S = 4;
 
 export function check(file: string, { loop = true, fps: expectedFps = 60, pageVideos, exactFrames = false }: CheckOptions = {}): Report {
@@ -53,7 +55,7 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
   add('codec', s.codec_name === 'h264' ? 'pass' : 'fail', `${s.codec_name}${s.profile ? ` (${s.profile})` : ''}${s.codec_name === 'h264' ? '' : '; expected H.264, which plays everywhere'}`);
   const evenSize = s.width % 2 === 0 && s.height % 2 === 0;
   add('size', evenSize ? 'pass' : 'fail', `${s.width}×${s.height}${evenSize ? '' : '; width and height must be even for H.264 players'}`);
-  add('colour', s.pix_fmt === 'yuv420p' && s.color_range === 'tv' ? 'pass' : 'warn',
+  add('pixel format', s.pix_fmt === 'yuv420p' && s.color_range === 'tv' ? 'pass' : 'warn',
     `${s.pix_fmt}, ${s.color_range === 'tv' ? 'limited' : s.color_range ?? 'unknown'} range${s.pix_fmt === 'yuv420p' && s.color_range === 'tv' ? '' : '; expected yuv420p limited range, or some players shift the contrast'}`);
 
   const durations = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts', '-of', 'csv=p=0', file], { encoding: 'utf8' })
@@ -72,13 +74,14 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
   add('length', 'pass', `${n} frames, ${seconds.toFixed(2)} s, ${Math.round(Number(probe.format.bit_rate) / 1000)} kbit/s`);
 
   const pairs = loop ? [...change, tileDiff(file, n - 1, 0)] : change;
+  const inMotion = (i: number, t: number) => AROUND.filter((by) => ((loop ? pairs.at((i + by) % pairs.length) : pairs[i + by])?.[t] ?? 0) > STILL).length >= IN_MOTION;
   const hitches: number[] = [];
   let videoRepeats = 0;
   for (let i = 0; i < pairs.length; i++) {
     const [before, now, after] = [pairs[(i - 1 + pairs.length) % pairs.length], pairs[i], pairs[(i + 1) % pairs.length]];
     if (!loop && (i === 0 || i === pairs.length - 1)) continue;
     const f = (i + 1) % n;
-    const stalled = Array.from(now, (v, t) => v < STILL && before[t] > MOVING && after[t] > MOVING);
+    const stalled = Array.from(now, (v, t) => v < STILL && before[t] > MOVING && after[t] > MOVING && inMotion(i, t));
     if (!stalled.some(Boolean)) continue;
     const areas = pageVideos?.(f) ?? [];
     const inVideo = (t: number) => {
@@ -120,7 +123,7 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
 
 export function formatCheckReport(r: Report): string {
   const icon = { pass: '✓', warn: '⚠', fail: '✗' };
-  const lines = r.findings.map((f) => `${icon[f.status]} ${f.name.padEnd(11)} ${f.detail}`);
+  const lines = r.findings.map((f) => `${icon[f.status]} ${f.name.padEnd(12)} ${f.detail}`);
   const fails = r.findings.filter((f) => f.status === 'fail').length;
   const warns = r.findings.filter((f) => f.status === 'warn').length;
   lines.push(fails ? `${fails} problem${fails > 1 ? 's' : ''} to fix.` : warns ? `Ready, with ${warns} thing${warns > 1 ? 's' : ''} to look at.` : 'Ready to share.');

@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { probe } from '../src/probe/probe.ts';
 import { describeStep } from '../src/probe/script.ts';
 import { shortOutline } from '../src/probe/outline.ts';
-import { storyboard } from '../src/probe/storyboard.ts';
+import { storyboard, storyboardHtml } from '../src/probe/storyboard.ts';
 import type { Take } from '../src/take/format.ts';
-import { validTake, withShortFind } from './fixtures.ts';
+import { mediaTool } from '../src/media-tools.ts';
+import { servePage, validTake, withShortFind } from './fixtures.ts';
+import { phoneTake } from './phone-fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;
@@ -55,6 +58,25 @@ test('a wait for something the app times itself lasts in the rehearsal as long a
   assert.ok(toastGone > 2.2 && toastGone < 2.4, `the toast stays 2.5 s after the save, 0.45 s of it in the pause after Create: ${toastGone} s`);
 });
 
+test('a rehearsal picture waits for a menu inside a web component to finish opening', async () => {
+  const site = await servePage(`<!doctype html><button>Menu</button><x-menu></x-menu><script>
+    const root = document.querySelector('x-menu').attachShadow({ mode: 'open' });
+    root.innerHTML = '<style>nav { opacity: 0; transition: opacity 1.2s } nav.on { opacity: 1 }</style><nav></nav>';
+    const nav = root.querySelector('nav');
+    document.querySelector('button').onclick = () => nav.classList.add('on');
+    nav.ontransitionend = () => (nav.innerHTML = '<h2>Fully open</h2>');
+  </script>`);
+  try {
+    const dir = path.join(tmp, 'web-component');
+    const open = validTake({ version: 0, title: 'Menu', target: { kind: 'web', url: site.url, viewport: [800, 600] }, steps: [{ do: 'click', target: { role: 'button', name: 'Menu' } }] });
+    const r = await probe(open, dir);
+    assert.equal(r.ok, true, r.error ?? '');
+    assert.match(fs.readFileSync(path.join(dir, 'step-01.outline.yml'), 'utf8'), /Fully open/);
+  } finally {
+    await site.close();
+  }
+});
+
 test('probe screenshots the first screen and every step, and makes a storyboard', async () => {
   const out = path.join(tmp, 'ok');
   const r = await probe(take([
@@ -77,6 +99,22 @@ test('probe screenshots the first screen and every step, and makes a storyboard'
   assert.ok(Math.abs(r.script.total - (r.script.lines.at(-1)!.start + r.script.lines.at(-1)!.length + r.script.loop)) < 1e-9);
   const sheet = await storyboard(r, out, path.join(out, 'storyboard.jpg'));
   assert.ok(fs.statSync(sheet).size > 10_000);
+});
+
+test('a page with a file that never arrives is rehearsed anyway, and the note names the file', async () => {
+  const server = await servePage((req, res) => {
+    if (req.url === '/never.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).write('');
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><button>Go</button><script async src="/never.js"></script>');
+  });
+  try {
+    const started = Date.now();
+    const r = await probe(validTake({ version: 0, title: 'Endless', target: { kind: 'web', url: server.url, viewport: [800, 600] }, steps: [{ do: 'click', target: { role: 'button', name: 'Go' } }] }), path.join(tmp, 'endless'));
+    assert.equal(r.ok, true, r.error ?? '');
+    assert.match(r.notes!.join(), /^the page never finished loading, so Take went on without http:.*\/never\.js: /);
+    assert.ok(Date.now() - started < 25_000, `took ${Date.now() - started} ms`);
+  } finally {
+    await server.close();
+  }
 });
 
 test('probe stops at a step that fails and shows why', async () => {
@@ -173,7 +211,6 @@ test('a failed probe points to the storyboard of the last probe that passed', as
 });
 
 test('a phone storyboard shows a fingertip where steps touched, never a desktop cursor', async () => {
-  const { storyboardHtml } = await import('../src/probe/storyboard.ts');
   const dir = path.join(tmp, 'phone-board');
   fs.mkdirSync(dir);
   fs.copyFileSync(path.join(tmp, 'ok', 'step-00.png'), path.join(dir, 'step-00.png'));
@@ -185,8 +222,33 @@ test('a phone storyboard shows a fingertip where steps touched, never a desktop 
   assert.doesNotMatch(hidden, /class="finger"/);
 });
 
+test('a phone rehearsal opens the keyboard and draws every step in the phone, bars and all, as the video will', async () => {
+  const server = await servePage('<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#fff}header{position:fixed;top:0;left:0;right:0;height:60px;background:#1f6feb}input{position:absolute;top:640px;left:20px;font-size:17px}main{height:1600px}</style><header></header><main><label>Name <input></label></main>');
+  try {
+    const out = path.join(tmp, 'phone');
+    const r = await probe(phoneTake(server.url, [{ do: 'hold', ms: 200 }, { do: 'type', target: { label: 'Name' }, text: 'Al' }]), out);
+    assert.equal(r.ok, true, r.error ?? '');
+    const [first, , typed] = r.shots;
+    const { width, height, left, top, k } = first.phone!;
+    assert.ok(Math.abs((width - 2 * left) / k - 402) < 1, 'the page fills the width of the screen');
+    const seen = (s: typeof first, x: number, y: number) => [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', path.join(out, s.phone!.file), '-vf', `scale=${Math.round(width)}:${Math.round(height)},crop=1:1:${Math.round(left + x * k)}:${Math.round(top + y * k)}:exact=1,format=rgb24`, '-f', 'rawvideo', '-'])];
+    const near = (got: number[], want: number[]) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 12), `${got} is not ${want}`);
+    near(seen(first, 30, -30), [31, 111, 235]);
+    near(seen(first, 200, 500), [255, 255, 255]);
+    const keys = seen(typed, 4, 740);
+    assert.ok(keys.every((v) => v < 235), `the keyboard is not under the page: ${keys}`);
+    const field = typed.target!.y - typed.phone!.lift;
+    assert.ok(field > 60 && field + typed.target!.height < 410, `the field stands above the keyboard: ${field} pt down`);
+    assert.ok(typed.phone!.file.endsWith('.phone.jpg') && height > width);
+    const board = storyboardHtml(r, out, 'default');
+    assert.match(board, /Each picture is the phone as the video shows it/);
+    assert.equal(board.match(/data:image\/jpeg/g)?.length, 2);
+  } finally {
+    await server.close();
+  }
+});
+
 test('a storyboard asked for no cursor draws none', async () => {
-  const { storyboardHtml } = await import('../src/probe/storyboard.ts');
   const dir = path.join(tmp, 'no-cursor-board');
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'step-00.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));

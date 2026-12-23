@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { addPageStyle, styleFocusedComponent, type StyledWindow } from './page-style.ts';
 
 export interface Caret {
   x: number;
@@ -7,22 +8,14 @@ export interface Caret {
   color: string;
 }
 
-const HIDE_ID = 'take-hidden-caret';
+export const HIDE_ID = 'take-hidden-caret';
+
+const HIDE: [string, string] = [HIDE_ID, `*:not(#${HIDE_ID}) { caret-color: transparent !important; }`];
 
 export async function hideCaret(page: Page): Promise<void> {
-  const install = (id: string) => {
-    const add = () => {
-      if (document.getElementById(id)) return;
-      const s = document.createElement('style');
-      s.id = id;
-      s.textContent = `*:not(#${id}) { caret-color: transparent !important; }`;
-      (document.head ?? document.documentElement).append(s);
-    };
-    if (document.documentElement) add();
-    else new MutationObserver((_, o) => document.documentElement && (o.disconnect(), add())).observe(document, { childList: true });
-  };
-  await page.addInitScript(install, HIDE_ID);
-  await Promise.all(page.frames().map((f) => f.evaluate(install, HIDE_ID).catch(() => {})));
+  await page.addInitScript(addPageStyle, HIDE);
+  await page.addInitScript(styleFocusedComponent, HIDE_ID);
+  await Promise.all(page.frames().map((f) => f.evaluate(addPageStyle, HIDE).then(() => f.evaluate(styleFocusedComponent, HIDE_ID)).catch(() => {})));
 }
 
 export async function measureCaret(page: Page): Promise<Caret | null> {
@@ -31,7 +24,7 @@ export async function measureCaret(page: Page): Promise<Caret | null> {
     if (!el) return null;
     const style = getComputedStyle(el);
     const colorOf = (s: CSSStyleDeclaration) => {
-      const hide = document.getElementById(hideId) as HTMLStyleElement | null;
+      const hide = (window as StyledWindow).__takeStyles?.get(hideId);
       if (hide) hide.disabled = true;
       try {
         const c = s.caretColor;
@@ -92,4 +85,46 @@ export async function measureCaret(page: Page): Promise<Caret | null> {
     }
     return null;
   }, HIDE_ID);
+}
+
+const ACCENT = 'rgb(0, 122, 255)';
+const UNSTYLED = ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'];
+
+export function caretReader(page: Page) {
+  let measured = '';
+  let shown: Caret | null = null;
+  return async (): Promise<Caret | null> => {
+    const caret = await measureCaret(page).catch(() => null);
+    const now = JSON.stringify(caret);
+    if (now === measured) return shown;
+    const accented = caret && UNSTYLED.includes(caret.color) && !(await page.evaluate(pageColorsField).catch(() => true));
+    [measured, shown] = [now, accented ? { ...caret, color: ACCENT } : caret];
+    return shown;
+  };
+}
+
+function pageColorsField(): boolean {
+  const sets = ({ color, caretColor }: CSSStyleDeclaration) => color !== '' || !['', 'auto', 'transparent'].includes(caretColor);
+  const shows = ({ mediaText }: MediaList) => matchMedia(mediaText).matches;
+  const colored = (rules: CSSRuleList, el: Element, around = ''): boolean => [...rules].some((rule) => {
+    if (rule instanceof CSSImportRule) return !!rule.styleSheet && shows(rule.media) && colored(rule.styleSheet.cssRules, el);
+    if (rule instanceof CSSMediaRule && !shows(rule.media)) return false;
+    const selector = rule instanceof CSSStyleRule ? rule.selectorText.replaceAll('&', `:is(${around || ':root'})`) : around;
+    if (selector && 'style' in rule && sets(rule.style as CSSStyleDeclaration) && el.matches(selector)) return true;
+    return 'cssRules' in rule && colored(rule.cssRules as CSSRuleList, el, selector);
+  });
+  const readable = (sheet: CSSStyleSheet) => {
+    try {
+      return sheet.cssRules;
+    } catch {
+      return null;
+    }
+  };
+  const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].filter((sheet) => !sheet.disabled && shows(sheet.media)).map(readable);
+  if (sheets.includes(null)) return true;
+  for (let el: Element | null = document.activeElement; el; el = el.parentElement) {
+    if (sets((el as HTMLElement).style) || sheets.some((rules) => colored(rules!, el!))) return true;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return false;
+  }
+  return false;
 }

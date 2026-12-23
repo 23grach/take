@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { CursorKeyword } from '../drivers/web/cursor.ts';
+import { frames } from '../drivers/web/pacing.ts';
 import type { Theme } from './stage.ts';
 
 export interface CursorArt {
@@ -11,6 +12,7 @@ export interface CursorArt {
   size: [number, number];
   hotspot: [number, number];
   shadow?: { y: number; blur: number; alpha: number };
+  spin?: { steps: number; every: number };
 }
 export type ArtSet = Partial<Record<CursorKeyword, CursorArt>> & { default: CursorArt };
 
@@ -30,6 +32,8 @@ const MACOS: Partial<Record<CursorKeyword, { ns: string } | { dir: string }>> = 
   alias: { dir: 'makealias' },
   'context-menu': { dir: 'contextualmenu' },
   help: { dir: 'help' },
+  progress: { dir: 'busybutclickable' },
+  wait: { dir: 'busybutclickable' },
   cell: { dir: 'cell' },
   'zoom-in': { dir: 'zoomin' },
   'zoom-out': { dir: 'zoomout' },
@@ -49,6 +53,8 @@ const MACOS: Partial<Record<CursorKeyword, { ns: string } | { dir: string }>> = 
   'sw-resize': { dir: 'resizesouthwest' },
 };
 
+const ART_VERSION = 2;
+
 const MAC_SHADOW = { y: 1, blur: 2, alpha: 0.45 };
 
 const dataUrl = (file: string, type: string) => `data:${type};base64,${fs.readFileSync(file).toString('base64')}`;
@@ -56,7 +62,7 @@ const dataUrl = (file: string, type: string) => `data:${type};base64,${fs.readFi
 function macosArt(): ArtSet | undefined {
   if (process.platform !== 'darwin' || !fs.existsSync(HISERVICES)) return undefined;
   const build = execFileSync('sw_vers', ['-buildVersion'], { encoding: 'utf8' }).trim();
-  const dir = path.join(os.homedir(), '.take', 'cursors', `macos-${build}`);
+  const dir = path.join(os.homedir(), '.take', 'cursors', `macos-${build}-v${ART_VERSION}`);
   const manifest = path.join(dir, 'cursors.json');
   if (!fs.existsSync(manifest)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -78,7 +84,9 @@ function macosArt(): ArtSet | undefined {
       const info = plists[d.name] ? JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', plists[d.name]], { encoding: 'utf8' })) : {};
       const hotspot = d.hotspot ?? [info.hotx ?? 0, info.hoty ?? 0];
       const shadow = info.shadowcolor ? { y: -(info.shadowoffsety ?? -1), blur: info.blur ?? 2, alpha: info.shadowcolor[3] ?? 0.45 } : MAC_SHADOW;
-      return [d.name, { file: path.basename(d.file), size: d.size, hotspot, shadow }];
+      const steps = info.frames ?? 1;
+      const spin = steps > 1 ? { spin: { steps, every: frames(info.delay * 1000) } } : {};
+      return [d.name, { file: path.basename(d.file), size: [d.size[0], d.size[1] / steps], hotspot, shadow, ...spin }];
     });
     fs.writeFileSync(manifest, JSON.stringify(Object.fromEntries(entries), null, 1));
   }

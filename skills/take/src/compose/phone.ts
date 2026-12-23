@@ -4,17 +4,23 @@ import type { Theme } from './stage.ts';
 
 type Colors = Record<string, string>;
 
+interface PhoneCaret {
+  width: number;
+  blink: [number, number][];
+}
+
 export interface PhoneTheme {
   art: string;
   artSize: [number, number];
   screen: [number, number, number, number];
   screenRadius: number;
   shadow: string;
-  statusBar: { time: string; font: string; wifi: string; battery: string };
+  statusBar: { time: string; font: string; cellular: string; wifi: string; battery: string };
   ink: InkRule;
   edge: { blur: number; full: number; depth: number; steps: number };
-  safari: { font: string; pillFont: string; pillPadding: number };
-  keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; labelFont: string; languageFont: string; calloutFont: string };
+  safari: { font: string; foldedSize: number };
+  keyboard: { pressFrames: number; lead: number; blur: number; letterFont: string; capitalFont: string; labelFont: string; languageFont: string; calloutFont: string; wordFont: string; padFont: string; padLettersFont: string; accessoryFont: string };
+  caret: PhoneCaret;
   icons: Record<string, string>;
   light: Colors;
   dark: Colors;
@@ -37,16 +43,24 @@ export interface PhoneLayout {
   pageTop: number;
 }
 
+function onGrid(theme: Theme, at: number): number {
+  const [[size], [output]] = [theme.stage.size, theme.stage.output];
+  const divisor = (a: number, b: number): number => (b ? divisor(b, a % b) : a);
+  const step = size / divisor(size, output);
+  return Math.round(at / step) * step;
+}
+
 export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, number]): PhoneLayout {
   const [W, H] = theme.stage.size;
   const P = theme.stage.padding;
   const [artWidth, artHeight] = phone.artSize;
   const s = Math.min((W - 2 * P) / artWidth, (H - 2 * P) / artHeight);
   const [width, height] = [artWidth * s, artHeight * s];
-  const [left, top] = [Math.round((W - width) / 2), Math.round((H - height) / 2)];
   const [x, y, w, h] = phone.screen;
   const k = (w * s) / page[0];
-  const [screenLeft, screenTop, screenWidth, screenHeight] = [left + x * s, top + y * s, w * s, h * s];
+  const [screenWidth, screenHeight] = [w * s, h * s];
+  const [screenLeft, screenTop] = [onGrid(theme, (W - width) / 2 + x * s), onGrid(theme, (H - height) / 2 + y * s)];
+  const [left, top] = [screenLeft - x * s, screenTop - y * s];
   const contentTop = screenTop + PHONE.pageTop * k;
   return {
     left, top, width, height,

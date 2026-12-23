@@ -1,7 +1,9 @@
 export class TakeError extends Error {
   readonly step: number;
-  constructor(step: number, message: string) {
-    super(step < 0 ? `opening the app: ${message}` : `step ${step + 1}: ${message}`);
+  readonly reason: string;
+  constructor(step: number, reason: string) {
+    super(step < 0 ? `opening the app: ${reason}` : `step ${step + 1}: ${reason}`);
     this.step = step;
+    this.reason = reason;
   }
 }

@@ -9,11 +9,11 @@ You turn the user's scenario into an exact `take.json`, prove every step works w
 
 The CLI lives in this skill's base directory, the folder that holds this `SKILL.md`: run it as `node <base>/bin/take <command>`. Below, `take` means that.
 
-**Before first use:** if `<base>/node_modules` is missing (a fresh install), run `npm ci --omit=dev` in `<base>` once, then `take doctor`. When `take doctor` reports problems, tell the user in one short list what is missing and what each fix does. Offer to run each fix yourself (Take's own ffmpeg or Chromium download). Give the user the exact command to paste into their own terminal for any fix you can't finish: one that asks for a password (`sudo`) or a new Node from nodejs.org. Run `take doctor` again once they say it's done, and continue with their video.
+**Before first use:** if `<base>/node_modules` is missing (a fresh install), run `npm ci --omit=dev` in `<base>` once, then `take doctor`. If `npm ci` ends with an error, read its ✗ lines: the packages may be installed and only the browser or ffmpeg download failed, which `take doctor` then lists with the fix. When `take doctor` reports problems, tell the user in one short list what is missing and what each fix does. Offer to run each fix yourself (Take's own ffmpeg or Chromium download). Give the user the exact command to paste into their own terminal for any fix you can't finish: one that asks for a password (`sudo`, or the browser's system libraries on Linux) or a new Node from nodejs.org. Run `take doctor` again once they say it's done, and continue with their video.
 
 | Command | Does |
 |---|---|
-| `take doctor` | Checks Node, the browser (Google Chrome if installed, else Playwright's Chromium), ffmpeg, and whether a newer Take is published. Run it the first time you use Take in a session, and whenever a command fails for a reason that isn't the take. |
+| `take doctor` | Checks Node, the browser (Google Chrome if installed, else Playwright's Chromium), ffmpeg (yours if it is 5.1 or newer and makes H.264 video, else Take's own copy), and whether a newer Take is published. Each problem comes with the one step that fixes it. Run it the first time you use Take in a session, and whenever a command fails for a reason that isn't the take. |
 | `take login <url>` | Opens a visible browser window on `<url>` where the user signs in themselves; saves that login when they close the window, under the site's domain (`--name` to choose another). Takes whose target has `"login": "<name>"` then start signed in. |
 | `take logout <name>` | Forgets a saved login. |
 | `take validate takes/<name>/take.json` | Checks the file's shape and explains every problem. |
@@ -25,7 +25,7 @@ Reference, read when you need it: [docs/scenario-format.md](docs/scenario-format
 
 ## Workflow
 
-Work in the user's project. Each video gets a folder `takes/<name>/` (`<name>` from the title, lowercase with dashes) holding `scenario.md` and `take.json`; the CLI adds `probe/`, `capture/` and `out/`. If the project is a git repository, offer once, when you deliver, to add `takes/*/probe/`, `takes/*/capture*/` and `takes/*/out/` to `.gitignore` (the scenario and take are worth keeping in git; the rest is generated).
+Work in the user's project. Each video gets its own folder `takes/<name>/` (`<name>` from the title, lowercase with dashes) holding `scenario.md` and `take.json`; the CLI adds `probe/`, `capture/` and `out/`. If the project is a git repository, offer once, when you deliver, to add `takes/*/probe/`, `takes/*/capture*/` and `takes/*/out/` to `.gitignore` (the scenario and take are worth keeping in git; the rest is generated).
 
 ### Target
 
@@ -51,7 +51,7 @@ Make sure the app answers at its URL. If it doesn't, start it the way the scenar
 - **Signed in.** Set `target.login` to the site's domain (e.g. `"boards.app"`). If `take validate` says there's no saved login yet, or the first screen shows the app signed out (the login expired), get a login one of two ways. If the user says they're signed in to the site in their own Google Chrome, run `take login <url> --from-chrome` in the background and tell them, in one message, to click **Allow** when Chrome asks to "allow remote debugging" (Chrome's name for this connection; Take only reads that site's login and disconnects) (Chrome asks on every run; the first time they also turn on remote debugging at chrome://inspect/#remote-debugging, and on a Mac the app running you needs Full Disk Access; the command's error says which is missing). It copies only that site's cookies. Otherwise run `take login <url>` in the background and tell the user, in one message, that a browser window has opened where they sign in themselves and then close it. Never type a password, a code or any other secret yourself, and never read or print the saved login file. When the command finishes, probe again.
 - Anything more (a particular record, a setting on): say what is missing and how the user could provide it (a demo mode, a seed script, a URL that opens that state).
 
-Cookie banners and welcome pop-ups: close them in the take's `setup` steps (done after the page opens, not filmed), so the video doesn't open on them and the loop doesn't return to them. Use `setup` only for getting things out of the way; never film setup steps to reach a state. A signed-in video shows a real account, so look out for personal details on screen (balance, email, phone, account ID) and mention them when asking to record.
+Cookie banners and welcome pop-ups: close them in the take's `setup` steps (done after the page opens, not filmed), so the video doesn't open on them and the loop doesn't return to them. Take doesn't close them by itself. Give a step `"optional": true` when the banner only shows sometimes; one inside an embedded page is targeted like anything else. Use `setup` only for getting things out of the way; never film setup steps to reach a state. A signed-in video shows a real account, so look out for personal details on screen (balance, email, phone, account ID) and mention them when asking to record.
 
 ### 3. Rehearse
 
@@ -67,10 +67,19 @@ Every turn re-reads the whole conversation, so turns are what a rehearsal costs.
    - `N elements match …` — when the name holds a number that changes (a tab "Issues (871)" with its count), take the `css` the message gives rather than `"exact": true`: the count will differ next time.
    - `is covered by …` — something stays on top: a cookie banner or welcome pop-up goes in `setup`; a dialog the story opened needs a step that closes it.
    - `stayed disabled` — a step before it didn't do what the app needs (a required field is still empty).
-   - `the app threw an error` / `opening the app: …` — the app itself is broken or not running; tell the user, don't work around it.
+   - `the app threw an error and shows …` / `opening the app: …` — the app itself is broken or not running; tell the user, don't work around it. An error the app survives doesn't stop the take: it is a `⚠` to look at. When a step fails after one, the message quotes it.
+   - `… opened the browser's own …` / `opened a new tab` — a native list, calendar, file window, print window, confirm window or second tab isn't part of the page and can't be filmed. The message says what to do instead (on a desktop, choose from the keyboard or type the date). Don't retry the click.
+   - `⚠ the page never finished loading …` — Take went on without the file it names. Fine unless something is missing from the picture.
+   - `the page went to open … and the site sent nothing` / `the page stopped answering` — the site hangs, or a script in the page never ends. Take gives up after 30 or 45 s. Open the address in a browser and tell the user what you see; running it again won't help by itself.
+   - `⚠ a page embedded in this one … got no answer` — that part stays as it was before. Look at it in the picture.
+   - `⚠ the field has a list of suggestions …` — the browser draws that list, so the video shows only the field. Fine unless the scenario is about choosing from it.
+   - `⚠ setup step N was skipped` — an `optional` step's target never showed. Check that the first picture is clear.
    - A `⚠` under a step — it passed but may not do what you meant; look at its picture. A ✓ only means the step ran and its wait held: on canvases and pages that react to every key, check each step's picture does what the scenario says. `the cursor covers the words` means that step's picture shows the arrow on a label. The closing hold moves it aside on its own.
    - `⚠ the site refused Take's hidden browser` — pass the note on to the user before the window appears.
+   - `refuses hidden browsers … no screen` — the site needs a visible window and this computer has none (a server, a container): run the same command with `xvfb-run -a` in front, or tell the user to record on a computer with a screen.
    - `answered with error 403` even so, or the user says the sign-in captcha keeps coming back or tabs keep flashing in the sign-in window — the site is challenging Take's browser. Do **not** type secrets or solve the captcha yourself. Ask the user to clear the challenge **once** in the `take login` window (they sign in / pass the check, then close it), then probe again with `target.login`. If that still fails after one clear try, say so plainly and stop — don't attach to their everyday Chrome or control their Mac.
+   - `asks for a user name and password in the browser's own prompt` — the user adds them to `target.url` themselves (`https://name:password@host/`). Never ask for them in chat. They don't show in the video or the messages, but they are readable in `take.json`, so it stays out of git.
+   - `has a security certificate the browser doesn't accept` — tell the user; the site's certificate has to be fixed, or film the app on this computer, where such certificates are accepted.
 
 Repeat until every step passes. If the same step still fails after three tries, stop and tell the user what you see on the page; don't retry the same take hoping for a different result.
 
@@ -91,7 +100,7 @@ Say they can change any step's length ("make the dialog stay 3 s", "type slower"
 
 When the user says Record, wait for the background `take run` from step 4 to finish (or start `take run takes/<name>/take.json` now if there is none). It records in studio mode (exact 60 fps), composes and checks; expect a few seconds of work per second of video. Don't use `--mode live` for a video you deliver: it's a quick draft and stutters on fast animations.
 
-Before it records, Take checks for a newer version and updates itself; this recording still runs on the version already loaded. Pass on to the user whatever Take prints about an update.
+When it starts, Take checks for a newer version; if there is one, it updates itself after the recording, so this video is made with the version already loaded. Pass on to the user whatever Take prints about an update.
 
 The video carries the page's own sound, each on its frame; `"sound": false` makes it silent. What is and isn't caught: [Sound](docs/take-format.md#sound).
 
@@ -101,6 +110,9 @@ Read the report `take run` prints (it ends with the script as recorded: lengths 
 - A step failed during recording (the page behaved differently from the probe): look at `failed/screen.png` and its outline, probe again, fix, run again.
 - `rehearsal` ⚠: a step looks different from its rehearsal picture. The contact sheet shows the two side by side. Something missing from the video (a panel, a menu, map tiles) means the recording went wrong: run once more, and if it repeats tell the user. Live content that changed is fine.
 - A doubled frame (`smoothness` ⚠ in a final video, ✗ in a draft or a plain `take check`): look at that moment on the contact sheet first. If it's the page's own behaviour (content vanishing in one frame, a picture popping in, a video in the page), recording again gives the same result: deliver and tell the user what it is. Run once more only when it looks like a recording glitch.
+- `opening` ⚠: the video opens before the page is finished. Add `ready` (see "Changing a video later") and run again.
+- `strips` or `clock` ✗ (phones): the drawn phone doesn't match what was recorded, which is Take's mistake, not the page's. Run `take compose takes/<name>/capture` once, then `take check` on the video; if it repeats, tell the user and don't deliver it.
+- `⚠ the page loaded itself again …`: look at that moment. If the page flashes there, load it once in `setup` with a `wait` for what the finished page shows, then run again.
 - Any other ✗: the report says what and where; fix the take and run again.
 - Never patch the video by hand. Every fix goes into `take.json` and is recorded again.
 
@@ -119,6 +131,7 @@ Then offer one concrete cut and what it saves, picked from the timeline (for exa
 | "no sound", "mute it" | `"sound": false`, then `take run`. |
 | "dark mode", "light mode" | `target.appearance` → `"dark"` / `"light"`: the site switches to that mode if it has one, and the window and background match. Left out, they follow the site. The page can look different, so probe again, then run. |
 | "switch to dark and back", "show the theme change" | An `appearance` step for each switch (`{ "do": "appearance", "to": "dark", "ms": 2500 }`) and `target.appearance` set to the mode the video starts in. The site must follow the computer's mode; probe, then run. |
+| "in German", "the Spanish version", a site in the wrong language | `target.locale` → the language, e.g. `"de-DE"` (left out, sites see US English). The words on the page change, so fix the targets from the new outline: probe, then run. A site that ignores it has its own setting ([pacing](docs/pacing.md)). |
 | "change the address" | `target.address`, then `take compose takes/<name>/capture --address <new>` (no re-record), or `take run`. |
 | "show the result longer", "start slower", "pause after X" | Change or add `hold` steps, then probe and run. |
 | "shorter", "faster", "too slow" | Cut holds and step lengths as [Length](docs/pacing.md#length) says, then probe, show the new timeline and ask **Record?** again (step 4). |
@@ -131,6 +144,6 @@ Then offer one concrete cut and what it saves, picked from the timeline (for exa
 
 ## Not supported yet
 
-Setup before the video starts other than signing in and closing things in `setup` (no filling in forms or choosing settings off camera). Animations inside pages embedded from other sites (players, maps, widgets in an iframe from another address) run on real time while a final video records, so they play several times too fast in it; a `--mode live` draft shows them at the right speed. Videos in the page itself (`<video>`) play at their true speed; recording takes longer while one is on screen. Say so plainly when a scenario needs something listed here or in the target reference, and offer the closest version that works.
+Setup before the video starts other than signing in and closing things in `setup` (no filling in forms or choosing settings off camera). Anything the browser or the system draws outside the page: native lists of choices and suggestions, date and colour pickers, file and print windows, alert and confirm windows, a second tab or window. A step that opens one stops the take and says what to do instead. Animated GIFs run on real time while a final video records, so they play too fast in it, and SVG `<animate>` drawings stand still; a `--mode live` draft shows both at the right speed. Videos in the page itself (`<video>`) play at their true speed; recording takes longer while one is on screen. Say so plainly when a scenario needs something listed here or in the target reference, and offer the closest version that works.
 
 Never change Take itself (anything in `<base>`: its code, docs, plan or themes) to get a video done, even when a fix looks small. Work only in the user's project. When Take can't do something, say what is missing; the user decides whether Take should learn it.

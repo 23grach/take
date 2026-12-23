@@ -33,10 +33,11 @@ Only **Title**, **App** and **Steps** are needed. For anything else left out, th
 |---|---|---|
 | `Title:` | — | What the video shows. Names the folder and the file (`create-project.mp4`). |
 | `App:` | — | Where the app runs, and how to start it if it isn't running. The page the video starts on. |
-| `Address:` | the app's domain, or empty for a local app | What the window's address bar shows, e.g. `boards.app`. Write the product's real domain; the local address the app runs on is never shown. |
+| `Address:` | the app's domain, or empty for a local app (its host on the phone) | What the window's address bar shows, e.g. `boards.app`. Like Safari, it shows only the site once a step opens another page. Write the product's real domain; the browser window never shows the local address the app runs on. The phone shows its host, e.g. `localhost`, when you give no address. |
 | `Size:` | `desktop` | `desktop` is a 1440×900 browser window on a 2560×1440 video. `phone` is the site's mobile layout on an iPhone with Safari's bar and keyboard, in the middle of the same video, tapped and swiped by a finger. Other sizes aren't supported. |
 | `Only:` | the whole page | One component to film instead of the page, e.g. `the heart in the footer, with room above for the hearts it sends`. The video is just that component, enlarged in the middle of a white 1920×1080 picture (black in dark mode), with no browser window. Say what pops or flies out of it, so the picture leaves room. |
 | `Mode:` | the site's own | `light` or `dark`: the site is shown in that mode (if it has one), in a light window on a light grey background or a dark window on a dark navy one. Left out, the site opens as usual and the window matches it. |
+| `Language:` | US English | The language to show the site in, if it has it, e.g. `German` or `Brazilian Portuguese`. |
 | `Loop:` | `yes` | `yes`: the end dissolves back into the start so the video loops seamlessly. `no`: it ends on the last step, for videos that play once. |
 | `Cursor:` | `yes` | `no`: clicks, hovers and scrolls still happen, but no cursor is drawn. On a phone, no finger; taps and scrolls still happen. |
 | `Theme:` | `default` | The look: background, window, cursor. |

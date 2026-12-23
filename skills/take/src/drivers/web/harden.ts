@@ -1,6 +1,8 @@
 import type { BrowserContext, LaunchOptions as PwLaunchOptions } from 'playwright';
-import { PHONE, phonePage } from '../../take/phone-geometry.ts';
-import { safariUnits, safariWindow } from './safari-window.ts';
+import { SAFARI_WINDOW } from '../../take/phone-geometry.ts';
+import { nameSystemFont, SYSTEM_FONT_NAMES } from './apple-fonts.ts';
+import { addPageStyle } from './page-style.ts';
+import { translateCssScript } from './safari-css.ts';
 
 export function hardenLaunchArgs(extra: string[] = []): string[] {
   return [
@@ -83,23 +85,24 @@ export function chromeUserAgent(browserVersion: string, platform: NodeJS.Platfor
   return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Safari/537.36`;
 }
 
-export const IPHONE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+export const IPHONE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1';
 
-const SAFARI_INIT_SCRIPT = `(() => {
-  try { delete Navigator.prototype.userAgentData; } catch {}
-  try { delete window.chrome; } catch {}
-  addEventListener('DOMContentLoaded', () => {
-    const style = document.createElement('style');
-    style.textContent = '* { -webkit-tap-highlight-color: transparent !important; }';
-    document.head.append(style);
-  });
-})();`;
+function answerLikeIPhone(): void {
+  const claims = { platform: 'iPhone', vendor: 'Apple Computer, Inc.', maxTouchPoints: 5, standalone: false };
+  for (const [name, value] of Object.entries(claims)) Object.defineProperty(Navigator.prototype, name, { configurable: true, enumerable: true, get: () => value });
+  Object.defineProperty(window, 'outerHeight', { configurable: true, enumerable: true, get: () => screen.height });
+  delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData;
+  delete (window as { chrome?: unknown }).chrome;
+}
+
+const IPHONE_TEXT = `:where(html) { -webkit-font-smoothing: antialiased; }
+* { -webkit-tap-highlight-color: transparent !important; }`;
 
 export async function actLikeIPhone(context: BrowserContext, safari: boolean): Promise<void> {
-  await context.addInitScript(SAFARI_INIT_SCRIPT);
-  if (!safari) return;
-  const sizes = { drawn: phonePage()[1], ...PHONE.innerHeight };
-  await context.addInitScript({ content: `(${safariWindow})(${safariUnits}, ${JSON.stringify(sizes)})` });
+  await context.addInitScript(answerLikeIPhone);
+  await context.addInitScript({ content: translateCssScript(safari ? SAFARI_WINDOW : null) });
+  await context.addInitScript(nameSystemFont, SYSTEM_FONT_NAMES);
+  await context.addInitScript(addPageStyle, ['take-iphone-text', IPHONE_TEXT] as [string, string]);
 }
 
 export async function hardenClientHints(
@@ -110,7 +113,7 @@ export async function hardenClientHints(
 ): Promise<void> {
   if (userAgent === IPHONE_USER_AGENT) {
     const session = await context.newCDPSession(page as never).catch(() => null);
-    await session?.send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'en-US,en', platform: 'iPhone' }).catch(() => {});
+    await session?.send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'en-US,en' }).catch(() => {});
     return;
   }
   const ver = /Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? '156.0.0.0';

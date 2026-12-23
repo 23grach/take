@@ -6,6 +6,7 @@ import { openTake, untilReady } from './browser.ts';
 import { UNTHROTTLED } from '../../browser-binary.ts';
 import { alignFrameGrid, freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
 import { perform, performSetup } from './driver.ts';
+import { pageNotes } from './page-watch.ts';
 import { TakeError } from './take-error.ts';
 import { pageOutline } from '../../probe/outline.ts';
 import { realtimeClock, wallPacedClock } from './clock.ts';
@@ -13,7 +14,9 @@ import { hideCaret } from './caret.ts';
 import { CAPTURE_FORMAT, type EventLog } from './events.ts';
 import { catchSound, type SoundCatcher } from './sound.ts';
 import { isolate } from './focus.ts';
+import { photograph } from './safari-window.ts';
 import { focusLook } from '../../compose/themes.ts';
+import { SetupError } from '../../setup-error.ts';
 
 const WARMUP_MS = 1000;
 const SETTLE_AFTER_SETUP_MS = 600;
@@ -30,8 +33,40 @@ interface RecordOptions {
 }
 
 const CAPTURE_FILES = ['frames', 'capture.json', 'events.json', 'sound', 'sound.json'];
+const OWNER = 'owner';
 
 export const stagingDir = (out: string) => path.join(path.dirname(path.resolve(out)), `.${path.basename(path.resolve(out))}.recording`);
+
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export function refuseWhileRecording(out: string) {
+  const owner = path.join(stagingDir(out), OWNER);
+  const pid = fs.existsSync(owner) ? Number(fs.readFileSync(owner, 'utf8')) : process.pid;
+  if (pid !== process.pid && isRunning(pid))
+    throw new SetupError(`another video is being recorded in ${path.dirname(path.resolve(out))}`, 'wait for it to finish or stop it. Two videos at once need a folder each');
+}
+
+function claimStaging(out: string) {
+  const staging = stagingDir(out);
+  fs.mkdirSync(path.dirname(staging), { recursive: true });
+  const claim = fs.mkdtempSync(`${staging}-`);
+  fs.writeFileSync(path.join(claim, OWNER), String(process.pid));
+  try {
+    if (fs.existsSync(staging)) {
+      refuseWhileRecording(out);
+      discardRecording(out);
+    }
+    fs.renameSync(claim, staging);
+  } finally {
+    fs.rmSync(claim, { recursive: true, force: true });
+  }
+}
 
 export function commitCapture(out: string) {
   const staging = stagingDir(out);
@@ -67,17 +102,13 @@ export interface Recording {
 
 export async function record(take: Take, { mode = 'studio', out: final, headed = false, onFrame, commit = true, signal, unthrottled = true, failedScreen }: RecordOptions): Promise<Recording> {
   const out = stagingDir(final);
-  const fresh = () => {
-    discardRecording(final);
-    fs.mkdirSync(out, { recursive: true });
-  };
-  fresh();
+  claimStaging(final);
   try {
     let reported = false;
     const report = onFrame && ((log: EventLog, frames: number) => ((reported = true), onFrame(log, frames)));
     const result = await recordInto(take, { mode, out, headed, onFrame: report, signal, unthrottled, failedScreen }).catch((e) => {
       if (!(e instanceof NeedsFrameLimit) || reported) throw e;
-      fresh();
+      claimStaging(final);
       return recordInto(take, { mode, out, headed, onFrame: report, signal, unthrottled: false, failedScreen });
     });
     if (commit) commitCapture(final);
@@ -96,20 +127,21 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
   const fast = studioMode && unthrottled;
   let sound: SoundCatcher | undefined;
   const prepare = async (p: Page) => {
+    await hideCaret(p);
+    if (!studioMode) return;
     cdp = await freezePage(p, fast);
     if (take.sound) sound = await catchSound(p);
   };
-  const { browser, page, visible } = await openTake(take, { headed, args: fast ? UNTHROTTLED : [], prepare: studioMode ? prepare : undefined });
+  const { browser, page, visible } = await openTake(take, { headed, args: fast ? UNTHROTTLED : [], prepare });
   const stop = () => void browser.close().catch(() => {});
   signal?.addEventListener('abort', stop, { once: true });
   try {
     signal?.throwIfAborted();
-    await hideCaret(page);
     const recorder: Recorder = mode === 'studio' ? await studio(page, out, cdp!, take.target.viewport, take.target.scale, { mobile: take.target.device === 'phone', sound }) : await live(page, out, size);
     await recorder.warmup(WARMUP_MS);
     const drawn = async (ms: number) => {
       await recorder.warmup(ms);
-      const shot = page.screenshot({ clip: { x: 0, y: 0, width: 1, height: 1 } }).catch(() => null);
+      const shot = photograph(page, { type: 'png', size: [1, 1] }).catch(() => null);
       await (studioMode ? picture(page, shot) : shot);
     };
     if (await performSetup(page, take, studioMode ? wallPacedClock(drawn) : realtimeClock())) await recorder.warmup(SETTLE_AFTER_SETUP_MS);
@@ -132,7 +164,7 @@ async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unth
     });
     await reported;
     const info = await recorder.finish();
-    const warnings = (await sound?.finish(out)) ?? [];
+    const warnings = [...pageNotes(page), ...((await sound?.finish(out)) ?? [])];
     if (recorder.videos?.length) events.videos = recorder.videos;
     const capture: CaptureInfo = { version: CAPTURE_FORMAT, ...info, size: info.shows && look ? look.light.size : size, theme: take.theme, ...(take.target.appearance ? { appearance: take.target.appearance } : {}), renderSeconds: +((performance.now() - t0) / 1000).toFixed(2), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
     fs.writeFileSync(path.join(out, 'capture.json'), JSON.stringify(capture, null, 1));
@@ -151,6 +183,7 @@ export const FAILED_OUTLINE = 'screen.outline.yml';
 
 async function saveScreen(page: Page, folder: string) {
   fs.mkdirSync(folder, { recursive: true });
-  await page.screenshot({ path: path.join(folder, FAILED_SCREEN), timeout: 5000 }).catch(() => {});
+  const screen = await picture(page, photograph(page, { type: 'png' })).catch(() => null);
+  if (screen) fs.writeFileSync(path.join(folder, FAILED_SCREEN), screen);
   fs.writeFileSync(path.join(folder, FAILED_OUTLINE), await pageOutline(page));
 }

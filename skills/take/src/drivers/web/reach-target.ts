@@ -1,49 +1,57 @@
-import type { Locator } from 'playwright';
+import type { ElementHandle, Frame, Locator } from 'playwright';
 import { type Spot, type Target } from '../../take/format.ts';
 import { PHONE } from '../../take/phone-geometry.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
 import type { Box } from './events.ts';
 import { belowLabel, center, fits, roundedBox, type Point } from './geometry.ts';
+import { acrossReload } from './new-document.ts';
 import { PACING } from './pacing.ts';
 import { idle, limit, shown, tick, wait, type PerformState } from './perform-state.ts';
 import { liftKeyboardOver } from './phone-follow.ts';
 import { clickHere, moveTo, press, release } from './pointer.ts';
 import { scroll } from './scroll.ts';
-import { describe, describeMatches, locate } from './targets.ts';
+import { describe, describeMatches, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 export async function find(s: PerformState, t: Target): Promise<Locator> {
-  const loc = locate(s.page, t).filter({ visible: true });
   const give = s.clock.frame + limit(s, PACING.find);
   for (;;) {
-    const n = await loc.count();
+    const { loc, here, total: n } = await matches(s.page, t);
     if (n === 1) return loc;
     if (s.clock.frame >= give) {
       if (n === 0) {
         const sign = await botCheck(s.page);
         throw new TakeError(s.current, sign ? botCheckMessage(`can't find ${describe(t)}`, sign) : `can't find ${describe(t)} (looked for ${PACING.find / 1000} s)`);
       }
-      const matches = await describeMatches(s.page, loc, n, shown(s));
+      const matches = await describeMatches(s.page, loc, here, shown(s));
       throw new TakeError(s.current, `${n} elements match ${describe(t)} (${matches.join(', ')}${n > matches.length ? ', …' : ''}); make the target more specific: the full name with "exact": true, or the "css" given for the one on screen`);
     }
     await idle(s);
   }
 }
 
-async function measure(loc: Locator) {
+async function measure(loc: Locator): Promise<Box | 'redrawn' | 'no size'> {
   const found = await loc.elementHandles();
   try {
-    return found.length === 1 ? await found[0].boundingBox() : null;
+    if (found.length !== 1) return 'redrawn';
+    const b = await found[0].boundingBox();
+    if (b && b.width > 0 && b.height > 0) return b;
+    return (await found[0].evaluate((el) => el.isConnected)) ? 'no size' : 'redrawn';
   } finally {
     await Promise.all(found.map((h) => h.dispose()));
   }
 }
 
 export async function boxOf(s: PerformState, loc: Locator, t: Target): Promise<Box> {
+  const give = s.clock.frame + limit(s, PACING.find);
   for (let attempt = 0; ; attempt++) {
-    const b = await measure(loc);
-    if (b && b.width > 0 && b.height > 0) return roundedBox(b);
-    if (attempt > 0) throw new TakeError(s.current, `${describe(t)} has no size on screen`);
+    const b = await acrossReload(s.page, () => measure(loc));
+    if (typeof b === 'object') return roundedBox(b);
+    if (attempt > 0) {
+      if (b === 'no size') throw new TakeError(s.current, `${describe(t)} has no size on screen`);
+      if (s.clock.frame >= give) throw new TakeError(s.current, `${describe(t)} is redrawn all the time, so it can't be reached`);
+      await idle(s);
+    }
     await find(s, t);
   }
 }
@@ -55,17 +63,19 @@ export const toMiddle = (s: PerformState, b: Box) => {
   return Math.round(center(b)[1] - (lo + hi) / 2);
 };
 
+async function liftOver(s: PerformState, box: Box): Promise<boolean> {
+  if (!s.phone || !liftKeyboardOver(s.phone, s.clock.frame, box)) return false;
+  await wait(s, PHONE.keyboard.slide);
+  return true;
+}
+
 async function bringIntoView(s: PerformState, loc: Locator, t: Target) {
   let box = await boxOf(s, loc, t);
-  if (inView(s, box)) return;
-  if (s.phone && liftKeyboardOver(s.phone, s.clock.frame, box, s.viewport[1])) {
-    await wait(s, PHONE.keyboard.slide);
-    return;
-  }
+  if (inView(s, box) || (await liftOver(s, box))) return;
   if (!fits(box.y, box.height, shown(s))) {
     await scroll(s, 0, toMiddle(s, box));
     box = await boxOf(s, loc, t);
-    if (inView(s, box)) return;
+    if (inView(s, box) || (await liftOver(s, box))) return;
   }
   await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
   await tick(s);
@@ -92,6 +102,26 @@ export async function travel(s: PerformState, loc: Locator, t: Target): Promise<
   return box;
 }
 
+function isHit(el: Element, [x, y, box]: [number, number, Box]): boolean {
+  const own = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(own.x + ((x - box.x) / box.width) * own.width, own.y + ((y - box.y) / box.height) * own.height);
+  const labels = [...((el as HTMLInputElement).labels ?? [])];
+  return !!hit && (el === hit || el.contains(hit) || labels.some((l) => l === hit || l.contains(hit)));
+}
+
+async function onTop(s: PerformState, loc: Locator): Promise<boolean> {
+  let el = (await loc.elementHandle()) as ElementHandle<Element> | null;
+  while (el) {
+    const box = await el.boundingBox();
+    if (!box?.width || !box.height || !(await el.evaluate(isHit, [...s.pointer, box] as [number, number, Box]))) return false;
+    const frame: Frame | null = await el.ownerFrame();
+    await el.dispose();
+    if (!frame || frame === s.page.mainFrame()) return true;
+    el = (await frame.frameElement()) as ElementHandle<Element>;
+  }
+  return false;
+}
+
 async function reach(s: PerformState, loc: Locator, t: Target): Promise<Box> {
   let last = await travel(s, loc, t);
   let lastAt = s.clock.frame;
@@ -115,11 +145,7 @@ async function reach(s: PerformState, loc: Locator, t: Target): Promise<Box> {
       await idle(s);
       continue;
     }
-    const onTarget = await loc.evaluate((el, [x, y]) => {
-      const hit = document.elementFromPoint(x, y);
-      const labels = [...((el as HTMLInputElement).labels ?? [])];
-      return !!hit && (el === hit || el.contains(hit) || labels.some((l) => l === hit || l.contains(hit)));
-    }, s.pointer);
+    const onTarget = await acrossReload(s.page, () => onTop(s, loc));
     const disabled = onTarget && (await loc.isDisabled());
     if (onTarget && !disabled) return box;
     if (s.clock.frame >= give) {

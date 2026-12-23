@@ -4,9 +4,14 @@ import type { CDPSession, Page } from 'playwright';
 import type { Clock } from './clock.ts';
 import { realtimeClock } from './clock.ts';
 import { downloadsDone, giveUpDownloads } from './browser.ts';
+import { freezeEmbeddedFrames, inEveryOrigin } from './embedded-frames.ts';
 import { stepMedia, watchMedia, type Played } from './media.ts';
+import { acrossReload } from './new-document.ts';
+import { reportTimerErrors } from './page-errors.ts';
+import { stopIfGaveUp } from './page-watch.ts';
 import type { Box, CAPTURE_FORMAT } from './events.ts';
 import { clipToViewport } from './focus.ts';
+import { hasSafariWindow, photograph, UPRIGHT } from './safari-window.ts';
 import type { SoundCatcher } from './sound.ts';
 import type { Appearance } from '../../take/format.ts';
 
@@ -56,6 +61,19 @@ export function quickTimerYield(): boolean {
     return () => void (cancelled = true);
   };
   clock.__takeQuick = true;
+  return true;
+}
+
+export function dateMovesAsPicturesLoad(): boolean {
+  const w = globalThis as { __pwClock?: { controller?: { now(): number; _now?: { time: number }; __takeLoads?: true } } };
+  const clock = w.__pwClock?.controller;
+  if (!clock?._now) return false;
+  if (clock.__takeLoads) return true;
+  clock.__takeLoads = true;
+  for (const type of ['load', 'error', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough'])
+    document.addEventListener(type, () => {
+      if (clock.now()) clock._now!.time++;
+    }, true);
   return true;
 }
 
@@ -114,28 +132,46 @@ function idleWithTime(): void {
 const FAKE_FRAME_GRID_MS = 16;
 
 export async function alignFrameGrid(page: Page): Promise<void> {
-  const now = await page.evaluate(() => performance.now());
+  const now = await acrossReload(page, () => page.evaluate(() => performance.now()));
   const lead = (FAKE_FRAME_GRID_MS - (now % FAKE_FRAME_GRID_MS)) % FAKE_FRAME_GRID_MS;
-  if (lead) await page.clock.runFor(lead);
+  if (lead) await runClock(page, lead);
+}
+
+export const runClock = (page: Page, ms: number) => acrossReload(page, () => page.clock.runFor(ms)).finally(() => stopIfGaveUp(page));
+
+export function animationsIn(root: Document | ShadowRoot): Animation[] {
+  const running = root.getAnimations();
+  for (const el of root.querySelectorAll('*')) {
+    const inside = el.shadowRoot ?? ('contentDocument' in el ? (el as HTMLIFrameElement).contentDocument : null);
+    if (inside) running.push(...animationsIn(inside));
+  }
+  return running;
+}
+
+function advance(ms: number, startNew: boolean, animations: Animation[]): void {
+  const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
+  for (const a of animations) {
+    const seen = a as Animation & { __take?: boolean };
+    if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + ms;
+    if (!startNew || seen.__take) continue;
+    seen.__take = true;
+    if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
+  }
 }
 
 export const stepAnimations = (page: Page, ms: number, startNew: boolean) =>
-  page.evaluate(([ms, startNew]) => {
-    const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-    for (const a of document.getAnimations()) {
-      const seen = a as Animation & { __take?: boolean };
-      if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + ms;
-      if (!startNew || seen.__take) continue;
-      seen.__take = true;
-      if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
-    }
-  }, [ms, startNew] as const);
+  acrossReload(page, () => inEveryOrigin(page, (frame) => frame.evaluate(`(() => { ${animationsIn}; (${advance})(${ms}, ${startNew}, animationsIn(document)); })()`)));
+
+const frozen = new WeakMap<Page, CDPSession>();
+
+export const pageSession = async (page: Page) => frozen.get(page) ?? (await page.context().newCDPSession(page));
 
 export async function freezePage(page: Page, unthrottled = false): Promise<CDPSession> {
   const now = Math.floor(Date.now() / 1000) * 1000;
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
   await page.context().addInitScript(quickTimerYield);
+  await page.context().addInitScript(reportTimerErrors);
   const seen = { media: false, unthrottled, viewTransition: false };
   pageState.set(page, seen);
   await page.context().exposeBinding('__takeMediaPlays', () => void (seen.media = true));
@@ -145,11 +181,14 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
     await page.context().addInitScript(watchViewTransitions);
   }
   await page.evaluate(quickTimerYield);
+  await page.context().addInitScript(dateMovesAsPicturesLoad);
   await page.context().addInitScript(idleWithTime);
   await page.evaluate(idleWithTime);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Animation.enable');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
+  frozen.set(page, cdp);
+  freezeEmbeddedFrames(page, cdp);
   return cdp;
 }
 
@@ -164,9 +203,17 @@ export async function studio(
   { mobile = false, fps = 60, sound }: { mobile?: boolean; fps?: number; sound?: SoundCatcher } = {},
 ): Promise<Recorder> {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+  const safari = hasSafariWindow(page);
+  if (!safari) await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile, ...(mobile ? { screenOrientation: UPRIGHT } : {}) });
   let frame = 0;
   let clip: (Box & { scale: number }) | undefined;
+  const shoot = async (): Promise<Buffer> => {
+    if (safari) return photograph(page, { type: 'jpeg', quality: QUALITY });
+    const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
+    const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) });
+    return Buffer.from(data, 'base64');
+  };
   const dt = 1000 / fps;
   const videos: [number, Box[]][] = [];
   const writes: Promise<void>[] = [];
@@ -180,7 +227,7 @@ export async function studio(
       if (writeError) throw writeError;
       await stepAnimations(page, dt, false);
       const ms = Math.round((frame + 1) * dt) - Math.round(frame * dt);
-      await page.clock.runFor(ms);
+      await runClock(page, ms);
       const { boxes, played } = await stepPlaying(page, ms);
       await sound?.moved(played, true, ms);
       if (JSON.stringify(videos.at(-1)?.[1] ?? []) !== JSON.stringify(boxes)) videos.push([frame, boxes]);
@@ -192,9 +239,7 @@ export async function studio(
         }
         await new Promise((r) => setTimeout(r, 15));
       }
-      const scrolled = clip && (await cdp.send('Page.getLayoutMetrics')).cssVisualViewport;
-      const onPage = clip && scrolled && { ...clip, x: clip.x + scrolled.pageX, y: clip.y + scrolled.pageY };
-      const jpeg = Buffer.from((await picture(page, cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY, ...(onPage ? { clip: onPage } : {}) }))).data, 'base64');
+      const jpeg = await acrossReload(page, () => picture(page, shoot()));
       await stepAnimations(page, 0, true);
       writes[frame] = fs.promises.writeFile(path.join(dir, frameFile(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
       frame++;
@@ -205,7 +250,7 @@ export async function studio(
     async warmup(ms: number) {
       for (let t = 0; t < ms; t += dt) {
         await stepAnimations(page, dt, true);
-        await page.clock.runFor(Math.round(dt));
+        await runClock(page, Math.round(dt));
         checkDrawing(page);
         const { played } = await stepPlaying(page, Math.round(dt));
         await sound?.moved(played, false, Math.round(dt));
@@ -235,7 +280,7 @@ export async function live(page: Page, dir: string, size: [number, number], fps 
     shots.push({ file, at });
     writes.push(fs.promises.writeFile(path.join(dir, file), data));
   };
-  save(await page.screenshot({ type: 'jpeg', quality: QUALITY }), 0);
+  save(await photograph(page, { type: 'jpeg', quality: QUALITY }), 0);
   await page.screencast.start({
     size: { width: size[0], height: size[1] },
     quality: QUALITY,

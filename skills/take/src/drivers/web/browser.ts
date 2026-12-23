@@ -1,13 +1,19 @@
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, Page, Response } from 'playwright';
 import { launchBrowser } from '../../browser-binary.ts';
+import { SetupError } from '../../setup-error.ts';
+import { isLocalUrl, shownUrl, sitePassword, type SitePassword } from '../../take/address.ts';
+import { PHONE, SAFARI_WINDOW } from '../../take/phone-geometry.ts';
 import type { Appearance, Device, Frame, Take } from '../../take/format.ts';
-import { breaksApp } from './page-errors.ts';
+import { askedForPassword, openProblem } from './open-problem.ts';
+import { afterError, brokenPage, isLoading, noteUnfinishedLoad, watchNative } from './page-watch.ts';
 import { TakeError } from './take-error.ts';
 import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
 import { siteHost, readLogin, type SavedLogin } from './login.ts';
-import { rewriteSafariUnits } from './safari-window.ts';
+import { focusLikeSafari } from './phone-field.ts';
+import { translateSheets } from './safari-css.ts';
+import { openSafariWindow, safariWindowArgs } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
 const QUIET_MS = 10_000;
@@ -21,6 +27,9 @@ export interface LaunchOptions {
   login?: SavedLogin;
   args?: string[];
   appearance?: Appearance;
+  locale?: string;
+  selfSigned?: boolean;
+  password?: SitePassword;
 }
 
 export async function launch({
@@ -32,25 +41,31 @@ export async function launch({
   login,
   args = [],
   appearance,
+  locale = 'en-US',
+  selfSigned = false,
+  password,
 }: LaunchOptions = {}): Promise<{
   browser: Browser;
   context: BrowserContext;
   userAgent: string;
 }> {
-  const browser = await launchHardened({ headed, extra: args });
   const phone = device === 'phone';
+  const safari = phone && frame === 'safari';
+  const browser = await launchHardened({ headed, extra: safari ? [...args, ...safariWindowArgs(scale)] : args });
   const userAgent = phone ? IPHONE_USER_AGENT : login?.userAgent ?? chromeUserAgent(browser.version());
   const context = await browser.newContext({
-    viewport,
-    deviceScaleFactor: scale,
+    ...(safari ? { viewport: { width: PHONE.screen[0], height: PHONE.innerHeight.open }, screen: { width: PHONE.screen[0], height: PHONE.screen[1] }, deviceScaleFactor: PHONE.density } : { viewport, deviceScaleFactor: scale }),
     ...(phone ? { isMobile: true, hasTouch: true } : {}),
-    locale: 'en-US',
+    locale,
+    ignoreHTTPSErrors: selfSigned,
+    ...(password ? { httpCredentials: password } : {}),
     userAgent,
     ...(appearance ? { colorScheme: appearance } : {}),
     ...(login ? { storageState: login.state } : {}),
   });
   await applyHarden(context);
-  if (phone) await actLikeIPhone(context, frame === 'safari');
+  if (phone) await actLikeIPhone(context, safari);
+  if (phone) await focusLikeSafari(context);
   return { browser, context, userAgent };
 }
 
@@ -66,70 +81,130 @@ export async function openTake(
     return { ...(await open(take, headed, prepare, args, quietMs)), visible: headed };
   } catch (e) {
     if (headed || !(e instanceof RefusedHidden)) throw e;
-    return { ...(await open(take, true, prepare, args, quietMs)), visible: true };
+    return { ...(await open(take, true, prepare, args, quietMs).catch((failure) => noWindow(take, failure))), visible: true };
   }
+}
+
+function noWindow(take: Take, e: unknown): never {
+  if (!(e instanceof SetupError)) throw e;
+  throw new TakeError(-1, `${shownUrl(take.target.url)} refuses hidden browsers (error 403), so it needs a visible window, but ${e.message}`);
 }
 
 class RefusedHidden extends TakeError {}
 
 export const VISIBLE_NOTE = "the site refused Take's hidden browser (error 403), so it ran in a visible window. Don't click in it or close it while Take works; the video isn't affected.";
 
+const ANSWERED = /net::ERR_(HTTP_RESPONSE_CODE_FAILURE|INVALID_AUTH_CREDENTIALS)/;
+
 async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[], quietMs: number): Promise<{ browser: Browser; page: Page }> {
   const [width, height] = take.target.viewport;
   const login = savedLogin(take);
-  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, frame: take.target.frame, headed, login, args, appearance: take.target.appearance });
+  const password = sitePassword(take.target.url);
+  const { browser, context, userAgent } = await launch({ viewport: { width, height }, scale: take.target.scale, device: take.target.device, frame: take.target.frame, headed, login, args, appearance: take.target.appearance, locale: take.target.locale, selfSigned: isLocalUrl(take.target.url), password });
   const page = await context.newPage();
   await hardenClientHints(context, page, userAgent);
-  if (take.target.device === 'phone' && take.target.frame === 'safari') await rewriteSafariUnits(page);
-  const errors: string[] = [];
-  const onError = (e: Error) => void (breaksApp(e, page.url()) && errors.push(e.message));
-  page.on('pageerror', onError);
+  if (take.target.locale) await speak(context, page, take.target.locale);
+  const safari = take.target.device === 'phone' && take.target.frame === 'safari';
+  if (safari) await openSafariWindow(page, take.target.scale);
+  if (take.target.device === 'phone') await translateSheets(page, safari ? SAFARI_WINDOW : null);
+  let answer: Response | undefined;
+  const onResponse = (r: Response) => void (r.request().isNavigationRequest() && (answer = r));
+  page.on('response', onResponse);
   try {
+    await watchNative(context, page);
     await prepare?.(page);
-    const url = take.target.url;
+    const url = shownUrl(take.target.url);
     const response = await page.goto(url, { timeout: LOAD_MS, waitUntil: 'domcontentloaded' }).catch((e: Error) => {
-      if (/timeout/i.test(e.message)) throw new TakeError(-1, `${url} sent no page within ${LOAD_MS / 1000} s; check that it opens in a browser`);
-      throw new TakeError(-1, `couldn't open ${url}: ${e.message.split('\n')[0]}`);
+      if (answer && ANSWERED.test(e.message)) return answer;
+      throw new TakeError(-1, openProblem(take.target.url, e.message, LOAD_MS / 1000));
     });
+    if (response?.status() === 401 && response.headers()['www-authenticate']) throw new TakeError(-1, askedForPassword(response.url(), password));
     if (response?.status() === 403 && !headed) throw new RefusedHidden(-1, `${url} answered with error 403`);
     if (response && response.status() >= 400) throw new TakeError(-1, `${url} answered with error ${response.status()}; check the address and that the app is running`);
     await page.waitForLoadState('networkidle', { timeout: quietMs }).catch(() => {});
+    if (quietMs < QUIET_MS) await page.waitForLoadState('load', { timeout: QUIET_MS - quietMs }).catch(() => {});
+    await noteUnfinishedLoad(page);
     await page.evaluate(() => document.fonts.ready).catch(() => {});
-    if (errors.length) throw new TakeError(-1, `the app threw an error while loading: "${errors[0]}". Take stops rather than film a broken app`);
   } catch (e) {
     await browser.close();
     throw e;
   } finally {
-    page.off('pageerror', onError);
+    page.off('response', onResponse);
   }
   return { browser, page };
 }
 
+async function speak(context: BrowserContext, page: Page, locale: string) {
+  const platform = await page.evaluate(() => navigator.platform);
+  const session = await context.newCDPSession(page);
+  await session.send('Emulation.setUserAgentOverride', { userAgent: '', platform, acceptLanguage: [...new Set([locale, locale.split('-')[0]])].join(',') });
+}
+
 const READY_MS = 30_000;
 const SETTLE_MS = 500;
+const EMPTY_MS = 10_000;
+const PICTURES_MS = 5000;
 
-export async function untilReady(page: Page, ready: Condition[] | undefined, pass: (ms: number) => Promise<unknown>) {
-  if (!ready) return;
-  let t = 0;
+type Pass = (ms: number) => Promise<unknown>;
+
+export async function untilReady(page: Page, ready: Condition[] | undefined, pass: Pass) {
+  if (!ready) {
+    await stopIfBroken(page, pass);
+    return openingPictures(page, pass);
+  }
+  const waited = waiting(pass);
   for (const c of ready)
-    for (; !(await holds(page, c)); t += 100) {
-      if (t >= READY_MS) throw new TakeError(-1, `waited ${READY_MS / 1000} s for ${describeCondition(c)} before filming (the take's "ready"); check it matches the loaded page`);
-      await pass(100);
+    while (!(await holds(page, c))) {
+      if (waited.longer(READY_MS)) throw new TakeError(-1, afterError(page, `waited ${READY_MS / 1000} s for ${describeCondition(c)} before filming (the take's "ready"); check it matches the loaded page`));
+      await waited.more();
     }
-  for (; !(await downloadsDone(page)) && t < READY_MS; t += 100) await pass(100);
+  while (!(await downloadsDone(page)) && !waited.longer(READY_MS)) await waited.more();
   if (!(await downloadsDone(page))) await giveUpDownloads(page);
+  await settle(pass);
+}
+
+function waiting(pass: Pass) {
+  const from = Date.now();
+  let onPage = 0;
+  return {
+    longer: (ms: number) => onPage >= ms && Date.now() - from >= ms,
+    more: async () => {
+      await pass(100);
+      onPage += 100;
+    },
+  };
+}
+
+async function settle(pass: Pass) {
   for (let s = 0; s < SETTLE_MS; s += 100) await pass(100);
 }
 
-export function downloadsDone(page: Page): Promise<boolean> {
+async function stopIfBroken(page: Page, pass: Pass) {
+  const waited = waiting(pass);
+  for (let broken = await brokenPage(page); broken; broken = await brokenPage(page)) {
+    if (waited.longer(isLoading(page) ? READY_MS : EMPTY_MS)) throw new TakeError(-1, broken);
+    await waited.more();
+  }
+}
+
+async function openingPictures(page: Page, pass: Pass) {
+  if (await downloadsDone(page, true)) return;
+  const until = Date.now() + PICTURES_MS;
+  while (!(await downloadsDone(page, true)) && Date.now() < until) await pass(100);
+  await giveUpDownloads(page);
+  await settle(pass);
+}
+
+export function downloadsDone(page: Page, opening = false): Promise<boolean> {
   return page
-    .evaluate(() => (document.fonts.status !== 'loading' || (window as unknown as { __takeFontsGaveUp?: true }).__takeFontsGaveUp === true) && [...document.images].every((img) => {
+    .evaluate((opening) => (document.fonts.status !== 'loading' || (window as unknown as { __takeFontsGaveUp?: true }).__takeFontsGaveUp === true) && [...document.images].every((img) => {
       if (img.complete || (img as HTMLImageElement & { __takeGaveUp?: true }).__takeGaveUp) return true;
       const r = img.getBoundingClientRect();
-      if (!(r.width > 0 && r.bottom > -innerHeight && r.right > -innerWidth && r.top < 2 * innerHeight && r.left < 2 * innerWidth)) return true;
+      const shown = r.width > 0 || (opening && img.checkVisibility());
+      if (!(shown && r.bottom > -innerHeight && r.right > -innerWidth && r.top < 2 * innerHeight && r.left < 2 * innerWidth)) return true;
       if (!img.currentSrc && img.loading === 'lazy') img.loading = 'eager';
       return false;
-    }))
+    }), opening)
     .catch(() => true);
 }
 
@@ -156,5 +231,5 @@ function savedLogin(take: Take): SavedLogin | undefined {
 }
 
 export function loginCommand(url: string, name: string): string {
-  return `take login ${url}${name === siteHost(url) ? '' : ` --name ${name}`}`;
+  return `take login ${shownUrl(url)}${name === siteHost(url) ? '' : ` --name ${name}`}`;
 }

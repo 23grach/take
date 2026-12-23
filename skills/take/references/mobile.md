@@ -15,10 +15,23 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 
 The phone is drawn to match iOS 27 Safari with its bar at the bottom, so the video behaves the way the site does on an iPhone:
 
-- Safari's bar shows the domain without "www." and folds into a small pill as the page scrolls down. A short scroll back up keeps it folded: it opens again after about 70 pt up, or at the end of the page. To show the full bar again mid-page, scroll up at least 100 px.
-- The page sees Safari's window (714 pt with the bar open, 754 folded), so bottom bars, toasts and full-height heroes sit where Safari puts them. A full-width bottom bar also colours the strip under Safari's bar.
-- Typing brings up Safari's keyboard with ↑, ↓ and ✓ above it, in English, or Russian when the typed text is Russian. The page scrolls so the field sits above the keyboard.
+- Safari's bar shows the domain without "www.", "m." or a port. For a local app with no `target.address` that is `localhost` or `127.0.0.1`, so always set the product's domain. A long domain is drawn smaller and then loses its start. A public `http` site gets a grey "Not Secure".
+- The back button is dim until a filmed step opens another page.
+- The bar folds into a small pill as the page scrolls down. A short scroll back up keeps it folded: it opens again after about 70 pt up or when a new page loads. At the end of the page it stays small. To show the full bar again mid-page, scroll up at least 100 px.
+- The page is laid out in Safari's window, 714 pt with the bar open. Full-screen menus, sheets, bottom bars and toasts end above Safari's bar and move down with it as it folds, to 754 pt. `height: 100%` on the page and queries about the window's height keep the open size, as in Safari. The page also colours the strips behind the clock and under Safari's bar, by Safari's own rule: a bar pinned to that edge, else a menu, dim or dialog over it. The strips change when a menu has arrived and clear when it's gone.
+- The site is told it runs in Safari on an iPhone, so its iPhone styles and hints apply. On a Mac, Apple's font names give Apple's fonts.
+- Tapping a text field brings up Safari's keyboard with ↑, ↓ and ✓ above it, in English, or Russian when the typed text is Russian. The page moves up so the field sits above the keyboard, and a pinned header goes up with it until the keyboard is gone. A list with its own scroll doesn't move: to reach a field further down in it, swipe the list first (`scroll` with `by`).
+- The field chooses the keyboard and its return key, as in Safari: email, web address, phone, numbers, search, password. If a field shows plain letters where the user expects digits, the site doesn't ask for them (`inputmode`, `type`).
+- The keyboard stays down for read-only fields, `inputmode="none"`, date and time fields, and a field the page focuses by itself. Typing there stops the probe with the reason: tap the field first, or tap the page's own keys.
+- `press` takes only keys an iPhone has: a character, `Enter`, `Backspace`, `Space`. Instead of `Escape` tap the close button or the page beside it, instead of `Tab` tap the next field. To replace text, `press` `Backspace` once for each character, then `type` without a target.
+- A focused field gets Safari's blue ring, unless the site draws its own, and Safari's blue caret, unless the site colours it.
 - The glass and the keyboard are light, or dark with `target.appearance` set to `"dark"`.
+
+The storyboard shows the same phone, bar and keyboard as the video. In the video's report, `strips` and `clock` compare the drawn phone with what the page gave it.
+
+## Not part of the page
+
+A tap that opens the phone's own list of choices, date or time picker, file or print window, a confirm window or a new tab stops the take: the message names the element and what to do instead. Usually that is opening the page with the choice already made. A menu or calendar the site draws itself films as usual.
 
 ## Typing speed
 
@@ -26,4 +39,4 @@ The phone is drawn to match iOS 27 Safari with its bar at the bottom, so the vid
 
 ## Not supported yet
 
-Multi-finger gestures; landscape; Safari's bar at the top; video sizes other than 2560×1440 (phone) and 1206×2622 (plain phone). The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's. Safari's scroll bar and its loading states aren't drawn. Keyboards other than English and Russian.
+Selecting text (`select`); suggested words above the keys (the keyboard looks as it does with predictive text turned off); Apple's date and time pickers; multi-finger gestures; landscape; Safari's bar at the top; video sizes other than 2560×1440 (phone) and 1206×2622 (plain phone). The page is drawn by Chrome's engine, so native form controls (selects, date pickers, checkboxes) look like Chrome's, not Safari's; their pop-ups can't be filmed. Safari's scroll bar, its loading states and the grey flash on a tapped link, button or field aren't drawn. Apple Pay isn't offered to the site. Keyboards other than English and Russian.

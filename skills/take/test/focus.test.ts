@@ -12,7 +12,7 @@ import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
 import { servePage, validTake, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8">
-<style>
+<style nonce="ok">
   body { margin: 0; background: #c33; font: 16px system-ui; }
   header { height: 300px; background: #234; color: #fff; }
   p { position: absolute; left: 600px; top: 500px; margin: 0; }
@@ -21,7 +21,7 @@ const PAGE = `<!doctype html><meta charset="utf-8">
 </style>
 <header>Header</header>
 <p>Made with <span id="heart" role="button" aria-label="Send a heart">♥</span> by someone</p>
-<script>
+<script nonce="ok">
   document.getElementById('heart').onclick = (e) => {
     const r = e.target.getBoundingClientRect();
     const layer = document.createElement('div');
@@ -36,7 +36,7 @@ let server: TestSite;
 let url: string;
 let tmp: string;
 before(async () => {
-  server = await servePage(PAGE);
+  server = await servePage((_, res) => res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "style-src 'nonce-ok'; script-src 'nonce-ok'" }).end(PAGE));
   url = server.url;
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-focus-'));
 });
@@ -108,7 +108,7 @@ const reds = (px: Buffer) => {
   return n;
 };
 
-test('studio films only the component on white, enlarged to 1920×1080, with what it adds to the page', async () => {
+test('studio films only the component on white, enlarged to 1920×1080, with what it adds to the page, on a site with a strict policy', async () => {
   const take = validTake({
     ...base({ url, viewport: [1440, 900], scale: 1, focus: { on: { role: 'button', name: 'Send a heart' }, room: [120, 80, 20, 80] } }),
     steps: [{ do: 'hold', ms: 200 }, { do: 'click', target: { role: 'button', name: 'Send a heart' } }, { do: 'hold', ms: 200 }],

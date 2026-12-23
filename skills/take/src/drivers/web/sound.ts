@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Frame, Page } from 'playwright';
 import type { Played } from './media.ts';
+import { openedFrames } from './targets.ts';
 import { mediaTool } from '../../media-tools.ts';
 import { webAudio, type PageSound, type Rendered } from './sound-page-script.ts';
 
@@ -138,7 +139,7 @@ export async function catchSound(page: Page): Promise<SoundCatcher> {
 
   async function fetchSource(page: Page, src: string): Promise<{ mime: string; bytes: Buffer; stream: boolean } | null> {
     if (src.startsWith('blob:')) {
-      for (const f of page.frames()) {
+      for (const f of openedFrames(page)) {
         const got = await f.evaluate((url) => (globalThis as unknown as { __takeSound?: PageSound }).__takeSound?.source(url) ?? null, src).catch(() => null);
         if (got) return { mime: got.mime, bytes: Buffer.from(got.base64, 'base64'), stream: got.stream };
       }

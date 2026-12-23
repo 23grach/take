@@ -20,6 +20,8 @@ export const PACING = {
   fittedTyping: { min: 5, max: 40 },
   keyReach: { near: 0.6, perDoubling: 0.45 },
   find: 8000,
+  optional: 4000,
+  unanswered: { page: 30_000, embedded: 10_000, script: 45_000 },
 };
 
 export const frames = (ms: number) => Math.max(1, Math.round((ms * PACING.fps) / 1000));

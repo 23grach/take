@@ -188,24 +188,25 @@ test('Meta+K reaches a site that listens for "k", and a radio hidden under its l
   }
 });
 
-test('page errors: other sites\' scripts are ignored, the app\'s own still stop the take', async () => {
-  const { siteOf, breaksApp } = await import('../src/drivers/web/page-errors.ts');
+test('page errors: the app\'s own are told from other sites\' scripts, and an app that goes on working is filmed with a note', async () => {
+  const { siteOf, ownError, recovered } = await import('../src/drivers/web/page-errors.ts');
   assert.equal(siteOf('www.example.co.uk'), 'example.co.uk');
   assert.equal(siteOf('app.example.com'), 'example.com');
   const at = (url: string) => Object.assign(new Error('x'), { stack: `Error: x\n    at f (${url}:1:2)` });
-  assert.equal(breaksApp(at('https://challenges.cloudflare.com/turnstile/v0/api.js'), 'https://palette.example/generate'), false);
-  assert.equal(breaksApp(at('https://static.example.com/app.js'), 'https://www.example.com/'), true);
-  assert.equal(breaksApp(new Error('no stack lines'), 'https://example.com/'), true);
+  assert.equal(ownError(at('https://challenges.cloudflare.com/turnstile/v0/api.js'), 'https://palette.example/generate'), false);
+  assert.equal(ownError(at('https://static.example.com/app.js'), 'https://www.example.com/'), true);
+  assert.equal(ownError(new Error('no stack lines'), 'https://example.com/'), true);
   const turnstile = Object.assign(new Error('[Cloudflare Turnstile] Error: 600010.'), {
     stack: 'TurnstileError: x\n    at x (https://challenges.cloudflare.com/turnstile/v0/api.js:1:17327)\n    at c (https://palette.example/cdn-cgi/scripts/7d0fa10a/cloudflare-static/rocket-loader.min.js:0:9404)',
   });
-  assert.equal(breaksApp(turnstile, 'https://palette.example/generate'), false);
-  assert.equal(breaksApp(new Error('Minified React error #418; visit https://react.dev/errors/418?args[]=text for the full message'), 'https://example.com/'), false);
-  assert.equal(breaksApp(new Error("Hydration failed because the server rendered text didn't match the client."), 'https://example.com/'), false);
+  assert.equal(ownError(turnstile, 'https://palette.example/generate'), false);
+  assert.equal(recovered(new Error('Minified React error #418; visit https://react.dev/errors/418?args[]=text for the full message')), true);
+  assert.equal(recovered(new Error("Hydration failed because the server rendered text didn't match the client.")), true);
   const react310 = Object.assign(new Error('Minified React error #310; visit https://react.dev/errors/310'), {
     stack: 'Error: Minified React error #310; visit https://react.dev/errors/310\n    at f (https://example.com/_next/static/chunks/app.js:1:2)',
   });
-  assert.equal(breaksApp(react310, 'https://example.com/'), true);
+  assert.equal(recovered(react310), false);
+  assert.equal(ownError(react310, 'https://example.com/'), true);
   const widget = await servePage((_, res) => res.writeHead(200, { 'content-type': 'text/javascript' }).end('setTimeout(() => { throw new Error("widget broke"); }, 10);'));
   const wport = new URL(widget.url).port;
   const app = await servePage((_req, res) =>
@@ -219,14 +220,16 @@ test('page errors: other sites\' scripts are ignored, the app\'s own still stop 
     const quiet = make([{ do: 'hold', ms: 300 }]);
     let opened = await openTake(quiet);
     try {
-      await perform(opened.page, quiet, realtimeClock());
+      const log = await perform(opened.page, quiet, realtimeClock());
+      assert.equal(log.steps[0].note, undefined, 'a broken widget from another site is not worth a note');
     } finally {
       await opened.browser.close();
     }
     const breaking = make([{ do: 'click', target: { role: 'button', name: 'Break' } }, { do: 'hold', ms: 300 }]);
     opened = await openTake(breaking);
     try {
-      await assert.rejects(perform(opened.page, breaking, realtimeClock()), /app broke/);
+      const log = await perform(opened.page, breaking, realtimeClock());
+      assert.match(log.steps.map((step) => step.note ?? '').join(), /the app threw an error \("app broke"\) and went on working/);
     } finally {
       await opened.browser.close();
     }

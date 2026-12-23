@@ -1,5 +1,6 @@
 import type { Cursor } from './cursor.ts';
 import type { Caret } from './caret.ts';
+import type { PageEdges } from './page-edges.ts';
 import type { Appearance, Device, Frame } from '../../take/format.ts';
 
 export interface Box {
@@ -14,22 +15,36 @@ export type Event =
   | { frame: number; type: 'key'; key: string }
   | { frame: number; type: 'scroll'; dx: number; dy: number };
 
-export interface KeyboardUp {
-  lift: number;
+export interface KeyboardField {
+  keys: 'text' | 'search' | 'email' | 'url' | 'number' | 'password' | 'phone' | 'digits' | 'decimal';
+  passwords: boolean;
+  enter: 'return' | 'next' | 'go' | 'search' | 'send' | 'done';
+  shift: boolean;
+  autofill: boolean;
   previous: boolean;
   next: boolean;
+}
+
+export interface KeyboardUp extends KeyboardField {
+  since: number;
+  lift: number;
+  atOnce?: true;
 }
 
 export const keyboardOpening = (changes: readonly [number, KeyboardUp | null][], until = Infinity) =>
   changes.findLastIndex(([frame, up], i) => frame <= until && up && !changes[i - 1]?.[1]);
 
 export interface PageTop {
+  page: number;
   scrollY: number;
   scrollHeight: number;
-  inner: number;
-  cover: string | null;
+  content: number;
   depth: number;
-  color: string;
+}
+
+export interface PageHistory {
+  back: boolean;
+  forward: boolean;
 }
 
 export interface StepLog {
@@ -44,7 +59,7 @@ export interface StepLog {
   waitedFor?: Box;
 }
 
-export const CAPTURE_FORMAT = 1;
+export const CAPTURE_FORMAT = 2;
 
 export interface EventLog {
   version: typeof CAPTURE_FORMAT;
@@ -67,9 +82,11 @@ export interface EventLog {
   videos?: [number, Box[]][];
   keyboard?: [number, KeyboardUp | null][];
   tops?: [number, PageTop][];
-  chins?: [number, string | null][];
+  edges?: [number, PageEdges][];
   urls?: [number, string][];
+  history?: [number, PageHistory][];
   folds?: [number, number][];
+  backs?: [number, boolean][];
   appearances?: [number, Appearance][];
   noCursor?: true;
   focus?: Box;

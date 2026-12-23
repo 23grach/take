@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { serve } from '../examples/demo-app/serve.mjs';
-import { record } from '../src/drivers/web/record.ts';
+import { record, stagingDir } from '../src/drivers/web/record.ts';
+import { run } from '../src/run.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
+import { PACING } from '../src/drivers/web/pacing.ts';
 import { servePage, validTake, withShortFind } from './fixtures.ts';
 import type { ServerResponse } from 'node:http';
 
@@ -111,6 +114,65 @@ test('a failed re-record keeps the earlier capture whole, and the capture names 
   assert.deepEqual(fs.readdirSync(tmp).filter((f) => f.endsWith('.recording')), [], 'no staging folder left behind');
 });
 
+test('a picture that loads while page time stands still is noticed by a page that compares times, as Vue does', async () => {
+  const { freezePage, dateMovesAsPicturesLoad } = await import('../src/drivers/web/capture.ts');
+  const { openTake } = await import('../src/drivers/web/browser.ts');
+  const server = await servePage((req, res) => {
+    if (req.url === '/dot.svg') return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40"/></svg>');
+    res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>waiting</title><script>
+      const listen = (el, heard) => {
+        const attached = Date.now();
+        el.addEventListener('load', (e) => {
+          if (e.seen && e.seen <= attached) return;
+          e.seen ??= Date.now();
+          heard();
+        });
+      };
+      const img = new Image();
+      let started;
+      listen(img, () => (started = performance.now()));
+      listen(img, () => (document.title = 'noticed, ' + (performance.now() - started) + ' ms of page time'));
+      img.src = '/dot.svg';
+      document.documentElement.append(img);
+    </script>`);
+  });
+  try {
+    const { browser, page } = await openTake(validTake({ version: 0, title: 't', target: { kind: 'web', url: server.url }, steps: [{ do: 'hold', ms: 100 }] }), { prepare: (p) => freezePage(p) });
+    try {
+      assert.equal(await page.evaluate(dateMovesAsPicturesLoad), true, "Playwright's clock still keeps its time where Take looks for it");
+      assert.equal(await page.title(), 'noticed, 0 ms of page time');
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test('a folder records one video at a time, and one that was cut off never blocks the next', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'busy-'));
+  const [out, file] = [path.join(folder, 'capture'), path.join(folder, 'take.json')];
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  try {
+    const theirs = path.join(stagingDir(out), 'events.json');
+    fs.mkdirSync(stagingDir(out));
+    fs.writeFileSync(path.join(stagingDir(out), 'owner'), String(other.pid));
+    fs.writeFileSync(theirs, 'theirs');
+    fs.writeFileSync(file, JSON.stringify({ version: 0, title: 'Second', target: { kind: 'web', url: app.url }, steps: [{ do: 'hold', ms: 500 }] }));
+    const refused = /another video is being recorded in .*busy-.*wait for it to finish or stop it\. Two videos at once need a folder each/;
+    await assert.rejects(record(quickCreate(), { mode: 'studio', out }), refused);
+    await assert.rejects(run(file, { noUpdate: true }), refused);
+    assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs', 'the other recording is left alone');
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['.capture.recording', 'take.json'], 'nothing else is written next to it');
+  } finally {
+    other.kill();
+    await once(other, 'exit');
+  }
+  await record(quickCreate(), { mode: 'studio', out });
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['capture', 'take.json']);
+  assert.ok(!fs.existsSync(path.join(out, 'owner')));
+});
+
 test('a studio recording starts the page clock at the real time', async () => {
   const { freezePage } = await import('../src/drivers/web/capture.ts');
   const { openTake } = await import('../src/drivers/web/browser.ts');
@@ -143,6 +205,23 @@ test('the frozen clock runs a chain of page timers without the 4 ms clamp', asyn
     assert.equal(await page.evaluate(quickTimerYield), true);
   } finally {
     await browser.close();
+  }
+});
+
+test('filming starts once the pictures on screen have loaded, without being asked', async () => {
+  const blue = path.join(tmp, 'blue.png');
+  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x3366ff:s=80x80', '-frames:v', '1', blue]);
+  const server = await servePage((req, res) => {
+    if (req.url === '/slow.png') return void setTimeout(() => res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(blue)), 2500);
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><body style="margin:0"><img alt="" style="position:absolute;left:120px"><script>setTimeout(() => (document.querySelector("img").src = "/slow.png"), 600)</script>');
+  });
+  try {
+    const take = validTake({ version: 0, title: 'Pictures', target: { kind: 'web', url: server.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 100 }] });
+    const out = path.join(tmp, 'pictures');
+    const { capture } = await record(take, { mode: 'studio', out });
+    assert.equal(boxLeft(out, { ...capture, frames: capture.frames.slice(0, 1) }), 120);
+  } finally {
+    await server.close();
   }
 });
 
@@ -229,6 +308,38 @@ test('studio mode: idle work gets done, and an animation timed by the page clock
   }
 });
 
+test('animations in web components and in the site\'s own embedded frames play in step with the page', async () => {
+  const fade = `<style>b { display: block; opacity: 0; transition: opacity 0.4s linear } b.on { opacity: 1 }</style><b>panel</b>`;
+  const part = `<div class="host"></div><script>document.querySelector('.host').attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(fade)}</script>`;
+  const server = await servePage((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${fade}${part}${req.url === '/' ? '<iframe src="/embed"></iframe>' : ''}`));
+  const take = validTake({ version: 0, title: 'Parts', target: { kind: 'web', url: server.url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
+  const { freezePage, studio } = await import('../src/drivers/web/capture.ts');
+  const { openTake } = await import('../src/drivers/web/browser.ts');
+  let cdp;
+  const { browser, page } = await openTake(take, { prepare: async (p) => (cdp = await freezePage(p)) });
+  try {
+    const rec = await studio(page, path.join(tmp, 'parts'), cdp!, [800, 600], 1);
+    const panels = (show: boolean) => page.evaluate((show) => [document, document.querySelector('iframe')!.contentDocument!].flatMap((d) => [d, d.querySelector('.host')!.shadowRoot!]).map((root) => {
+      const panel = root.querySelector('b')!;
+      if (show) panel.classList.add('on');
+      return Number(panel.ownerDocument.defaultView!.getComputedStyle(panel).opacity);
+    }), show);
+    await panels(true);
+    const seen: number[][] = [];
+    for (let i = 0; i < 30; i++) {
+      await rec.clock.tick();
+      seen.push(await panels(false));
+    }
+    await rec.finish();
+    assert.ok(seen.every((now) => new Set(now).size === 1), `all four at the same point on every frame: ${JSON.stringify(seen.find((now) => new Set(now).size > 1))}`);
+    assert.ok(seen[12][0] > 0.35 && seen[12][0] < 0.65, `halfway at ${seen[12][0]}`);
+    assert.deepEqual(seen.at(-1), [1, 1, 1, 1]);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
 test('a picture that never finishes downloading holds page time once, not on every frame', async () => {
   const held: ServerResponse[] = [];
   const server = await servePage((req, res) => {
@@ -300,5 +411,131 @@ test('a view transition mid-take: recorded again at 60 Hz, or handed back once f
     await assert.rejects(record(take, { mode: 'studio', out: path.join(tmp, 'mid-take-2'), onFrame: () => {} }), NeedsFrameLimit);
   } finally {
     server.close();
+  }
+});
+
+for (const device of ['desktop', 'phone'] as const)
+  test(`an animation in a frame from another site keeps page time, however long the frames take to record (${device})`, async () => {
+    const inner = '<!doctype html><style>@keyframes go { to { left: 1000px } } #b { position: absolute; left: 0; width: 20px; height: 20px; background: #36f; animation: go 10s linear }</style><div id="b"></div>';
+    const server = await servePage((req, res) => {
+      const other = `http://localhost:${new URL(server.url).port}/inner`;
+      res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/inner' ? inner : `<!doctype html><meta name="viewport" content="width=device-width"><iframe src="${other}" width="300" height="100"></iframe>`);
+    });
+    const { freezePage, studio } = await import('../src/drivers/web/capture.ts');
+    const { openTake } = await import('../src/drivers/web/browser.ts');
+    const take = validTake({ version: 0, title: 'Embedded', target: { kind: 'web', url: server.url, device, scale: 1, ...(device === 'phone' ? {} : { viewport: [800, 600] }) }, steps: [{ do: 'hold', ms: 100 }] });
+    let cdp;
+    const opened = await openTake(take, { prepare: async (p) => (cdp = await freezePage(p)) });
+    try {
+      const rec = await studio(opened.page, path.join(tmp, `embedded-${device}`), cdp!, take.target.viewport, 1, { mobile: device === 'phone' });
+      const left = () => opened.page.frames()[1].evaluate(() => parseFloat(getComputedStyle(document.getElementById('b')!).left));
+      await rec.clock.tick();
+      const from = await left();
+      for (let i = 0; i < 60; i++) {
+        await rec.clock.tick();
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      const moved = (await left()) - from;
+      assert.ok(Math.abs(moved - 100) < 1, `one second of page time moved the box ${moved.toFixed(1)} px, not 100`);
+      await rec.finish();
+    } finally {
+      await opened.browser.close();
+      await server.close();
+    }
+  });
+
+test('an app that loads itself again while it is filmed is filmed to the end, and the report says when', async () => {
+  const page = (reload: string) => `<!doctype html><body style="margin:0"><script>
+    const n = +(sessionStorage.n ?? 0) + 1;
+    sessionStorage.n = n;
+    document.body.insertAdjacentHTML('beforeend', n === 1 ? '<h1>First</h1>' : '<div style="position:absolute;left:200px;top:0;width:60px;height:60px;background:#36f"></div>');
+    if (n === 1) ${reload};
+  </script>`;
+  const byItself = await servePage(page('setTimeout(() => location.reload(), 1700)'));
+  const byWorker = await servePage((req, res) => {
+    if (req.url === '/sw.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end("addEventListener('install', () => skipWaiting()); addEventListener('message', (e) => e.waitUntil(clients.claim()));");
+    res.writeHead(200, { 'content-type': 'text/html' }).end(page("{ navigator.serviceWorker.register('/sw.js'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload()); navigator.serviceWorker.ready.then(({ active }) => setTimeout(() => active.postMessage('take over'), 1700)); }"));
+  });
+  try {
+    for (const [name, site] of [['reload', byItself], ['worker', byWorker]] as const) {
+      const take = validTake({ version: 0, title: 'Reload', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 5000 }] });
+      const out = path.join(tmp, name);
+      const { capture, warnings } = await record(take, { mode: 'studio', out });
+      assert.equal(capture.frames.length, 300);
+      assert.ok(Math.abs(boxLeft(out, capture) - 200) <= 1, 'the page that came back is in the last frame');
+      assert.match(warnings.join(), /^the page loaded itself again \d\.\d s into the video/);
+    }
+  } finally {
+    await byItself.close();
+    await byWorker.close();
+  }
+});
+
+test('an error in a page timer reaches the page as it would in a browser, and is noted while filming goes on', async () => {
+  const site = await servePage(`<!doctype html><body style="margin:0"><script>
+    const heard = [];
+    addEventListener('error', (e) => heard.push(e.message));
+    setTimeout(() => null.before, 300);
+    setTimeout(() => { throw new Error('mid-take'); }, 1800);
+    setTimeout(() => { if (heard.length === 2) document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:200px;top:0;width:60px;height:60px;background:#36f"></div>'); }, 2200);
+  </script><h1>Works</h1>`);
+  try {
+    const take = validTake({ version: 0, title: 'Timers', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 1500 }] });
+    const out = path.join(tmp, 'timers');
+    const { capture, events, warnings } = await record(take, { mode: 'studio', out });
+    assert.equal(capture.frames.length, 90);
+    assert.equal(boxLeft(out, capture), 200, 'the page heard both errors');
+    assert.match(warnings.join(), /the app threw an error \("mid-take"\) and went on working/);
+    assert.match(events.steps[0].note ?? '', /mid-take/);
+  } finally {
+    await site.close();
+  }
+});
+
+test('a page that stops answering ends the take in words, and an embedded one is left as it was', async () => {
+  const saved = PACING.unanswered;
+  const embedding = (src: string) => `<!doctype html><h1>Shop</h1><iframe src="${src}"></iframe>`;
+  const pages: Record<string, (other: string) => string> = {
+    '/leaves': () => '<!doctype html><h1>Shop</h1><script>setTimeout(() => (location.href = "/never"), 1300)</script>',
+    '/spins': () => '<!doctype html><h1>Shop</h1><button onclick="for (const end = Date.now() + 50; Date.now() < end;);">Go</button>',
+    '/embeds': (other) => embedding(`${other}/never`),
+    '/embeds-leaver': (other) => embedding(`${other}/leaver`),
+    '/leaver': () => '<!doctype html><p>Terms</p><script>setTimeout(() => (location.href = "/never"), 1300)</script>',
+  };
+  const site = await servePage((req, res) => {
+    if (req.url === '/never') return;
+    res.writeHead(200, { 'content-type': 'text/html' }).end(pages[req.url!]?.(site.url.slice(0, -1).replace('127.0.0.1', 'localhost')) ?? '');
+  });
+  const film = (page: string, steps: unknown[]) => {
+    PACING.unanswered = { page: 1500, embedded: 1000, script: 1500 };
+    return record(validTake({ version: 0, title: 'Silent', target: { kind: 'web', url: site.url + page, viewport: [480, 320], scale: 1 }, loop: 'none', steps }), { mode: 'studio', out: path.join(tmp, `silent-${page}`), failedScreen: path.join(tmp, `silent-${page}-screen`) });
+  };
+  try {
+    await assert.rejects(film('leaves', [{ do: 'hold', ms: 1500 }]), /^Error: step 1: the page went to open http.*\/never, and the site sent nothing for 1\.5 s; check that this address opens in a browser$/);
+    await assert.rejects(film('spins', [{ do: 'click', target: { role: 'button', name: 'Go' } }]), /^Error: step 1: the page stopped answering for 1\.5 s: a script in it never ends/);
+    assert.ok(fs.existsSync(path.join(tmp, 'silent-spins-screen', 'screen.png')), 'the screen it stopped on is kept');
+    const never = await film('embeds', [{ do: 'hold', ms: 500 }]);
+    assert.equal(never.capture.frames.length, 30);
+    assert.match(never.warnings.join(), /^the page never finished loading, so Take went on without http:.*\/never: /);
+    const left = await film('embeds-leaver', [{ do: 'hold', ms: 1500 }]);
+    assert.equal(left.capture.frames.length, 90);
+    assert.match(left.warnings.join(), /^a page embedded in this one went to open http:.*\/never and got no answer for 1 s, so it stays as it was/);
+  } finally {
+    PACING.unanswered = saved;
+    await site.close();
+  }
+});
+
+test('a link inside an embedded page that opens a new tab stops the take', async () => {
+  const site = await servePage((req, res) => {
+    const other = site.url.replace('127.0.0.1', 'localhost');
+    const pages: Record<string, string> = { '/': `<!doctype html><h1>Shop</h1><iframe src="${other}inside"></iframe>`, '/inside': '<!doctype html><a href="/terms" target="_blank">Terms</a>' };
+    res.writeHead(200, { 'content-type': 'text/html' }).end(pages[req.url!] ?? 'Terms');
+  });
+  try {
+    const take = validTake({ version: 0, title: 'Embedded', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'click', target: { role: 'link', name: 'Terms' } }] });
+    await assert.rejects(record(take, { mode: 'studio', out: path.join(tmp, 'embedded-tab') }), /^Error: step 1: link "Terms" opened a new tab \(http:.*\/terms\)\. Take films one page\./);
+  } finally {
+    await site.close();
   }
 });

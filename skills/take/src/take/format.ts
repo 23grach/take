@@ -1,7 +1,7 @@
 import { closest } from './closest.ts';
 import { Checks, isObj, show, type Obj } from './checks.ts';
 import { PLAIN_PHONE_SCALE, phonePage } from './phone-geometry.ts';
-import { keyProblem } from './keys.ts';
+import { keyProblem, phoneKeyProblem } from './keys.ts';
 
 const TAKE_VERSION = 0;
 
@@ -39,6 +39,8 @@ export type Step = Common &
     | { do: 'appearance'; to: Appearance }
   );
 
+export type SetupStep = Step & { optional?: true };
+
 const MAX_CLICKS = 20;
 
 const DEVICES = ['desktop', 'phone'] as const;
@@ -67,6 +69,7 @@ export interface WebTarget {
   appearance?: Appearance;
   focus?: Focus;
   keyboard?: false;
+  locale?: string;
   frame: Frame;
 }
 
@@ -76,7 +79,7 @@ export interface Take {
   target: WebTarget;
   theme: string;
   ready?: Condition[];
-  setup?: Step[];
+  setup?: SetupStep[];
   steps: Step[];
   loop: 'crossfade-to-start' | 'none';
   cursor: boolean;
@@ -102,6 +105,7 @@ export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
 export const ACTIONS = ['click', 'hover', 'drag', 'select', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
 export const STEP_COMMON = ['do', 'mark', 'waitFor', 'ms'] as const;
+export const SETUP_ONLY = ['optional'] as const;
 export const STEP_FIELDS = {
   click: ['target', 'clicks'],
   hover: ['target'],
@@ -115,12 +119,19 @@ export const STEP_FIELDS = {
   appearance: ['to'],
 } satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
 export const TAKE_FIELDS = ['version', 'title', 'target', 'theme', 'ready', 'setup', 'steps', 'loop', 'cursor', 'sound'] as const;
-export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard'] as const;
+export const TARGET_FIELDS = ['kind', 'device', 'url', 'address', 'viewport', 'scale', 'login', 'appearance', 'focus', 'keyboard', 'locale'] as const;
 const LOOPS = ['crossfade-to-start', 'none'] as const;
 
 const appearanceChoice = () => APPEARANCES.map((a) => `"${a}"`).join(' or ');
 
-function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | undefined {
+function checkOptional(c: Checks, v: Obj, path: string, inSetup: boolean) {
+  if (!('optional' in v)) return;
+  if (!inSetup) c.fail(`${path}.optional`, 'only a step in "setup" can be optional: every filmed step has to happen');
+  else if (v.optional !== true) c.fail(`${path}.optional`, `can only be true (skip the step when its target isn't on the page); leave it out otherwise, got ${show(v.optional)}`);
+  else if (!isObj(v.target)) c.fail(`${path}.optional`, 'only a step with a "target" can be optional: it is skipped when the target isn\'t on the page');
+}
+
+function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup: boolean): Step | undefined {
   if (!isObj(v)) return void c.fail(path, `must be an object such as { "do": "click", "target": … }, got ${show(v)}`);
   if (!('do' in v)) return void c.fail(path, `missing "do" (one of ${ACTIONS.join(', ')})`);
   const action = v.do;
@@ -132,7 +143,8 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
   if (action !== 'hold' && 'ms' in v) c.positive(v, 'ms', path);
   if ('waitFor' in v) c.condition(v.waitFor, `${path}.waitFor`);
   const out: Obj = { ...v };
-  c.onlyKeys(v, path, [...STEP_COMMON, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
+  checkOptional(c, v, path, inSetup);
+  c.onlyKeys(v, path, [...STEP_COMMON, ...SETUP_ONLY, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
 
   switch (action) {
     case 'click':
@@ -189,10 +201,10 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device): Step | 
   return out as unknown as Step;
 }
 
-function checkSteps(c: Checks, list: unknown[], name: string, device: Device): Step[] {
+function checkSteps(c: Checks, list: unknown[], name: 'setup' | 'steps', device: Device): Step[] {
   const steps: Step[] = [];
   list.forEach((s, i) => {
-    const out = checkStep(c, s, `${name}[${i}]`, device);
+    const out = checkStep(c, s, `${name}[${i}]`, device, name === 'setup');
     if (out) steps.push(out);
   });
   return steps;
@@ -239,6 +251,8 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   const keyboard = t.keyboard ?? true;
   if (typeof keyboard !== 'boolean') c.fail('target.keyboard', `must be true (the iPhone keyboard comes up for typing) or false (text just appears), got ${show(t.keyboard)}`);
   else if (!keyboard && !phone) c.fail('target.keyboard', 'only a phone shows a keyboard; leave "keyboard" out of a desktop take');
+  const locale = localeOf(t.locale);
+  if ('locale' in t && !locale) c.fail('target.locale', `must be a language the site can be shown in, written as language-COUNTRY, e.g. "de-DE", "pt-BR" or "ja-JP", got ${show(t.locale)}`);
   return {
     kind: 'web',
     device: phone ? 'phone' : 'desktop',
@@ -251,6 +265,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
     ...(appearance !== undefined ? { appearance: appearance as Appearance } : {}),
     ...(focus ? { focus } : {}),
     ...(keyboard === false ? { keyboard: false as const } : {}),
+    ...(locale ? { locale } : {}),
   };
 }
 
@@ -259,6 +274,9 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
     for (const [list, name] of [[setup, 'setup'], [steps, 'steps']] as const)
       list.forEach((s, i) => {
         if (s.do === 'hover') c.fail(`${name}[${i}].do`, 'a phone has no hover: tap the element ("click") or leave the step out');
+        if (s.do === 'select') c.fail(`${name}[${i}].do`, "selecting text works on desktop only: it drags a mouse across the words, and Take doesn't draw the iPhone's selection handles. Leave the step out, or film it on desktop");
+        const noKey = s.do === 'press' && !keyProblem(s.key) && phoneKeyProblem(s.key);
+        if (noKey) c.fail(`${name}[${i}].key`, noKey);
         if (s.do === 'appearance' && name === 'steps') c.fail(`${name}[${i}].do`, 'switching light and dark mid-video works on desktop only for now; on a phone, set target.appearance for the whole video');
       });
   if (web?.focus)
@@ -325,6 +343,15 @@ export function validateTake(input: unknown): Result {
       sound: sound as boolean,
     },
   };
+}
+
+function localeOf(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf(v)[0];
+  } catch {
+    return undefined;
+  }
 }
 
 function roomOf(v: unknown): Room | undefined {

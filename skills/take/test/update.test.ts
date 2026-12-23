@@ -211,55 +211,96 @@ test('an offline or failed check never blocks the recording', async () => {
   }
 });
 
-test('a skills install updates after the recording, and a failed update prints the command', async () => {
-  const root = temp('take-update-skills-');
-  const home = temp('take-update-skills-home-');
-  const cacheDir = temp('take-update-skills-cache-');
-  try {
-    const skill = path.dirname(place(root, path.join('.agents', 'skills', 'take', 'package.json'), '{"name":"take"}'));
-    const events: string[] = [];
-    const host = {
-      env: {},
-      cacheDir,
-      home,
-      skillRoot: skill,
-      localVersion: '0.4.0',
-      fetch: newer('0.5.0'),
-      log: (line: string) => events.push(line),
-    };
-    let ran = false;
-    await withUpdate({ ...host, spawn: (command, args) => { events.push(`${command} ${args.join(' ')}`); return { status: 0 }; } }, async () => {
-      ran = true;
-      events.push('record');
-      assert.equal(events.includes('npx skills update take -g -y'), false);
-    });
-    assert.equal(ran, true);
-    assert.deepEqual(events, ['record', 'npx skills update take -g -y', 'Take was updated to 0.5.0. Start a new thread so the agent loads the new version.']);
+interface Call {
+  line: string;
+  cwd?: string;
+}
 
-    const failed: string[] = [];
-    const missed = temp('take-update-unused-');
+function setVersion(folder: string, version: string) {
+  place(folder, 'package.json', JSON.stringify({ name: 'take', version }));
+}
+
+async function updateTo(version: string, skillRoot: string, home: string, answer: (line: string) => number | null) {
+  const cacheDir = temp('take-update-cache-');
+  const calls: Call[] = [];
+  const said: string[] = [];
+  const spawn = (command: string, args: string[], cwd?: string) => {
+    const line = `${command} ${args.join(' ')}`;
+    calls.push(cwd ? { line, cwd } : { line });
+    return { status: answer(line) };
+  };
+  try {
+    await withUpdate({ env: {}, cacheDir, home, skillRoot, localVersion: '0.4.0', fetch: newer(version), log: (line) => said.push(line), spawn }, async () => {
+      assert.deepEqual(calls, [], 'nothing is updated before the recording');
+    });
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+  return { calls, said };
+}
+
+const UPDATED = ['Updating Take to 0.5.0…', 'Take was updated to 0.5.0. Start a new thread so the agent loads the new version.'];
+
+test('a copy added to a project is updated in that project, one added for the user is updated globally, and both get their packages', async () => {
+  const project = fs.realpathSync(temp('take-update-project-'));
+  const home = fs.realpathSync(temp('take-update-home-'));
+  try {
+    place(project, 'skills-lock.json', lock);
+    place(home, path.join('.agents', '.skill-lock.json'), lock);
+    for (const [root, update] of [[project, { line: 'npx skills update take -p -y', cwd: project }], [home, { line: 'npx skills update take -g -y' }]] as const) {
+      const skill = path.join(root, '.agents', 'skills', 'take');
+      setVersion(skill, '0.4.0');
+      const { calls, said } = await updateTo('0.5.0', skill, home, (line) => {
+        if (line.startsWith('npx')) setVersion(skill, '0.5.0');
+        return 0;
+      });
+      assert.deepEqual(calls, [update, { line: 'npm ci --omit=dev', cwd: skill }]);
+      assert.deepEqual(said, UPDATED);
+    }
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('an update that changed nothing, failed, or left the packages out is told as it is, with the command to run', async () => {
+  const project = fs.realpathSync(temp('take-update-project-'));
+  const home = fs.realpathSync(temp('take-update-home-'));
+  try {
+    const inProject = path.join(project, '.claude', 'skills', 'take');
+    const byHand = path.join(home, '.agents', 'skills', 'take');
+    setVersion(inProject, '0.4.0');
+    setVersion(byHand, '0.4.0');
+    const result = async (skill: string, answer: (line: string) => number | null) => (await updateTo('0.5.0', skill, home, answer)).said.at(-1);
+    assert.equal(await result(byHand, () => 0), 'Take 0.5.0 is available, but "npx skills update take -g -y" left this copy as it was. Run this instead: npx skills add 23grach/take -g');
+    assert.equal(await result(inProject, () => 0), `Take 0.5.0 is available, but "npx skills update take -p -y" left this copy as it was. Run this instead: cd "${project}" && npx skills add 23grach/take`);
+    assert.equal(await result(byHand, () => 1), 'Take 0.5.0 is available. Update it with: npx skills update take -g -y');
+    assert.equal(await result(inProject, () => null), `Take 0.5.0 is available. Update it with: cd "${project}" && npx skills update take -p -y`);
+    const offline = (line: string) => {
+      if (line.startsWith('npm')) return 1;
+      setVersion(inProject, '0.5.0');
+      return 0;
+    };
+    assert.equal(await result(inProject, offline), `Take was updated to 0.5.0, but its packages didn't install. Run this once: cd "${inProject}" && npm ci --omit=dev`);
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a recording that fails still ends with the update', async () => {
+  const home = fs.realpathSync(temp('take-update-home-'));
+  try {
+    const skill = path.join(home, '.agents', 'skills', 'take');
+    setVersion(skill, '0.5.0');
+    const said: string[] = [];
     await assert.rejects(
-      () => withUpdate(
-        { ...host, cacheDir: missed, log: (line) => failed.push(line), spawn: () => ({ status: 1 }) },
-        async () => { throw new Error('still recording'); },
-      ),
+      () => withUpdate({ env: {}, cacheDir: path.join(home, 'cache'), home, skillRoot: skill, localVersion: '0.4.0', fetch: newer('0.5.0'), log: (line) => said.push(line), spawn: () => ({ status: 0 }) }, async () => { throw new Error('still recording'); }),
       /still recording/,
     );
-    assert.deepEqual(failed, ['Take 0.5.0 is available. Update it with: npx skills update take -g -y']);
-    fs.rmSync(missed, { recursive: true, force: true });
-
-    const thrown: string[] = [];
-    const again = temp('take-update-skills-cache2-');
-    await withUpdate(
-      { ...host, cacheDir: again, log: (line) => thrown.push(line), spawn: () => { throw new Error('no npx'); } },
-      async () => 'done',
-    );
-    assert.deepEqual(thrown, ['Take 0.5.0 is available. Update it with: npx skills update take -g -y']);
-    fs.rmSync(again, { recursive: true, force: true });
+    assert.deepEqual(said, UPDATED);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(cacheDir, { recursive: true, force: true });
   }
 });
 
@@ -287,11 +328,19 @@ test('a Claude plugin updates with claude, and Cursor only asks', async () => {
         return { status: 0 };
       },
     };
-    const order: string[] = [];
-    await withUpdate({ ...base, cacheDir, skillRoot: claude, log: (line) => order.push(line), spawn: (command, args) => { order.push(`${command} ${args.join(' ')}`); return { status: 0 }; } }, async () => {
-      order.push('record');
+    const versions = path.join(fs.realpathSync(root), '.claude', 'plugins', 'cache', 'take');
+    const newest = path.join(versions, '0.5.0', 'skills', 'take');
+    const stale = await updateTo('0.5.0', claude, home, () => 0);
+    assert.equal(stale.said.at(-1), 'Take 0.5.0 is available, but "claude plugin update take@take" left this copy as it was. Run this instead: claude plugin marketplace update take && claude plugin update take@take');
+    const updated = await updateTo('0.5.0', claude, home, (line) => {
+      if (line.startsWith('claude')) setVersion(newest, '0.5.0');
+      return 0;
     });
-    assert.deepEqual(order, ['record', 'claude plugin update take@take', 'Take was updated to 0.9.1. Start a new thread so the agent loads the new version.']);
+    assert.deepEqual(updated.calls, [{ line: 'claude plugin update take@take' }, { line: 'npm ci --omit=dev', cwd: newest }]);
+    assert.deepEqual(updated.said, UPDATED);
+    fs.mkdirSync(path.join(newest, 'node_modules'));
+    const sameThread = await updateTo('0.5.0', claude, home, () => 0);
+    assert.deepEqual(sameThread, { calls: [], said: ['Take 0.5.0 is installed. Start a new thread so the agent loads it.'] }, 'the next recording in the same thread installs nothing again');
 
     await withUpdate({ ...base, cacheDir: path.join(cacheDir, 'cursor'), skillRoot: cursor }, async () => {
       assert.deepEqual(lines, ['Take 0.9.1 is available. Please update Take in Cursor.']);
@@ -300,12 +349,30 @@ test('a Claude plugin updates with claude, and Cursor only asks', async () => {
     await withUpdate({ ...base, cacheDir: path.join(cacheDir, 'unknown'), skillRoot: unknown }, async () => {});
     assert.deepEqual(lines, [
       'Take 0.9.1 is available. Please update Take in Cursor.',
-      'Take 0.9.1 is available. Update it with npx skills update take -g -y, or with claude plugin update take@take.',
+      `Take 0.9.1 is available. This copy was put here by hand: get skills/take from https://github.com/23grach/take again (git pull in a clone), then run: cd "${fs.realpathSync(unknown)}" && npm ci --omit=dev`,
     ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test('a Claude plugin on a computer without the claude command, as with only the desktop app, says how to get it', async () => {
+  const root = temp('take-update-desktop-');
+  const PATH = process.env.PATH;
+  try {
+    const plugin = path.join(root, '.claude', 'plugins', 'cache', 'take', 'take', '0.4.0');
+    place(plugin, path.join('.claude-plugin', 'plugin.json'), manifest);
+    const skillRoot = path.join(plugin, 'skills', 'take');
+    setVersion(skillRoot, '0.4.0');
+    process.env.PATH = path.join(root, 'empty');
+    const said: string[] = [];
+    await withUpdate({ env: {}, cacheDir: path.join(root, 'cache'), home: root, skillRoot, localVersion: '0.4.0', fetch: newer('0.5.0'), log: (line) => said.push(line) }, async () => {});
+    assert.equal(said.at(-1), "Take 0.5.0 is available, but this computer doesn't have the command that updates it. To update, install Claude Code for the terminal (https://code.claude.com/docs/en/setup), then run: claude plugin marketplace update take && claude plugin update take@take");
+  } finally {
+    process.env.PATH = PATH;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

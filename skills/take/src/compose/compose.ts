@@ -6,21 +6,26 @@ import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
 import { readCaptureFiles } from '../drivers/web/record.ts';
+import { safariHost, safariNotSecure } from '../take/address.ts';
 import { DEFAULTS, type Appearance } from '../take/format.ts';
-import { stageHtml, themeFor, type Theme } from './stage.ts';
+import { barLook, stageHtml, themeFor, type Theme } from './stage.ts';
+import { barColors } from './bar-colors.ts';
 import { stageLayout } from './stage-layout.ts';
 import type { PhoneTheme } from './phone.ts';
 import { fingerAt } from './phone-finger.ts';
 import { keyboardAt } from './phone-keyboard.ts';
-import { chinAt, safariAt } from './phone-safari.ts';
-import { bandAt, nextInk, pageTops, type Ink } from './phone-status-band.ts';
+import { blendStrips, stripAt } from './phone-edges.ts';
+import { safariAt, safariHistoryAt, safariUnfolds } from './phone-safari.ts';
+import { bandAt, everyFrame, nextInk, type Ink } from './phone-status-band.ts';
 import { ease, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
+import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
+import { safariInnerHeight } from '../drivers/web/safari-bar.ts';
 import { cursorArt } from './cursor-art.ts';
 import { phoneStageHtml } from './phone-stage.ts';
 import { addSound, readSound } from './sound.ts';
 import { loadTheme } from './themes.ts';
 import { encoder, pageAppearance } from './ffmpeg.ts';
-import { addressAt, caretOnFrame, darknessAt, footageAt, loopProgress, overlayAt, stageCursors, totalFrames } from './timeline.ts';
+import { addressAt, darknessAt, footageAt, historyAt, loopProgress, overlayAt, phoneCaretAt, stageCursors, totalFrames, urlAt } from './timeline.ts';
 
 interface ComposeOptions {
   capture: string;
@@ -87,6 +92,18 @@ export interface ComposeResult {
 
 const HOST = 'http://take.local/';
 
+function heldUntilUsed<T>(work: Promise<T>): Promise<T> {
+  work.catch(() => {});
+  return work;
+}
+
+function awaitsKey(log: EventLog, f: number): boolean {
+  const since = log.keyboard?.findLast(([at]) => at <= f);
+  if (!since?.[1]) return false;
+  const known = [...log.keyboard!.filter(([, up]) => !up).map(([at]) => at), ...log.events.filter((e) => e.type === 'key').map((e) => e.frame)];
+  return !known.some((at) => at > f);
+}
+
 export function composeWorkers(frames: number, cpus = os.availableParallelism(), memory = os.totalmem()): number {
   return Math.max(1, Math.min(4, Math.floor(cpus / 2), Math.floor(memory / 3 / 2 ** 30), Math.ceil(frames / 120)));
 }
@@ -96,6 +113,7 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   const t0 = performance.now();
   const workers = asked ?? (follow ? Math.min(2, composeWorkers(Infinity)) : undefined);
   const launches = follow ? Array.from({ length: workers! }, () => launchBrowser({ args: ARGS })) : [];
+  for (const launch of launches) launch.catch(() => {});
 
   let source: Source;
   let start: Appearance;
@@ -122,7 +140,7 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
   const first = range?.[0] ?? 0;
   const lookAhead = stage.phone ? Math.max(stage.phone.finger.lead, KEYBOARD_SLIDE) : 0;
   const ready = async (f: number): Promise<boolean> => {
-    while (!ended && recorded <= f + lookAhead) ({ frames: recorded, ended } = await follow!.wait(f + lookAhead + 1));
+    while (!ended && (recorded <= f + lookAhead || awaitsKey(log, f + lookAhead))) ({ frames: recorded, ended } = await follow!.wait(Math.max(recorded, f + lookAhead) + 1));
     while (info.frames.length < recorded) info.frames.push(frameFile(info.frames.length));
     return f <= (range ? range[1] : totalFrames(log, theme) - 1);
   };
@@ -137,11 +155,11 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     const opening = follow ? launches : Array.from({ length: workers ?? composeWorkers(range ? range[1] - range[0] + 1 : totalFrames(log, theme)) }, () => launchBrowser({ args: ARGS }));
     const pages = await openStagePages(opening, browsers, { html, size: stage.size, scale: stage.scale, themeDir, capture });
     const queues: Promise<unknown>[] = pages.map(() => Promise.resolve());
-    const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = queues[i].then(() => fn(page))));
+    const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = heldUntilUsed(queues[i].then(() => fn(page)))));
     const frame = { log, theme, info: info as CaptureInfo, shown };
-    const stateAt = !stage.phone ? desktopStates(frame, start, art, onEvery) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
+    const stateAt = !stage.phone ? desktopStates(frame, base, start, art, onEvery, pages[0]) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
     const draw = (f: number): Promise<Buffer> => {
-      const state = stateAt(f);
+      const state = heldUntilUsed(Promise.resolve(stateAt(f)));
       const i = (f - first) % pages.length;
       const jpeg = queues[i].then(async () => {
         await pages[i].evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), await state);
@@ -184,6 +202,48 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     await Promise.allSettled(launches.map((b) => b.then((b) => b.close())));
   }
   return { file: out, size: stage.output, frames, seconds: frames / info.fps, renderSeconds: +((performance.now() - t0) / 1000).toFixed(2) };
+}
+
+interface Stills {
+  log: EventLog;
+  dir: string;
+  pictures: string[];
+  at: number[];
+  themeName: string;
+  appearance?: Appearance;
+}
+
+export interface PhoneView {
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  k: number;
+}
+
+export async function phoneStills({ log, dir, pictures, at, themeName, appearance }: Stills): Promise<{ view: PhoneView; stills: { jpeg: Buffer; lift: number }[] }> {
+  const start = appearance ?? pageAppearance(path.join(dir, pictures[0]));
+  const theme = themeFor(loadTheme(themeName).theme, start);
+  const stage = stageLayout(log, theme, themeName);
+  if (!stage.phone) throw new Error('only a phone take has phone pictures');
+  const { phone, box, size, scale, phoneDir: themeDir } = stage;
+  const safari = stage.frame === 'safari';
+  const html = phoneStageHtml(theme, phone, stage.glass, themeDir, box, log.viewport, log.address, safari);
+  const browsers: Browser[] = [];
+  try {
+    const [page] = await openStagePages([launchBrowser({ args: ARGS })], browsers, { html, size, scale, themeDir, capture: dir });
+    const source: FrameSource = { log, theme, info: { frames: pictures } as CaptureInfo, shown: log.address };
+    const stateAt = safari ? phoneStates(source, phone, appearance, page) : plainPhoneStates(source, phone, appearance);
+    const stills: { jpeg: Buffer; lift: number }[] = [];
+    for (const f of at) {
+      const state = await stateAt(f);
+      await page.evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), state);
+      stills.push({ jpeg: await page.screenshot({ type: 'jpeg', quality: 90, clip: { x: box.left, y: box.top, width: box.width, height: box.height } }), lift: state.lift });
+    }
+    return { view: { width: box.width, height: box.height, left: box.contentLeft - box.left, top: box.contentTop - box.top, k: box.k }, stills };
+  } finally {
+    await Promise.all(browsers.map((b) => b.close()));
+  }
 }
 
 interface Source {
@@ -234,34 +294,72 @@ interface FrameSource {
   shown: string;
 }
 
-function desktopStates({ log, theme, info, shown }: FrameSource, start: Appearance, art: ReturnType<typeof cursorArt>, onEvery: (fn: (page: Page) => Promise<unknown>) => void) {
-  const { cursors, keyOf } = stageCursors(log, art);
+function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, start: Appearance, art: ReturnType<typeof cursorArt>, onEvery: (fn: (page: Page) => Promise<unknown>) => void, measure: Page) {
+  const { cursors: arts, keyOf } = stageCursors(log, art);
   const staged = new Set(Object.keys(art));
-  return (f: number) => {
-    const overlay = overlayAt(log, theme, f);
-    const [cursor, from] = [keyOf(overlay.shape), keyOf(overlay.from)];
-    for (const key of [from, cursor])
-      if (key && !staged.has(key)) {
+  const scenes: Appearance[] = !theme.window || log.focus ? [] : log.appearances && base.dark ? ['light', 'dark'] : [start];
+  const colorOf = barColors(log, info, measure);
+  return async (f: number) => {
+    const { shapes, ...overlay } = overlayAt(log, theme, f);
+    const cursors = new Map<string, number>();
+    for (const [shape, share] of shapes) {
+      const key = keyOf(shape);
+      if (key) cursors.set(key, (cursors.get(key) ?? 0) + share);
+    }
+    for (const key of cursors.keys())
+      if (!staged.has(key)) {
         staged.add(key);
-        const { src, hotspot } = cursors[key];
+        const { src, hotspot } = arts[key];
         onEvery((page) => page.evaluate((c) => (window as unknown as { addCursor: (c: unknown) => Promise<void> }).addCursor(c), { key, src, hotspot }));
       }
-    return { footage: footageAt(info, log, theme, f), overlay: { ...overlay, cursor, from }, address: addressAt(log, theme, shown, f), dark: darknessAt(log, theme, start, f) };
+    const page = scenes.length ? await colorOf(f, loopProgress(log, theme, f)) : null;
+    return {
+      footage: footageAt(info, log, theme, f),
+      overlay: { ...overlay, cursors: [...cursors] },
+      bars: scenes.map((seen) => barLook(base, seen, page)),
+      address: addressAt(log, theme, shown, f),
+      history: historyAt(log, theme, f),
+      dark: darknessAt(log, theme, start, f),
+      at: f,
+    };
   };
 }
 
 function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme, appearance: Appearance | undefined, measure: Page) {
   let tops: PageTop[] = [];
+  let colors: string[] = [];
   const bandOf = (g: number) => {
-    if (tops.length < log.frames) tops = pageTops(log.tops!, log.frames);
-    const { pieces } = bandAt(tops, g);
+    if (tops.length < log.frames) [tops, colors] = [everyFrame(log.tops!, log.frames), everyFrame(log.edges!, log.frames).map((edges) => edges.page)];
+    const { pieces } = bandAt(tops, colors, g);
     return { pieces: pieces.map((p) => ('frame' in p ? { top: p.top, height: p.height, row: p.row, src: info.frames[p.frame] } : p)) };
+  };
+  const strips: Record<EdgeSide, [number, string | null][]> = { top: [], bottom: [] };
+  const seen = async (side: EdgeSide, frame: number, edge: EdgeColor) => {
+    if (edge === null || typeof edge === 'string') return edge;
+    const last = strips[side].at(-1);
+    const before = log.edges!.findLast(([at]) => at < frame)?.[1][side];
+    if (last && JSON.stringify(before) === JSON.stringify(edge)) return last[1];
+    const y = side === 'top' ? SAMPLED_FROM_EDGE : safariInnerHeight(safariAt(log, frame, 0)) - SAMPLED_FROM_EDGE;
+    const color = await measure.evaluate(([src, y]) => (window as unknown as { edgeColor: (src: string, y: number) => Promise<string | null> }).edgeColor(src, y), [info.frames[frame], y] as const);
+    return color ?? edge.sampled;
+  };
+  let read = 0;
+  const stripsUpTo = async (g: number) => {
+    for (; read < log.edges!.length && log.edges![read][0] <= g; read++) {
+      const [frame, edges] = log.edges![read];
+      for (const side of ['top', 'bottom'] as const) {
+        const color = await seen(side, frame, edges[side]);
+        if (!strips[side].length || strips[side].at(-1)![1] !== color) strips[side].push([frame, color]);
+      }
+    }
   };
   const inks: Ink[] = [];
   let measured = Promise.resolve();
   const inkUpTo = (g: number) => (measured = measured.then(async () => {
     while (inks.length <= g) {
-      const luma = await measure.evaluate((band) => (window as unknown as { luma: (band: unknown) => Promise<number> }).luma(band), bandOf(inks.length));
+      const n = inks.length;
+      await stripsUpTo(n);
+      const luma = await measure.evaluate(([band, cap]) => (window as unknown as { luma: (band: unknown, cap: unknown) => Promise<number> }).luma(band, cap), [bandOf(n), stripAt(strips.top, n)] as const);
       inks.push(nextInk(inks.at(-1), luma, look.ink));
     }
   }));
@@ -271,17 +369,22 @@ function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme,
     const loop = loopProgress(log, theme, f);
     const keyboard = keyboardAt(log, look.keyboard, f, loop);
     const footage = footageAt(info, log, theme, f);
+    const url = urlAt(log, theme, f), address = safariHost(addressAt(log, theme, shown, f)) || safariHost(new URL(url).hostname);
     return {
       footage: { ...footage, band: bandOf(g), fade: footage.fade && { ...footage.fade, band: bandOf(0) } },
-      caret: caretOnFrame(log, theme, f),
+      caret: phoneCaretAt(log, theme, look, appearance ?? 'light', f),
       finger: fingerAt(log, look.finger, f),
       dark: ease(inks[g].amount + (inks[0].amount - inks[g].amount) * loop),
       tone: appearance === 'dark' ? 1 : 0,
       lift: keyboard.lift,
       bar: safariAt(log, f, loop),
-      chin: chinAt(log, f),
+      unfolds: safariUnfolds(log, g),
+      back: safariHistoryAt(log, f, loop),
+      cap: blendStrips(stripAt(strips.top, g), stripAt(strips.top, 0), loop),
+      chin: blendStrips(stripAt(strips.bottom, g), stripAt(strips.bottom, 0), loop),
       keyboard,
-      address: addressAt(log, theme, shown, f),
+      address,
+      insecure: safariNotSecure(address, url),
     };
   };
 }
@@ -293,18 +396,21 @@ function plainPhoneStates({ log, theme, info }: FrameSource, look: PhoneTheme, a
     const footage = footageAt(info, log, theme, f);
     return {
       footage: { ...footage, band: noBand, fade: footage.fade && { ...footage.fade, band: noBand } },
-      caret: caretOnFrame(log, theme, f),
+      caret: phoneCaretAt(log, theme, look, appearance ?? 'light', f),
       finger: fingerAt(log, look.finger, f),
       dark: 0,
       tone: appearance === 'dark' ? 1 : 0,
       lift: keyboard.lift,
       bar: 0,
+      cap: null,
       chin: null,
       keyboard,
       address: '',
     };
   };
 }
+
+const SAMPLED_FROM_EDGE = 5;
 
 const ARGS = ['--force-color-profile=srgb', '--hide-scrollbars'];
 
