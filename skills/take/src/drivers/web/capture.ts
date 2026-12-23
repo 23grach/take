@@ -139,28 +139,33 @@ export async function alignFrameGrid(page: Page): Promise<void> {
 
 export const runClock = (page: Page, ms: number) => acrossReload(page, () => page.clock.runFor(ms)).finally(() => stopIfGaveUp(page));
 
-export function animationsIn(root: Document | ShadowRoot): Animation[] {
-  const running = root.getAnimations();
+export function rootsIn(root: Document | ShadowRoot): (Document | ShadowRoot)[] {
+  const roots = [root];
   for (const el of root.querySelectorAll('*')) {
     const inside = el.shadowRoot ?? ('contentDocument' in el ? (el as HTMLIFrameElement).contentDocument : null);
-    if (inside) running.push(...animationsIn(inside));
+    if (inside) roots.push(...rootsIn(inside));
   }
-  return running;
+  return roots;
 }
 
-function advance(ms: number, startNew: boolean, animations: Animation[]): void {
+function advance(ms: number, startNew: boolean, roots: (Document | ShadowRoot)[]): void {
   const onTime = (a: Animation) => !!a.timeline && !('axis' in a.timeline);
-  for (const a of animations) {
+  for (const a of roots.flatMap((root) => root.getAnimations())) {
     const seen = a as Animation & { __take?: boolean };
     if (seen.__take && onTime(a)) a.currentTime = Number(a.currentTime ?? 0) + ms;
     if (!startNew || seen.__take) continue;
     seen.__take = true;
     if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
   }
+  if (!ms) return;
+  for (const svg of roots.flatMap((root) => [...root.querySelectorAll('svg')])) {
+    if (svg.ownerSVGElement || svg.animationsPaused() || !svg.querySelector('animate, animateTransform, animateMotion, set')) continue;
+    svg.setCurrentTime(svg.getCurrentTime() + ms / 1000);
+  }
 }
 
 export const stepAnimations = (page: Page, ms: number, startNew: boolean) =>
-  acrossReload(page, () => inEveryOrigin(page, (frame) => frame.evaluate(`(() => { ${animationsIn}; (${advance})(${ms}, ${startNew}, animationsIn(document)); })()`)));
+  acrossReload(page, () => inEveryOrigin(page, (frame) => frame.evaluate(`(() => { ${rootsIn}; (${advance})(${ms}, ${startNew}, rootsIn(document)); })()`)));
 
 const frozen = new WeakMap<Page, CDPSession>();
 

@@ -340,6 +340,41 @@ test('animations in web components and in the site\'s own embedded frames play i
   }
 });
 
+test('SVG animations play in step with the page wherever they are, and one the page has paused stands still', async () => {
+  const slide = (id: string, begin = '0s') => `<svg id="${id}" width="400" height="20"><rect width="20" height="20"><animate attributeName="x" from="0" to="300" begin="${begin}" dur="1s" fill="freeze"/></rect></svg>`;
+  const part = `<div class="host"></div><script>document.querySelector('.host').attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(slide('part'))}</script>`;
+  const held = `${slide('held')}<script>held.pauseAnimations(); held.setCurrentTime(0.2)</script>`;
+  const server = await servePage((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${req.url === '/' ? `${slide('asked', 'indefinite')}${part}${held}<iframe src="/embed"></iframe>` : slide('embedded', 'indefinite')}`));
+  const take = validTake({ version: 0, title: 'Drawings', target: { kind: 'web', url: server.url, viewport: [800, 600], scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
+  const { freezePage, studio } = await import('../src/drivers/web/capture.ts');
+  const { openTake } = await import('../src/drivers/web/browser.ts');
+  let cdp;
+  const { browser, page } = await openTake(take, { prepare: async (p) => (cdp = await freezePage(p)) });
+  try {
+    const rec = await studio(page, path.join(tmp, 'drawings'), cdp!, [800, 600], 1);
+    const places = (start: boolean) => page.evaluate((start) => {
+      const drawings = [document.querySelector('#asked')!, document.querySelector('.host')!.shadowRoot!.querySelector('#part')!, document.querySelector('iframe')!.contentDocument!.querySelector('#embedded')!, document.querySelector('#held')!] as SVGSVGElement[];
+      if (start) for (const svg of drawings.slice(0, 3)) svg.querySelector('animate')!.beginElement();
+      return drawings.map((svg) => Math.round(svg.querySelector('rect')!.x.animVal.value));
+    }, start);
+    const startedAt = (await places(true)).at(-1);
+    const seen: number[][] = [];
+    for (let i = 0; i < 66; i++) {
+      await rec.clock.tick();
+      seen.push(await places(false));
+    }
+    await rec.finish();
+    for (const [i, now] of seen.entries()) {
+      const due = Math.min(300, (i + 1) * 5);
+      assert.ok(now.slice(0, 3).every((x) => Math.abs(x - due) <= 1), `frame ${i + 1}: ${now.slice(0, 3).join(', ')} instead of ${due}`);
+    }
+    assert.ok(startedAt === 60 && seen.every((now) => now[3] === 60), 'the one the page paused stays where the page put it');
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
 test('a picture that never finishes downloading holds page time once, not on every frame', async () => {
   const held: ServerResponse[] = [];
   const server = await servePage((req, res) => {
