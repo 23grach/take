@@ -7,6 +7,7 @@ import type { Report } from './check.ts';
 import type { PhoneSheet } from './phone.ts';
 import type { StepMatch } from './rehearsal.ts';
 import { mediaTool } from '../media-tools.ts';
+import { escapeHtml } from '../escape-html.ts';
 
 const COLS = 6;
 const TILE = 300;
@@ -14,9 +15,7 @@ const PHONE_COLS = 9;
 const STRIP = { width: 450, top: 0.13, bottom: 0.17 };
 const MOST_STEPS = 16;
 
-export const sheetBeside = (video: string) => video.replace(/\.[^./]+$/, '.contact.jpg');
-
-export async function contactSheet(report: Report, out: string, { loop = true, rehearsal = [], phone }: { loop?: boolean; rehearsal?: StepMatch[]; phone?: PhoneSheet } = {}): Promise<string> {
+export async function contactSheet(report: Report, out: string, { loop = true, rehearsal = [], phone }: { loop?: boolean; rehearsal?: StepMatch[]; phone?: PhoneSheet } = {}): Promise<void> {
   const n = report.frames;
   const picks = Array.from({ length: 24 }, (_, i) => Math.round((i * (n - 1)) / 23));
   const seam = loop ? [n - 3, n - 2, n - 1, 0, 1, 2] : [];
@@ -42,7 +41,7 @@ export async function contactSheet(report: Report, out: string, { loop = true, r
     };
     const strips = (f: number, i: number) => `<figure>${strip(f, STRIP.top, false)}${strip(f, STRIP.bottom, true)}<figcaption>${i === 0 ? 'start' : `after step ${i}`} · ${time(f)}</figcaption></figure>`;
     const [cols, tileWidth] = phone ? [PHONE_COLS, (COLS * (TILE + 12)) / PHONE_COLS - 12] : [COLS, TILE];
-    const status = { pass: '#1a7f4b', warn: '#a86b00', fail: '#c0362c' };
+    const status = { pass: ['#1a7f4b', '✓'], warn: ['#a86b00', '⚠'], fail: ['#c0362c', '✗'], skip: ['#666', '–'] };
     const html = `<!doctype html><meta charset="utf-8"><style>
       body { margin: 0; padding: 24px; width: ${COLS * (TILE + 12)}px; font: 13px/1.4 system-ui, sans-serif; color: #222; background: #fafaf8; }
       h1 { font-size: 18px; margin: 0 0 4px; } .meta { color: #666; margin-bottom: 10px; }
@@ -53,9 +52,9 @@ export async function contactSheet(report: Report, out: string, { loop = true, r
       figure { margin: 0; } img { width: ${tileWidth}px; display: block; border-radius: 4px; box-shadow: 0 0 0 1px #ddd; }
       figcaption { color: #666; font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
     </style>
-    <h1>${path.basename(report.file)}</h1>
+    <h1>${escapeHtml(path.basename(report.file))}</h1>
     <div class="meta">${report.width}×${report.height} · ${+report.fps.toFixed(3)} fps · ${report.seconds.toFixed(2)} s · ${report.frames} frames</div>
-    <ul>${report.findings.map((f) => `<li><b style="color:${status[f.status]}">${f.status === 'pass' ? '✓' : f.status === 'warn' ? '⚠' : '✗'} ${f.name}</b> ${f.detail}</li>`).join('')}</ul>
+    <ul>${report.findings.map((f) => `<li><b style="color:${status[f.status][0]}">${status[f.status][1]} ${f.name}</b> ${escapeHtml(f.detail)}</li>`).join('')}</ul>
     <h2>Every ${((picks[1] - picks[0]) / report.fps).toFixed(2)} s</h2>
     <div class="grid">${picks.map((f) => tile(f)).join('')}</div>
     ${phone ? `<h2>The top and the bottom of the phone, enlarged</h2><div class="strips">${steps.map(strips).join('')}</div>` : ''}
@@ -71,7 +70,6 @@ export async function contactSheet(report: Report, out: string, { loop = true, r
     } finally {
       await browser.close();
     }
-    return out;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

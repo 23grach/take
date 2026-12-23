@@ -1,6 +1,6 @@
-# take.json (version 0)
+# The take file (version 0)
 
-A take is the exact list of steps a recording replays. The agent writes it while rehearsing a scenario; a script performs it. Check one with `take validate path/to/take.json`.
+A take is the exact list of steps a recording replays, in a JSON file named after the video: `takes/create-project.json` makes `takes/create-project.mp4`. The agent writes it while rehearsing; a script performs it. Check one with `take validate takes/create-project.json`.
 
 ```json
 {
@@ -29,7 +29,7 @@ A take is the exact list of steps a recording replays. The agent writes it while
 | `title` | yes | | Name of the demo. |
 | `resolution` | | `[2560, 1440]` in a window or an iPhone; `[1920, 1080]` with `plain` or `target.focus`; `[1206, 2622]` for a `plain` phone | The video's size in pixels, `[width, height]`: even numbers from 240 to 3840, for any kind of video. `[3840, 2160]` is 4K, `[1080, 1920]` vertical, `[1080, 1080]` square. The window or the phone keeps its shape, as large as fits, in the middle. |
 | `target.kind` | yes | | `"web"`, the only kind. |
-| `target.url` | yes | | Page the take starts on, `http://` or `https://`. A self-signed certificate is accepted on `localhost` and other addresses on your own computer or network. For a site behind the browser's own password prompt (many staging sites), put the name and password in the address: `https://name:password@staging.boards.app/` (inside the password, write `/` as `%2F`, `#` as `%23`, `?` as `%3F` and `%` as `%25`). The video, the messages and `capture/` never show them, but they stay readable in this file, so keep it out of git. |
+| `target.url` | yes | | Page the take starts on, `http://` or `https://`. A self-signed certificate is accepted on `localhost` and other addresses on your own computer or network. For a site behind the browser's own password prompt (many staging sites), put the name and password in the address: `https://name:password@staging.boards.app/` (inside the password, write `/` as `%2F`, `#` as `%23`, `?` as `%3F` and `%` as `%25`). The video and the messages never show them, but they stay readable in this file, so keep it out of git. |
 | `target.device` | | `"desktop"` | `"desktop"`: a browser window with a cursor. `"phone"`: the site's iPhone layout in an iPhone with iOS 27 Safari, in the middle of the video, with a finger that taps, drags and swipes instead of the cursor. No `viewport`, and no `hover` steps. How Safari's bar, the keyboard and the colours around the page behave: [references/mobile.md](../references/mobile.md). |
 | `target.address` | | the URL's domain without `www.`, `m.` or a port; for a local URL blank in the browser window and the host (`localhost`, `127.0.0.1`) on the phone | What the window's address bar shows, e.g. `"boards.app"`. Use the product's real domain: the app usually runs on `localhost` while recording. Safari shows only the site, so a path (`"boards.app/projects"`) is shown on the first page only; when a step opens another page, the bar shows that page's site. It only affects composing, not recording. |
 | `target.appearance` | | none: follows the site | `"light"` or `"dark"`. The site is asked for that mode, and the window and background match: a light window on #f2f2f2 or a dark one on #181b25. Left out, the window follows what the opening frame shows. A site without its own dark mode stays light in a dark window. A header pinned to the top of the page gives the toolbar its colour, as in Safari on a Mac, which holds that colour from the first click, key press or scroll until another page opens. On a phone it's the phone's own setting: the bar's glass and the keyboard are light (when left out) or dark by it, whatever the page shows. |
@@ -68,23 +68,9 @@ How the cursor moves, and the pauses between steps, are decided by the driver, n
 
 ## Timing
 
-`take probe` ends with the timecoded script: when each step starts in the video and how long it lasts, the loop back to the start, and the total. `take run` prints it again as recorded.
+`take probe` prints how long each step lasts in the video, from its start to the start of the next one. Without `ms` it's as long as the action takes (the cursor's travel, the typing, waiting for the app) plus a 0.45 s pause. With `"ms": 3000` the step lasts exactly 3 s: the action plays at its usual pace and the pause after it fills the rest, so the viewer sees the result longer. A `type` step fills it with slower or faster typing instead, and a `scroll` step with one slower scroll (a 2500 px scroll with `"ms": 6000` glides for about 5.5 s); `ms` never makes a scroll faster than its usual pace. A hold's `ms` is its length already. A length shorter than the action needs can't be met: the step runs at its usual pace with no pause after, and the probe says how short it can be (`⚠ … it can't be under 1.20 s`).
 
-```
-Script: "Create a project", 9.07 s (from the rehearsal: steps that wait for the app may come out a little different)
-   #  start      length  step
-   1  0:00.00   1.00 s*  Hold 1 s [start]
-   2  0:01.00   1.40 s   Click button "New project", then wait for dialog "New project" to show
-   3  0:02.40   2.12 s   Type "Moodboard" into field labelled "Name"
-   4  0:04.52   1.88 s   Click button "Create", then wait for heading "Moodboard" to show
-   5  0:06.40   2.00 s*  Hold 2 s [result]
-      0:08.40   0.67 s   Back to the start (loop)
-      0:09.07            End
-```
-
-A step's length runs from its start to the start of the next step. Without `ms` it's as long as the action takes (the cursor's travel, the typing, waiting for the app) plus a 0.45 s pause. With `"ms": 3000` the step lasts exactly 3 s: the action plays at its usual pace and the pause after it fills the rest, so the viewer sees the result longer. A `type` step fills it with slower or faster typing instead, and a `scroll` step with one slower scroll (a 2500 px scroll with `"ms": 6000` glides for about 5.5 s); `ms` never makes a scroll faster than its usual pace. A hold's `ms` is its length already. A length shorter than the action needs can't be met: the step runs at its usual pace with no pause after, and the probe says how short it can be (`⚠ … it can't be under 1.20 s`).
-
-Lengths marked `*` are set in the take. Rehearsals play twice as fast, so a step that waits for the app is an estimate there, usually within a few hundredths of a second; set lengths come out exact.
+Rehearsals play twice as fast, so the length of a step that waits for the app is an estimate, usually within a few hundredths of a second; set lengths come out exact.
 
 ## Targets
 
@@ -130,7 +116,7 @@ A take with `"login": "boards.app"` in its target then starts every probe and re
 `take validate` reports every problem at once, each with where it is, and suggests a fix for likely typos:
 
 ```
-✗ take.json: 3 problems
+✗ takes/create-project.json: 3 problems
   steps[1].taget: unknown field (did you mean "target"?)
   steps[1]: missing "target" (what to click)
   steps[3].do: unknown action "clik" (did you mean "click"?); use one of click, hover, drag, select, type, press, scroll, wait, hold, appearance

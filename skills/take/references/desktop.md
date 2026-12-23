@@ -6,4 +6,4 @@ The pipeline in [SKILL.md](../SKILL.md) still applies. A window video is 2560×1
 
 | The user asks | Do |
 |---|---|
-| "no window", "just the page", "plain 1920×1080" | `theme` → `"plain"` and no `viewport`: the page fills the video, 1920×1080 or the shape of the take's `resolution`, with no window or background. The page size changes the layout, so probe again, then run. |
+| "no window", "just the page", "plain 1920×1080" | `theme` → `"plain"` and no `viewport`: the page fills the video, 1920×1080 or the shape of the take's `resolution`, with no window or background. The page size changes the layout, so probe again after switching. |

@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { mediaTool } from '../media-tools.ts';
 
-type Status = 'pass' | 'warn' | 'fail';
-interface Finding {
+type Status = 'pass' | 'warn' | 'fail' | 'skip';
+export interface Finding {
   name: string;
   status: Status;
   detail: string;
@@ -21,11 +21,13 @@ export interface Report {
   ok: boolean;
 }
 
+export type VideoAreas = (f: number) => [number, number, number, number][];
+
 interface CheckOptions {
   loop?: boolean;
-  fps?: number;
-  pageVideos?: (f: number) => [number, number, number, number][];
+  pageVideos?: (video: Pick<Report, 'width' | 'height' | 'frames'>) => VideoAreas | undefined;
   exactFrames?: boolean;
+  draft?: boolean;
 }
 
 const GRID = { w: 320, h: 180, cols: 8, rows: 5 };
@@ -34,8 +36,9 @@ const MOVING = 2.5;
 const AROUND = [-3, -2, -1, 1, 2, 3];
 const IN_MOTION = 4;
 const LONGEST_STILL_S = 4;
+const FPS = 60;
 
-export function check(file: string, { loop = true, fps: expectedFps = 60, pageVideos, exactFrames = false }: CheckOptions = {}): Report {
+export function check(file: string, { loop = true, pageVideos, exactFrames = false, draft = false }: CheckOptions = {}): Report {
   const findings: Finding[] = [];
   const add = (name: string, status: Status, detail: string) => findings.push({ name, status, detail });
 
@@ -62,8 +65,8 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
     .trim().split('\n').map(Number).sort((a, b) => a - b);
   const steps = new Set(durations.slice(1).map((p, i) => p - durations[i]));
   const constant = steps.size <= 1 && Math.abs(rate(s.avg_frame_rate) - fps) < 0.01;
-  add('frame rate', !constant ? 'fail' : Math.abs(fps - expectedFps) > 0.01 ? 'warn' : 'pass',
-    `${+fps.toFixed(3)} fps, ${constant ? 'constant' : 'variable (frames of different lengths: playback will judder)'}${constant && Math.abs(fps - expectedFps) > 0.01 ? `; expected ${expectedFps}` : ''}`);
+  add('frame rate', !constant ? 'fail' : Math.abs(fps - FPS) > 0.01 ? 'warn' : 'pass',
+    `${+fps.toFixed(3)} fps, ${constant ? 'constant' : 'variable (frames of different lengths: playback will judder)'}${constant && Math.abs(fps - FPS) > 0.01 ? `; expected ${FPS}` : ''}`);
 
   const fast = fastStart(file);
   add('fast start', fast ? 'pass' : 'warn', fast ? 'plays before it has fully downloaded' : 'the index is at the end, so browsers must download the whole file before playing; re-encode with +faststart');
@@ -73,6 +76,7 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
   const seconds = n / fps;
   add('length', 'pass', `${n} frames, ${seconds.toFixed(2)} s, ${Math.round(Number(probe.format.bit_rate) / 1000)} kbit/s`);
 
+  const areasAt = pageVideos?.({ width: s.width, height: s.height, frames: n });
   const pairs = loop ? [...change, tileDiff(file, n - 1, 0)] : change;
   const inMotion = (i: number, t: number) => AROUND.filter((by) => ((loop ? pairs.at((i + by) % pairs.length) : pairs[i + by])?.[t] ?? 0) > STILL).length >= IN_MOTION;
   const hitches: number[] = [];
@@ -83,7 +87,7 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
     const f = (i + 1) % n;
     const stalled = Array.from(now, (v, t) => v < STILL && before[t] > MOVING && after[t] > MOVING && inMotion(i, t));
     if (!stalled.some(Boolean)) continue;
-    const areas = pageVideos?.(f) ?? [];
+    const areas = areasAt?.(f) ?? [];
     const inVideo = (t: number) => {
       const [tw, th] = [s.width / GRID.cols, s.height / GRID.rows];
       const [tx, ty] = [(t % GRID.cols) * tw, Math.floor(t / GRID.cols) * th];
@@ -93,9 +97,9 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
     else videoRepeats++;
   }
   const at = (f: number) => `${(f / fps).toFixed(2)} s (frame ${f})`;
-  add('smoothness', !hitches.length ? 'pass' : exactFrames ? 'warn' : 'fail',
+  add('smoothness', !hitches.length ? 'pass' : exactFrames || draft ? 'warn' : 'fail',
     hitches.length
-      ? `${hitches.length} doubled frame${hitches.length > 1 ? 's' : ''}: motion stalls for one frame at ${hitches.slice(0, 5).map(at).join(', ')}${hitches.length > 5 ? '…' : ''}${exactFrames ? '. Studio films every frame exactly, so the page itself stood still there (a picture popping in, content swapping): look at it on the contact sheet' : ''}`
+      ? `${hitches.length} doubled frame${hitches.length > 1 ? 's' : ''}: motion stalls for one frame at ${hitches.slice(0, 5).map(at).join(', ')}${hitches.length > 5 ? '…' : ''}${exactFrames ? '. Studio films every frame exactly, so the page itself stood still there (a picture popping in, content swapping): look at it on the contact sheet' : draft ? '. A draft films in real time, so quick motion stutters; the final video films every frame' : ''}`
       : `motion never stalls mid-move${videoRepeats ? ' (a video in the page shows at its own frame rate)' : ''}`);
 
   let longest = { start: 0, length: 0 };
@@ -122,7 +126,7 @@ export function check(file: string, { loop = true, fps: expectedFps = 60, pageVi
 }
 
 export function formatCheckReport(r: Report): string {
-  const icon = { pass: '✓', warn: '⚠', fail: '✗' };
+  const icon = { pass: '✓', warn: '⚠', fail: '✗', skip: '–' };
   const lines = r.findings.map((f) => `${icon[f.status]} ${f.name.padEnd(12)} ${f.detail}`);
   const fails = r.findings.filter((f) => f.status === 'fail').length;
   const warns = r.findings.filter((f) => f.status === 'warn').length;

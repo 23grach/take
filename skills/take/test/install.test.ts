@@ -113,7 +113,7 @@ test('every command that opens a browser says in one line that there is none, an
   const site = await servePage('<p>Hi</p>');
   try {
     const file = takeFile({ url: site.url, address: 'boards.app' });
-    for (const [command, given] of [['probe', file], ['record', file], ['run', file], ['login', site.url]]) {
+    for (const [command, given] of [['probe', file], ['run', file], ['login', site.url]]) {
       const r = await take.run('bin/take', [command, given]);
       assert.equal(r.status, 1);
       assert.equal(r.out.slice(r.out.indexOf('✗')), `✗ take ${command}: Google Chrome isn't installed, and Take's own Chromium isn't downloaded. To fix it, install Google Chrome, or run: cd "${take.home}" && npx playwright install chromium --no-shell\n`);

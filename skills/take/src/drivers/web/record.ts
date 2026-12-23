@@ -32,7 +32,6 @@ interface RecordOptions {
   failedScreen?: string;
 }
 
-export const CAPTURE_FILES = ['frames', 'capture.json', 'events.json', 'sound', 'sound.json'];
 const OWNER = 'owner';
 
 export const stagingDir = (out: string) => path.join(path.dirname(path.resolve(out)), `.${path.basename(path.resolve(out))}.recording`);
@@ -49,7 +48,7 @@ export function refuseWhileRecording(out: string) {
   const owner = path.join(stagingDir(out), OWNER);
   const pid = fs.existsSync(owner) ? Number(fs.readFileSync(owner, 'utf8')) : process.pid;
   if (pid !== process.pid && isRunning(pid))
-    throw new SetupError(`another video is being recorded in ${path.dirname(path.resolve(out))}`, 'wait for it to finish or stop it. Two videos at once need a folder each');
+    throw new SetupError(`this take is being recorded right now`, 'wait for it to finish or stop it');
 }
 
 function claimStaging(out: string) {
@@ -70,18 +69,15 @@ function claimStaging(out: string) {
 
 export function commitCapture(out: string) {
   const staging = stagingDir(out);
-  fs.mkdirSync(out, { recursive: true });
-  for (const f of CAPTURE_FILES) {
-    fs.rmSync(path.join(out, f), { recursive: true, force: true });
-    if (fs.existsSync(path.join(staging, f))) fs.renameSync(path.join(staging, f), path.join(out, f));
-  }
-  fs.rmSync(staging, { recursive: true, force: true });
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.rmSync(path.join(staging, OWNER), { force: true });
+  fs.renameSync(staging, out);
 }
 
 export const discardRecording = (out: string) => fs.rmSync(stagingDir(out), { recursive: true, force: true });
 
 export function readCaptureFiles(dir: string): { info: CaptureInfo; log: EventLog } {
-  const record = 'Record it: take record <take.json>';
+  const record = 'Record it: take run <take file> --keep';
   if (!fs.existsSync(path.join(dir, 'capture.json'))) throw new Error(`no capture.json in ${dir}. ${record}`);
   let info: CaptureInfo, log: EventLog;
   try {
@@ -94,7 +90,7 @@ export function readCaptureFiles(dir: string): { info: CaptureInfo; log: EventLo
   return { info, log };
 }
 
-export interface Recording {
+interface Recording {
   capture: CaptureInfo;
   events: EventLog;
   warnings: string[];

@@ -6,7 +6,7 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 
 | The user asks | Do |
 |---|---|
-| "just the component", "only the button", "no browser, on white" | `target.focus` → `{ "on": target, "room": [top, right, bottom, left] }`: only that element, enlarged on white (black in dark mode), no window, 1920×1080 or the take's `resolution`. The element is always centred; size `room` to how far things fly or pop out of it (more room, smaller element), check the framing on the storyboard, then run. No `scroll` steps. |
+| "just the component", "only the button", "no browser, on white" | `target.focus` → `{ "on": target, "room": [top, right, bottom, left] }`: only that element, enlarged on white (black in dark mode), no window, 1920×1080 or the take's `resolution`. The element is always centred; size `room` to how far things fly or pop out of it (more room, smaller element) and check the framing on the storyboard. No `scroll` steps. |
 
 ## How the picture is framed
 

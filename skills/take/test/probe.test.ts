@@ -54,7 +54,7 @@ test('a wait for something the app times itself lasts in the rehearsal as long a
     { do: 'wait', for: { hidden: { role: 'status' } } },
   ]), path.join(tmp, 'app-timed'));
   assert.equal(r.ok, true, r.error ?? '');
-  const toastGone = r.script!.lines.at(-1)!.length;
+  const toastGone = r.script!.steps.at(-1)!.length;
   assert.ok(toastGone > 2.2 && toastGone < 2.4, `the toast stays 2.5 s after the save, 0.45 s of it in the pause after Create: ${toastGone} s`);
 });
 
@@ -93,10 +93,8 @@ test('probe screenshots the first screen and every step, and makes a storyboard'
   assert.equal(r.shots[2].cursor, 'text', 'the cursor is a text cursor on the field');
   assert.equal(r.shots[3].target, undefined, 'Create closed with its dialog: nothing to outline');
   assert.ok(r.shots.every((s, i) => i === 0 || s.at >= r.shots[i - 1].at), 'times only go forward');
-  assert.ok(r.script && r.script.estimated);
-  assert.deepEqual(r.script.lines.map((l) => l.step), [1, 2, 3]);
-  assert.ok(r.script.lines.every((l, i) => l.length > 0 && (i === 0 || Math.abs(l.start - r.script!.lines[i - 1].start - r.script!.lines[i - 1].length) < 1e-9)));
-  assert.ok(Math.abs(r.script.total - (r.script.lines.at(-1)!.start + r.script.lines.at(-1)!.length + r.script.loop)) < 1e-9);
+  assert.ok(r.script);
+  assert.ok(r.script.steps.length === 3 && r.script.steps.every((s) => s.length > 0));
   const sheet = await storyboard(r, out, path.join(out, 'storyboard.jpg'));
   assert.ok(fs.statSync(sheet).size > 10_000);
 });
@@ -187,27 +185,6 @@ test('on a long page, a name that adds hidden text to what is shown still counts
   const outline = ['- navigation "Repository":', '  - link "Code"', '  - link "Issues (871)"', '  - link "Security and quality (10)"', '- link "Far below"'].join('\n');
   const r = shortOutline(outline, { text: 'Code Issues 871 Security and quality 10', pieces: ['Code', 'Issues\n871 (871)', 'Security and quality\n10 (10)'] });
   assert.equal(r.outline, ['- navigation "Repository":', '  - link "Code"', '  - link "Issues (871)"', '  - link "Security and quality (10)"'].join('\n'));
-});
-
-test('probe clears only its own files from --out, never the take next to them', async () => {
-  const { clearProbe } = await import('../src/probe/probe.ts');
-  const dir = path.join(tmp, 'own-folder');
-  fs.mkdirSync(dir);
-  for (const f of ['take.json', 'scenario.md', 'step-01.png', 'step-01.outline.yml', 'probe.json', 'storyboard.jpg']) fs.writeFileSync(path.join(dir, f), 'x');
-  clearProbe(dir);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['scenario.md', 'take.json']);
-});
-
-test('a failed probe points to the storyboard of the last probe that passed', async () => {
-  const { keepPassing } = await import('../src/probe/storyboard.ts');
-  const dir = path.join(tmp, 'passing');
-  fs.mkdirSync(dir);
-  const sheet = path.join(dir, 'storyboard.jpg');
-  fs.writeFileSync(sheet, 'good');
-  assert.equal(keepPassing(true, sheet), undefined);
-  fs.writeFileSync(sheet, 'failed');
-  assert.equal(keepPassing(false, sheet), path.join(dir, 'storyboard.passed.jpg'));
-  assert.equal(fs.readFileSync(path.join(dir, 'storyboard.passed.jpg'), 'utf8'), 'good');
 });
 
 test('a phone storyboard shows a fingertip where steps touched, never a desktop cursor', async () => {

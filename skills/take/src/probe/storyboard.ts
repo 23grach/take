@@ -90,10 +90,3 @@ export function storyboardHtml(result: ProbeResult, dir: string, themeName: stri
   <div class="legend">Each picture is ${drawn ? 'the phone as the video shows it' : 'the page'} after that step.<span style="border:2px solid #2f6bff"></span>acted on<span style="border:2px dashed #1a9f5b"></span>waited for</div>
   <div class="grid">${cards.join('')}</div>`;
 }
-
-export const passedSheet = (sheet: string) => sheet.replace(/\.jpg$/, '.passed.jpg');
-
-export function keepPassing(ok: boolean, sheet: string): string | undefined {
-  if (ok) return void fs.copyFileSync(sheet, passedSheet(sheet));
-  return fs.existsSync(passedSheet(sheet)) ? passedSheet(sheet) : undefined;
-}

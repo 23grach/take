@@ -1,18 +1,14 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { stageLayout } from '../compose/stage-layout.ts';
 import { stripAt } from '../compose/phone-edges.ts';
 import { loadTheme } from '../compose/themes.ts';
-import { totalFrames } from '../compose/timeline.ts';
-import { CAPTURE_FORMAT, type Box, type EventLog } from '../drivers/web/events.ts';
+import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
 import { frames, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
-import { readCaptureFiles } from '../drivers/web/record.ts';
 import { mediaTool } from '../media-tools.ts';
-import { DEFAULTS } from '../take/format.ts';
 import { PHONE, phonePage } from '../take/phone-geometry.ts';
 import type { Report } from './check.ts';
+import type { Filmed } from './inspect.ts';
 
 type Rgb = [number, number, number];
 type Picture = (x: number, y: number) => Rgb;
@@ -27,11 +23,8 @@ const CLOCK = { x: 55, y: 24, width: 52, height: 17 };
 const INSIDE = 5;
 const FROM_THE_END = 8;
 
-interface PhoneVideo {
+interface PhoneVideo extends Pick<Filmed, 'log' | 'themeName' | 'captured'> {
   video: string;
-  log: EventLog;
-  themeName: string;
-  captured: (frame: number) => string;
 }
 
 export function checkPhone({ video, log, themeName, captured }: PhoneVideo): Report['findings'] {
@@ -44,7 +37,7 @@ export function checkPhone({ video, log, themeName, captured }: PhoneVideo): Rep
   const at = (list: number[]) => list.slice(0, 4).map((f) => `${(f / log.fps).toFixed(2)} s`).join(', ') + (list.length > 4 ? '…' : '');
   const wrong = sides.filter((s) => s.wrong.length).map((s) => `the strip ${s.side === 'top' ? 'behind the clock' : "under Safari's bar"} has a colour the page never gave it at ${at(s.wrong)}`);
   return [
-    { name: 'strips', status: wrong.length ? 'fail' : 'pass', detail: wrong.length ? `${wrong.join('; ')}: compose it again, and look at the enlarged strips on the contact sheet` : `the colours above and below the page are the ones recorded, at ${moments.length} moments` },
+    { name: 'strips', status: wrong.length ? 'fail' : 'pass', detail: wrong.length ? `${wrong.join('; ')}: record it again, and look at the enlarged strips on the contact sheet` : `the colours above and below the page are the ones recorded, at ${moments.length} moments` },
     { name: 'clock', status: faint.length ? 'fail' : 'pass', detail: faint.length ? `the phone's clock can hardly be read against what is behind it at ${at(faint)}` : "the phone's clock can be read all the way" },
   ];
 }
@@ -72,18 +65,6 @@ export function phoneSheet({ log, themeName }: Pick<PhoneVideo, 'log' | 'themeNa
     screen: whole(box.screenLeft, box.screenTop, box.screenWidth, box.screenHeight),
     steps: log.steps.map((_, i) => Math.max(0, (log.steps[i + 1]?.start ?? log.frames) - 1)),
   };
-}
-
-export function phoneVideoBeside(video: string, report: Pick<Report, 'width' | 'height' | 'frames'>): PhoneVideo | undefined {
-  const capture = path.resolve(path.dirname(video), '..', 'capture');
-  const recorded = path.join(capture, 'capture.json');
-  if (!fs.existsSync(recorded) || JSON.parse(fs.readFileSync(recorded, 'utf8')).version !== CAPTURE_FORMAT) return undefined;
-  const { info, log } = readCaptureFiles(capture);
-  const themeName = info.theme ?? DEFAULTS.theme;
-  const { theme } = loadTheme(themeName, log.resolution);
-  if (log.device !== 'phone' || totalFrames(log, theme) !== report.frames) return undefined;
-  if (stageLayout(log, theme, themeName).output.join() !== `${report.width},${report.height}`) return undefined;
-  return { video, log, themeName, captured: capturedFrame(capture, info.frames) };
 }
 
 function screens(video: string, log: EventLog, themeName: string, wanted: number[]): Map<number, Picture> {
@@ -170,5 +151,3 @@ function clockContrast(drawn: Picture): number {
     return (hi + 0.05) / (lo + 0.05);
   }));
 }
-
-export const capturedFrame = (dir: string, files: string[]) => (f: number) => path.join(dir, files[Math.min(f, files.length - 1)]);

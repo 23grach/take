@@ -7,8 +7,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
+import { readCaptureFiles } from '../src/drivers/web/record.ts';
 import { run } from '../src/run.ts';
 import { readyTake } from '../src/take/load.ts';
+import { filesOf } from '../src/take-files.ts';
 import { servePage, withShortFind } from './fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
@@ -25,12 +27,12 @@ after(async () => {
 function writeTake(name: string, steps: unknown[], url = app.url, loop = 'crossfade-to-start'): string {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'take.json');
+  const file = path.join(dir, `${name}.json`);
   fs.writeFileSync(file, JSON.stringify({ version: 0, title: name, target: { kind: 'web', url, viewport: [640, 400], scale: 1 }, steps, loop }));
   return file;
 }
 
-test('run goes from take.json to a checked MP4 with a contact sheet', async () => {
+test('run goes from a take to a checked MP4 with a contact sheet', async () => {
   const file = writeTake('quick', [
     { do: 'click', target: { role: 'button', name: 'New project' } },
     { do: 'type', target: { label: 'Name' }, text: 'A', cps: 30 },
@@ -41,34 +43,36 @@ test('run goes from take.json to a checked MP4 with a contact sheet', async () =
   assert.equal(r.error, undefined);
   assert.equal(r.ok, true, JSON.stringify(r.report?.findings));
   const dir = path.dirname(file);
-  assert.equal(r.video, path.join(dir, 'out', 'quick.mp4'));
-  for (const f of ['capture/capture.json', 'capture/events.json', 'out/quick.mp4', 'out/quick.contact.jpg'])
+  assert.equal(r.video, path.join(dir, 'quick.mp4'));
+  for (const f of ['.take/quick/capture/capture.json', '.take/quick/capture/events.json', '.take/quick/check.jpg', 'quick.mp4'])
     assert.ok(fs.existsSync(path.join(dir, f)), f);
   assert.deepEqual(lines.filter((l) => l.startsWith('✓')).map((l) => l.split(/\s+/)[1]), ['recorded', 'composed', 'checked']);
   assert.ok(lines.some((l) => l.startsWith('⚠ no address')), 'warns that the address bar will be blank');
-  assert.equal(r.report?.findings.some((f) => f.name === 'rehearsal'), false, 'nothing to compare with');
+  assert.equal(r.report?.findings.find((f) => f.name === 'rehearsal')?.status, 'skip', 'nothing to compare with');
 });
 
 test('the closing hold is as long as the take says, with the cursor moving aside inside it, and a video that plays once passes a check on its own', async () => {
   const file = writeTake('aside', [{ do: 'click', target: { role: 'button', name: 'New project' } }, { do: 'hold', ms: 800 }], app.url, 'none');
-  const r = await run(file);
+  const r = await run(file, { keep: true });
   assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
-  assert.deepEqual(r.script?.lines.at(-1), { step: 2, label: 'Hold 0.8 s', start: r.script!.lines[1].start, length: 0.8, fixed: true });
+  const { log } = readCaptureFiles(r.capture!);
+  assert.equal(log.frames - log.steps[1].start, 48);
   const checked = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/take', import.meta.url)), 'check', r.video!], { encoding: 'utf8' });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.doesNotMatch(checked.stdout, /loop seam/);
 });
 
-test('a video that passes leaves only the take and the video: the frames, the rehearsal and the video before it are deleted, and nothing else', async () => {
+test('a video that passes leaves two files, the take and the video, and a hidden folder with the contact sheet; the new video replaces the old one', async () => {
   const file = writeTake('tidy', [{ do: 'hold', ms: 300 }]);
   const dir = path.dirname(file);
-  for (const [name, text] of [['scenario.md', 'mine'], ['probe/step-01.png', 'old'], ['probe/storyboard.passed.jpg', 'old'], ['probe/notes.txt', 'mine'], ['out/tidy.mp4', 'the video before']]) {
+  for (const name of ['notes.txt', 'tidy.mp4', '.take/tidy/probe/step-01.png']) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-    fs.writeFileSync(path.join(dir, name), text);
+    fs.writeFileSync(path.join(dir, name), 'the old one');
   }
   const r = await run(file);
-  assert.deepEqual([r.ok, r.tidied], [true, true], r.error ?? JSON.stringify(r.report?.findings));
-  assert.deepEqual((fs.readdirSync(dir, { recursive: true }) as string[]).sort(), ['out', 'out/tidy.contact.jpg', 'out/tidy.mp4', 'probe', 'probe/notes.txt', 'scenario.md', 'take.json']);
+  assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+  assert.deepEqual((fs.readdirSync(dir, { recursive: true }) as string[]).sort(), ['.take', '.take/.gitignore', '.take/tidy', '.take/tidy/check.jpg', 'notes.txt', 'tidy.json', 'tidy.mp4']);
+  assert.ok(fs.statSync(r.video!).size > 1000);
 });
 
 test('a phone run also checks what is drawn around the page, and shows it enlarged', async () => {
@@ -93,7 +97,7 @@ test('run stops with the failing step when the app does not match the take', asy
   assert.equal(r.ok, false);
   assert.match(r.error ?? '', /^step 1: .*Delete everything/);
   assert.equal(r.video, undefined);
-  const failed = path.join(path.dirname(file), 'failed');
+  const failed = filesOf(file).failed;
   assert.match(r.error ?? '', /the screen it stopped on: .*failed\/screen\.png/);
   assert.ok(fs.statSync(path.join(failed, 'screen.png')).size > 1000);
   assert.match(fs.readFileSync(path.join(failed, 'screen.outline.yml'), 'utf8'), /button "New project"/);
@@ -131,5 +135,5 @@ test('run names a missing theme at once, before opening a browser', async () => 
   const r = await run(file, { theme: 'defualt' });
   assert.match(r.error ?? '', /no theme "defualt"\. Themes: default/);
   assert.ok(r.seconds < 2, `took ${r.seconds} s`);
-  assert.equal(fs.existsSync(path.join(path.dirname(file), 'capture')), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['bad-theme.json']);
 });

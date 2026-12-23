@@ -5,8 +5,6 @@ node_modules/
 private/
 CLAUDE.local.md
 
-# What Take writes inside a takes/ folder
-takes/*/capture*/
-takes/*/probe/
-takes/*/out/
+# Videos made with Take
+takes/
 out/

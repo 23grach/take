@@ -8,7 +8,8 @@ import { check, formatCheckReport } from '../src/check/check.ts';
 import { contactSheet } from '../src/check/contact.ts';
 import { CAPTURE_FORMAT } from '../src/drivers/web/events.ts';
 import { checkOpening } from '../src/check/opening.ts';
-import { checkPhone, momentsOf, phoneSheet, phoneVideoBeside } from '../src/check/phone.ts';
+import { filmedFor } from '../src/check/inspect.ts';
+import { checkPhone, momentsOf, phoneSheet } from '../src/check/phone.ts';
 import { compose } from '../src/compose/compose.ts';
 import { phoneCapture, WHITE } from './phone-fixtures.ts';
 import { mediaTool } from '../src/media-tools.ts';
@@ -72,20 +73,21 @@ test('wrong frame rate, pixel format and missing fast start are flagged', () => 
 test('the contact sheet is written', async () => {
   const file = video('sheet', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' });
   const r = check(file, { loop: false });
-  const out = await contactSheet(r, path.join(dir, 'sheet.jpg'), { loop: false });
+  const out = path.join(dir, 'sheet.jpg');
+  await contactSheet(r, out, { loop: false });
   assert.ok(fs.statSync(out).size > 50_000);
 });
 
 test('a phone video whose strips or clock are not what the page gave is caught; a correct one never is', async () => {
   const [BLUE, DARK] = ['rgb(31 111 235)', 'rgb(20 24 28)'];
   const capture = path.join(dir, 'phone', 'capture');
-  const video = path.join(dir, 'phone', 'out', 'phone.mp4');
+  const video = path.join(dir, 'phone', 'phone.mp4');
   const log = phoneCapture(capture, 40, "color=c=0x14181c,drawbox=y=0:h=120:c=0x1f6feb:t=fill:enable='lt(n,20)'", {
     edges: [[0, { page: DARK, top: BLUE, bottom: null }], [10, { page: DARK, top: BLUE, bottom: { sampled: DARK } }], [20, { page: DARK, top: null, bottom: WHITE }]],
   });
   await compose({ capture, out: video });
   const report = check(video, { loop: false });
-  const beside = phoneVideoBeside(video, report)!;
+  const beside = { video, ...filmedFor(capture, report)! };
   const verdict = (more: Partial<Parameters<typeof checkPhone>[0]> = {}) => Object.fromEntries(checkPhone({ ...beside, ...more }).map((f) => [f.name, f]));
   assert.deepEqual(momentsOf(log), [0, 13, 16, 23, 26, 39]);
   const right = verdict();
@@ -118,8 +120,9 @@ test('a phone video whose strips or clock are not what the page gave is caught; 
   assert.match(painted('half-strip.mp4', `x=${screen.x}:y=${screen.y + screen.height - 40}:w=${screen.width}:h=40:c=0x20c070`).strips.detail, /under Safari's bar/, 'a strip that is wrong only at its end is caught');
   assert.match(painted('green-top.mp4', `x=${screen.x}:y=${screen.y}:w=${screen.width}:h=30:c=0x20c070:enable='gte(n,20)'`).strips.detail, /behind the clock .* at 0\.43 s, 0\.65 s/, 'a colour above a page that gave none is caught');
 
-  assert.equal(phoneVideoBeside(video, { ...report, width: 1206, height: 2622 }), undefined, 'the same capture in another look is not measured by this one');
-  const sheet = await contactSheet(report, path.join(dir, 'phone.contact.jpg'), { loop: false, phone: phoneSheet(beside) });
+  assert.equal(filmedFor(capture, { ...report, width: 1206, height: 2622 }), undefined, 'the same capture in another look is not measured by this one');
+  const sheet = path.join(dir, 'phone.jpg');
+  await contactSheet(report, sheet, { loop: false, phone: phoneSheet(beside) });
   assert.ok(fs.statSync(sheet).size > 50_000);
 });
 
@@ -138,12 +141,11 @@ test('a step that looks different from its rehearsal is caught; one that matches
     img(path.join(probe, 'step-02.png'), true);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i).padStart(5, '0')}.jpg`);
     for (const f of frames) img(path.join(capture, f), false);
-    const info = { version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [320, 200], frames, renderSeconds: 1, images: 30 };
     fs.writeFileSync(path.join(probe, 'probe.json'), JSON.stringify({ ok: true, title: 't', viewport: [320, 200], seconds: 1,
       shots: [0, 1, 2].map((step) => ({ step, label: '', at: 0, file: `step-0${step}.png`, outline: '', pointer: [0, 0], cursor: 'default' })) }));
     const log = { version: CAPTURE_FORMAT, title: 't', url: '', address: '', fps: 60, viewport: [320, 200], scale: 1, frames: 30, pointer: [], cursors: [], carets: [], events: [], marks: {}, loop: 'none',
       steps: [{ index: 0, do: 'click', start: 0, end: 9 }, { index: 1, do: 'click', start: 10, end: 19 }] };
-    const m = compareWithRehearsal(capture, { capture: info, events: log, warnings: [] } as never, probe)!;
+    const m = compareWithRehearsal({ log: log as never, frames, captured: (f) => path.join(capture, frames[f]) }, probe)!;
     assert.deepEqual(m.map((s) => s.differs > STEP_LIMIT), [false, false, true]);
     assert.ok(m[2].frame >= 19 && m[2].frame <= 29, `compared frame ${m[2].frame}`);
   } finally {

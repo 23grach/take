@@ -26,7 +26,7 @@ test('a mistyped option is an error, not silently ignored', () => {
 });
 
 test('a wrong --mode is named', () => {
-  const r = spawnSync(process.execPath, [bin, 'record', 'take.json', '--mode', 'fast'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [bin, 'run', 'take.json', '--mode', 'fast'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /--mode must be studio or live, got "fast"/);
 });
@@ -34,13 +34,10 @@ test('a wrong --mode is named', () => {
 const fixture = fileURLToPath(new URL('./fixtures/create-project.take.json', import.meta.url));
 const takeCli = (args: string[], env = process.env, at = bin) => spawnSync(process.execPath, [at, ...args], { encoding: 'utf8', env });
 
-test('--no-update is part of record and run', () => {
-  for (const command of ['record', 'run']) {
-    const r = takeCli([command, '--no-update']);
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /give a take.json/);
-    assert.doesNotMatch(r.stderr, /doesn't take/);
-  }
+test('--no-update is part of run', () => {
+  const r = takeCli(['run', '--no-update']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /give a take, e\.g\./);
 });
 
 test('doctor only takes --no-update', () => {
@@ -52,7 +49,7 @@ test('doctor only takes --no-update', () => {
 test('an option the command does not use is an error', () => {
   const r = takeCli(['probe', fixture, '--mode', 'live']);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^take probe doesn't take --mode \(it takes --out, --theme, --headed, --slow\)\n$/);
+  assert.match(r.stderr, /^take probe doesn't take --mode \(it takes --theme, --headed, --slow\)\n$/);
 });
 
 test('a second file name is an error', () => {

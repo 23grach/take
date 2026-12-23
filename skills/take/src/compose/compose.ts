@@ -120,21 +120,25 @@ export function composeWorkers(frames: number, cpus = os.availableParallelism(),
   return Math.max(1, Math.min(4, Math.floor(cpus / 2), Math.floor(memory / 3 / 2 ** 30), Math.ceil(frames / 120)));
 }
 
-export async function compose({ capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow, workers: asked }: ComposeOptions): Promise<ComposeResult> {
-  const t0 = performance.now();
-  const workers = asked ?? (follow ? Math.min(2, composeWorkers(Infinity)) : undefined);
-  const launches = follow ? Array.from({ length: workers! }, () => launchBrowser({ args: ARGS })) : [];
-  for (const launch of launches) launch.catch(() => {});
-
-  let source: Source;
-  let start: Appearance;
+export async function compose(options: ComposeOptions): Promise<ComposeResult> {
+  const { follow, workers = follow && Math.min(2, composeWorkers(Infinity)) } = options;
+  const browsers: Promise<Browser>[] = [];
+  const open = (n: number) => {
+    for (let i = 0; i < n; i++) browsers.push(heldUntilUsed(launchBrowser({ args: ARGS })));
+    return browsers;
+  };
+  if (follow) open(workers!);
   try {
-    source = await readCapture(capture, follow);
-    start = appearance ?? pageAppearance(path.join(capture, source.info.frames[0] ?? frameFile(0)));
-  } catch (e) {
-    await Promise.allSettled(launches.map((b) => b.then((b) => b.close())));
-    throw e;
+    return await composeIn((frames) => (follow ? browsers : open(workers ?? composeWorkers(frames))), options);
+  } finally {
+    await Promise.allSettled(browsers.map((b) => b.then((b) => b.close())));
   }
+}
+
+async function composeIn(browsersFor: (frames: number) => Promise<Browser>[], { capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow }: ComposeOptions): Promise<ComposeResult> {
+  const t0 = performance.now();
+  const source = await readCapture(capture, follow);
+  const start = appearance ?? pageAppearance(path.join(capture, source.info.frames[0] ?? frameFile(0)));
   const { log, info } = source;
   const { theme: base, dir: ownDir } = loadTheme(themeName, log.resolution);
   let { recorded, ended } = source;
@@ -159,15 +163,12 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     return f <= (range ? range[1] : totalFrames(log, theme) - 1);
   };
 
-  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   const part = `${out}.part`;
   const mixed = `${out}.sound.part`;
-  const browsers: Browser[] = [];
   const ffmpeg = encoder(part, info.fps, stage.output);
   let frames = 0;
   try {
-    const opening = follow ? launches : Array.from({ length: workers ?? composeWorkers(range ? range[1] - range[0] + 1 : totalFrames(log, theme)) }, () => launchBrowser({ args: ARGS }));
-    const pages = await openStagePages(opening, browsers, { html, size: stage.size, scale: stage.scale, themeDir, capture });
+    const pages = await openStagePages(browsersFor(range ? range[1] - range[0] + 1 : totalFrames(log, theme)), { html, size: stage.size, scale: stage.scale, themeDir, capture });
     const queues: Promise<unknown>[] = pages.map(() => Promise.resolve());
     const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = heldUntilUsed(queues[i].then(() => fn(page)))));
     const frame = { log, theme, info: info as CaptureInfo, shown };
@@ -213,18 +214,15 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     const seconds = frames / info.fps;
     const loopFrom = log.loop === 'crossfade-to-start' && log.frames - first < frames ? (log.frames - first) / info.fps : undefined;
     if (sound && (await addSound(part, mixed, sound, capture, { seconds, offset: first / info.fps, fadeFrom: loopFrom }))) {
-      replaceKeepingPrevious(mixed, out);
+      fs.renameSync(mixed, out);
       fs.rmSync(part);
-    } else replaceKeepingPrevious(part, out);
+    } else fs.renameSync(part, out);
   } catch (e) {
     ffmpeg.stdin.destroy();
     ffmpeg.kill('SIGKILL');
     fs.rmSync(part, { force: true });
     fs.rmSync(mixed, { force: true });
     throw e;
-  } finally {
-    await Promise.all(browsers.map((b) => b.close()));
-    await Promise.allSettled(launches.map((b) => b.then((b) => b.close())));
   }
   return { file: out, size: stage.output, frames, seconds: frames / info.fps, renderSeconds: +((performance.now() - t0) / 1000).toFixed(2) };
 }
@@ -254,9 +252,9 @@ export async function phoneStills({ log, dir, pictures, at, themeName, appearanc
   const { phone, box, size, scale, phoneDir: themeDir } = stage;
   const safari = stage.frame === 'safari';
   const html = phoneStageHtml(theme, phone, stage.glass, themeDir, box, log.viewport, log.address, safari);
-  const browsers: Browser[] = [];
+  const browser = await launchBrowser({ args: ARGS });
   try {
-    const [page] = await openStagePages([launchBrowser({ args: ARGS })], browsers, { html, size, scale, themeDir, capture: dir });
+    const [page] = await openStagePages([Promise.resolve(browser)], { html, size, scale, themeDir, capture: dir });
     const source: FrameSource = { log, theme, info: { frames: pictures } as CaptureInfo, shown: log.address };
     const stateAt = safari ? phoneStates(source, phone, appearance, page) : plainPhoneStates(source, phone, appearance);
     const stills: { jpeg: Buffer; lift: number }[] = [];
@@ -267,7 +265,7 @@ export async function phoneStills({ log, dir, pictures, at, themeName, appearanc
     }
     return { view: { width: box.width, height: box.height, left: box.contentLeft - box.left, top: box.contentTop - box.top, k: box.k }, stills };
   } finally {
-    await Promise.all(browsers.map((b) => b.close()));
+    await browser.close();
   }
 }
 
@@ -287,11 +285,10 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
   return { log, info, recorded: 0, ended: true };
 }
 
-async function openStagePages(launches: Promise<Browser>[], browsers: Browser[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
+async function openStagePages(launches: Promise<Browser>[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
   const started = await Promise.allSettled(
     launches.map(async (launch) => {
       const browser = await launch;
-      browsers.push(browser);
       const page = await browser.newPage({ viewport: { width: Math.ceil(W), height: Math.ceil(H) }, deviceScaleFactor: scale });
       await page.route(`${HOST}**`, (route) => {
         const url = new URL(route.request().url());
@@ -438,10 +435,3 @@ function plainPhoneStates({ log, theme, info }: FrameSource, look: PhoneTheme, a
 const SAMPLED_FROM_EDGE = 5;
 
 const ARGS = ['--force-color-profile=srgb', '--hide-scrollbars'];
-
-export const previousOf = (video: string) => video.replace(/(\.mp4)?$/i, '.previous.mp4');
-
-function replaceKeepingPrevious(fresh: string, video: string) {
-  if (fs.existsSync(video)) fs.renameSync(video, previousOf(video));
-  fs.renameSync(fresh, video);
-}

@@ -5,7 +5,7 @@ const UNREACHABLE = /^ERR_(CONNECTION_REFUSED|CONNECTION_TIMED_OUT|TIMED_OUT|NAM
 export function askedForPassword(url: string, given?: SitePassword): string {
   const { protocol, host, pathname, origin } = new URL(url);
   if (given?.origin === origin) return `${url} didn't accept the user name and password in the take's address; check them in target.url`;
-  return `${url} asks for a user name and password in the browser's own prompt, which Take can't fill in. Film a copy without the prompt (the app on your computer, for example), or add them to target.url yourself: ${protocol}//name:password@${host}${pathname}. They never show in the video, but they stay in take.json, so keep that file private`;
+  return `${url} asks for a user name and password in the browser's own prompt, which Take can't fill in. Film a copy without the prompt (the app on your computer, for example), or add them to target.url yourself: ${protocol}//name:password@${host}${pathname}. They never show in the video, but they stay in the take, so keep that file private`;
 }
 
 export function openProblem(url: string, error: string, waitedSeconds: number): string {

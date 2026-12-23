@@ -68,14 +68,8 @@ export function rehearsal(take: Take): Take {
   return { ...take, steps };
 }
 
-export function clearProbe(out: string) {
-  if (!fs.existsSync(out)) return;
-  for (const f of fs.readdirSync(out))
-    if (/^step-\d+\.(png|phone\.jpg|outline\.yml)$/.test(f) || f === 'probe.json' || f === 'storyboard.jpg') fs.rmSync(path.join(out, f), { force: true });
-}
-
 export async function probe(take: Take, out: string, { headed = false, speed = REHEARSAL_SPEED } = {}): Promise<ProbeResult> {
-  clearProbe(out);
+  fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
   const t0 = performance.now();
   let opened;
@@ -155,7 +149,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
         },
       });
       const loopFrames = take.loop === 'none' ? 0 : loadTheme(take.theme).theme.loop.frames;
-      script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, speed, loopFrames, rehearsed: true });
+      script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, speed, loopFrames });
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;
       error = e.message;

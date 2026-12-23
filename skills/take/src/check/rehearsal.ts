@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Recording } from '../drivers/web/record.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { ProbeResult } from '../probe/probe.ts';
 import { mediaTool } from '../media-tools.ts';
+import type { Filmed } from './inspect.ts';
 
 const SIZE = { w: 160, h: 100 };
 const PIXEL = 32;
@@ -20,24 +20,24 @@ export interface StepMatch {
   picture: string;
 }
 
-export function compareWithRehearsal(captureDir: string, { capture: info, events: log }: Recording, probeDir: string, takeFile?: string): StepMatch[] | undefined {
+export function compareWithRehearsal({ log, frames, shows, captured }: Pick<Filmed, 'log' | 'frames' | 'shows' | 'captured'>, probeDir: string, takeFile?: string): StepMatch[] | undefined {
   const file = path.join(probeDir, 'probe.json');
   if (!fs.existsSync(file)) return undefined;
   if (takeFile && fs.statSync(file).mtimeMs < fs.statSync(takeFile).mtimeMs) return undefined;
   const probe = JSON.parse(fs.readFileSync(file, 'utf8')) as ProbeResult;
   if (!probe.ok || probe.shots.length !== log.steps.length + 1) return undefined;
-  const view = info.shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] };
+  const view = shows ?? { x: 0, y: 0, width: log.viewport[0], height: log.viewport[1] };
   const out: StepMatch[] = [];
   for (const shot of probe.shots) {
-    const last = info.frames.length - 1;
+    const last = frames.length - 1;
     const [from, to] = shot.step === 0
       ? [0, Math.min(last, (log.steps[0]?.end ?? 0))]
       : [Math.min(last, log.steps[shot.step - 1].end), Math.min(last, (log.steps[shot.step]?.end ?? log.frames - 1))];
-    const a = greyFrame(path.join(probeDir, shot.file), info.shows);
+    const a = greyFrame(path.join(probeDir, shot.file), shows);
     let best = { frame: from, differs: Infinity };
     for (let k = 0; k < SAMPLES; k++) {
       const frame = Math.round(from + ((to - from) * k) / (SAMPLES - 1));
-      const differs = blockDifference(a, greyFrame(path.join(captureDir, info.frames[frame])), videoMask(log, frame, view));
+      const differs = blockDifference(a, greyFrame(captured(frame)), videoMask(log, frame, view));
       if (differs < best.differs) best = { frame, differs };
       if (differs === 0) break;
     }

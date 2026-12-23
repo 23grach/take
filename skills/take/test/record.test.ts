@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { record, stagingDir } from '../src/drivers/web/record.ts';
 import { run } from '../src/run.ts';
+import { filesOf } from '../src/take-files.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { servePage, validTake, withShortFind } from './fixtures.ts';
@@ -148,27 +149,28 @@ test('a picture that loads while page time stands still is noticed by a page tha
   }
 });
 
-test('a folder records one video at a time, and one that was cut off never blocks the next', async () => {
+test('a take records one video at a time, and one that was cut off never blocks the next', async () => {
   const folder = fs.mkdtempSync(path.join(tmp, 'busy-'));
-  const [out, file] = [path.join(folder, 'capture'), path.join(folder, 'take.json')];
+  const file = path.join(folder, 'busy.json');
+  const out = filesOf(file).capture;
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
   try {
     const theirs = path.join(stagingDir(out), 'events.json');
-    fs.mkdirSync(stagingDir(out));
+    fs.mkdirSync(stagingDir(out), { recursive: true });
     fs.writeFileSync(path.join(stagingDir(out), 'owner'), String(other.pid));
     fs.writeFileSync(theirs, 'theirs');
     fs.writeFileSync(file, JSON.stringify({ version: 0, title: 'Second', target: { kind: 'web', url: app.url }, steps: [{ do: 'hold', ms: 500 }] }));
-    const refused = /another video is being recorded in .*busy-.*wait for it to finish or stop it\. Two videos at once need a folder each/;
+    const refused = /this take is being recorded right now.*wait for it to finish or stop it/;
     await assert.rejects(record(quickCreate(), { mode: 'studio', out }), refused);
-    await assert.rejects(run(file, { noUpdate: true }), refused);
+    await assert.rejects(run(file), refused);
     assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs', 'the other recording is left alone');
-    assert.deepEqual(fs.readdirSync(folder).sort(), ['.capture.recording', 'take.json'], 'nothing else is written next to it');
+    assert.deepEqual(fs.readdirSync(path.dirname(out)), ['.capture.recording'], 'nothing else is written next to it');
   } finally {
     other.kill();
     await once(other, 'exit');
   }
   await record(quickCreate(), { mode: 'studio', out });
-  assert.deepEqual(fs.readdirSync(folder).sort(), ['capture', 'take.json']);
+  assert.deepEqual(fs.readdirSync(path.dirname(out)), ['capture']);
   assert.ok(!fs.existsSync(path.join(out, 'owner')));
 });
 
