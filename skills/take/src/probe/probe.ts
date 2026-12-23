@@ -12,7 +12,7 @@ import type { Box, EventLog } from '../drivers/web/events.ts';
 import { matches } from '../drivers/web/targets.ts';
 import { startPoint } from '../drivers/web/pacing.ts';
 import { isolate } from '../drivers/web/focus.ts';
-import { animationsIn } from '../drivers/web/capture.ts';
+import { rootsIn } from '../drivers/web/capture.ts';
 import { hideCaret } from '../drivers/web/caret.ts';
 import { photograph } from '../drivers/web/safari-window.ts';
 import { focusLook, loadTheme } from '../compose/themes.ts';
@@ -54,7 +54,7 @@ const SETTLE_FRAMES = 90;
 
 async function settle(page: Page, frames: number, advance: () => Promise<void>) {
   const endsSoon = (animations: Animation[]) => animations.some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity);
-  const moving = () => page.evaluate<boolean>(`(() => { ${animationsIn}; return (${endsSoon})(animationsIn(document)); })()`).catch(() => false);
+  const moving = () => page.evaluate<boolean>(`(() => { ${rootsIn}; return (${endsSoon})(rootsIn(document).flatMap((root) => root.getAnimations())); })()`).catch(() => false);
   for (let f = 0; f < frames && (await moving()); f++) await advance();
 }
 
