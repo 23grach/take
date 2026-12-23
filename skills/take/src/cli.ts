@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { NoScreen } from './browser-binary.ts';
 import { doctor } from './doctor.ts';
 import { loadTake, problems, readyTake } from './take/load.ts';
 import { readCaptureFiles, record } from './drivers/web/record.ts';
@@ -8,19 +9,21 @@ import { TakeError } from './drivers/web/take-error.ts';
 import type { CaptureInfo, Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
 import { ffmpegProblem } from './compose/ffmpeg.ts';
-import { lookedAs, themeProblem } from './compose/themes.ts';
+import { lookedAs, narrowProblem, themeProblem } from './compose/themes.ts';
 import { check, formatCheckReport } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
+import { checkPhone, phoneSheet, phoneVideoBeside } from './check/phone.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { run } from './run.ts';
 import { DEFAULTS, isLoginName } from './take/format.ts';
-import { addressWarning } from './take/address.ts';
+import { addressWarning, shownUrl } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
 import { keepPassing, storyboard } from './probe/storyboard.ts';
 import { formatScript } from './probe/script.ts';
 import { siteHost, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
+import { SetupError } from './setup-error.ts';
 import { packageVersion, withUpdate } from './update.ts';
 
 const pkg = { version: packageVersion() };
@@ -135,9 +138,7 @@ else {
 
 function unexpected(e: unknown): number {
   const err = e instanceof Error ? e : new Error(String(e));
-  const tool = (err as NodeJS.ErrnoException).code === 'ENOENT' && /\b(ffmpeg|ffprobe)\b/.exec(err.message)?.[1];
-  if (tool) return fail(`✗ take ${command}: ${tool} isn't installed (or isn't on the PATH). Run take doctor to see how to install it.`);
-  if (err instanceof TakeError) return fail(`✗ take ${command}: ${err.message}`);
+  if (err instanceof TakeError || err instanceof SetupError) return fail(`✗ take ${command}: ${err.message}`);
   const where = err.stack?.split('\n').find((l) => l.trim().startsWith('at '))?.trim();
   return fail(`✗ take ${command}: ${err.message.split('\n')[0]}${where ? `\n  (${where})` : ''}`);
 }
@@ -161,6 +162,8 @@ function validateCommand(): number {
   const badTheme = themeProblem(result.take.theme);
   if (badTheme) return fail(`✗ ${file}: theme: ${badTheme}`);
   const take = lookedAs(result.take);
+  const tooNarrow = narrowProblem(take);
+  if (tooNarrow) return fail(`✗ ${file}: target.viewport: ${tooNarrow}`);
   process.stdout.write(`✓ ${file}: "${take.title}", ${take.steps.length} steps, ${take.target.device === 'phone' ? 'phone, ' : ''}${take.target.viewport.join('×')} at ${take.target.scale}×\n`);
   const warning = addressWarning(take.target);
   if (warning) process.stdout.write(`⚠ ${warning}\n`);
@@ -220,7 +223,7 @@ async function loginCommandLine(): Promise<number> {
       return fail(`✗ take login: ${(e as Error).message}`);
     }
   }
-  process.stdout.write(`Opening ${url} in a browser window. Sign in there as you normally would, then close the window.\n`);
+  process.stdout.write(`Opening ${shownUrl(url)} in a browser window. Sign in there as you normally would, then close the window.\n`);
   process.stdout.write(`The login is saved for "${name}" in ${loginPath(name)}, outside your project, readable only by you.\n`);
   try {
     const r = await signIn(url, name);
@@ -228,6 +231,7 @@ async function loginCommandLine(): Promise<number> {
     process.stdout.write(`  Takes start signed in with it when their target has "login": "${name}".\n`);
     return 0;
   } catch (e) {
+    if (e instanceof NoScreen) return fail(`✗ take login: signing in needs a window you can see, and this computer has no screen. To fix it, run "${loginCommand(url, name)}" on a computer with a screen, then copy ~/.take/logins/${name}.json from there to ${loginPath(name)} on this one`);
     return fail(`✗ take login: ${(e as Error).message}`);
   }
 }
@@ -268,9 +272,14 @@ async function composeCommand(): Promise<number> {
 async function checkCommand(): Promise<number> {
   if (!file) return fail('take check: give a video, e.g. take check takes/create-project/out/create-project.mp4');
   if (!existsSync(file)) return fail(`take check: ${file} not found`);
+  const problem = ffmpegProblem();
+  if (problem) return fail(`✗ take check: ${problem}`);
   const loop = !opts['no-loop'];
   const report = check(file, { loop });
-  const sheet = await saveCheck(report, file, { loop });
+  const phone = phoneVideoBeside(file, report);
+  if (phone) report.findings.push(...checkPhone(phone));
+  report.ok = report.findings.every((f) => f.status !== 'fail');
+  const sheet = await saveCheck(report, file, { loop, phone: phone && phoneSheet(phone) });
   process.stdout.write(formatCheckReport(report) + `Contact sheet: ${sheet}\n`);
   return report.ok ? 0 : 1;
 }
@@ -300,6 +309,7 @@ async function probeCommand(): Promise<number> {
   process.stdout.write(`Probing "${take.title}"…\n`);
   const r = await probe(take, out, { headed, speed: slow ? 1 : undefined });
   if (r.visibleWindow) process.stdout.write(`⚠ ${VISIBLE_NOTE}\n`);
+  for (const note of r.notes ?? []) process.stdout.write(`⚠ ${note}\n`);
   if (!r.shots.length) return fail(`✗ ${r.error}`);
   const outlineOf = (s: ProbeShot, intro: string) => `${intro} (${path.relative(process.cwd(), path.join(out, s.outline))}):\n${readFileSync(path.join(out, s.outline), 'utf8').trimEnd()}\n`;
   if (r.shots[0].error) process.stdout.write(`✗ before step 1: ${r.shots[0].error}\n${outlineOf(r.shots[0], 'What the page had')}`);

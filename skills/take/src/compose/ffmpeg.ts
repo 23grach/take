@@ -1,12 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { Appearance } from '../take/format.ts';
-import { mediaTool } from '../media-tools.ts';
+import { mediaTool, toolProblem } from '../media-tools.ts';
 
 const NO_FFMPEG = "ffmpeg isn't installed (or isn't on the PATH). Run take doctor to see how to install it.";
 
 export function ffmpegProblem(): string | undefined {
-  const r = spawnSync(mediaTool('ffmpeg'), ['-hide_banner', '-version'], { stdio: 'ignore' });
-  return r.error ? NO_FFMPEG : undefined;
+  return toolProblem('ffmpeg') ?? toolProblem('ffprobe');
 }
 
 export function pageAppearance(frame: string): Appearance {

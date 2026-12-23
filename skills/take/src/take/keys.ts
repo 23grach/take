@@ -28,3 +28,8 @@ export function keyProblem(key: string): string | undefined {
   }
   return undefined;
 }
+
+export function phoneKeyProblem(key: string): string | undefined {
+  if ([...key].length === 1 || ['Enter', 'Backspace', 'Space'].includes(key)) return undefined;
+  return `an iPhone's keyboard has no ${key} key, only characters, Enter, Backspace and Space. To move to another field, tap it ("click"); to clear a field, press Backspace once for each character; to close something, tap its close button or the page beside it`;
+}

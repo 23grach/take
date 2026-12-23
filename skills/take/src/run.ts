@@ -2,7 +2,7 @@ import { VISIBLE_NOTE } from './drivers/web/browser.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readyTake } from './take/load.ts';
-import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record, stagingDir } from './drivers/web/record.ts';
+import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record, refuseWhileRecording, stagingDir } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
@@ -12,6 +12,8 @@ import { stageLayout } from './compose/stage-layout.ts';
 import type { EventLog } from './drivers/web/events.ts';
 import { check, type Report } from './check/check.ts';
 import { saveCheck } from './check/contact.ts';
+import { checkOpening } from './check/opening.ts';
+import { capturedFrame, checkPhone, phoneSheet } from './check/phone.ts';
 import { captureDir, probeDir, videoFile } from './take-files.ts';
 import { compareWithRehearsal, STEP_LIMIT } from './check/rehearsal.ts';
 import { addressWarning, shownAddress } from './take/address.ts';
@@ -68,6 +70,7 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
     return `${s.toFixed(1)} s`;
   };
 
+  refuseWhileRecording(capture);
   const failedScreen = path.join(dir, 'failed');
   fs.rmSync(failedScreen, { recursive: true, force: true });
   const options = { capture, out: video, theme: take.theme, appearance: take.target.appearance, address: shownAddress(take.target) };
@@ -142,7 +145,12 @@ async function runRecorded(file: string, { mode = 'studio', theme, out, headed =
       detail: covered.length ? `the cursor covers words at ${when}: look at them on the contact sheet` : 'the cursor stays off the words',
     });
   }
-  const sheet = await saveCheck(report, video, { loop, rehearsal: matches?.filter((m) => m.differs > STEP_LIMIT) });
+  const captured = capturedFrame(capture, recorded.capture.frames);
+  report.findings.push(checkOpening(recorded.events, captured));
+  const phone = recorded.events.device === 'phone' ? { video, log: recorded.events, themeName: options.theme, captured } : undefined;
+  if (phone) report.findings.push(...checkPhone(phone));
+  report.ok = report.findings.every((f) => f.status !== 'fail');
+  const sheet = await saveCheck(report, video, { loop, rehearsal: matches?.filter((m) => m.differs > STEP_LIMIT), phone: phone && phoneSheet(phone) });
   log(`✓ checked   in ${lap()}`);
 
   const script = recorded && timeline(take, recorded.events.steps, recorded.events.frames, { fps: recorded.events.fps, loopFrames: composed.frames - recorded.events.frames });

@@ -15,17 +15,20 @@ https://github.com/user-attachments/assets/6abd1ecb-aa6e-4b67-bc14-46f586841005
 - **Light and dark.** Matching your site, or your pick.
 - **Seamless loop.** The video ends by fading back into its first frame.
 - **Easy to change.** "Type slower", "no loop", "show the result longer", "the app changed, record it again". Ask in chat; the scenario stays in your project.
-- **Always up to date.** Before each recording, Take checks GitHub for a newer version and updates itself. The recording in progress keeps the version it started with. The Cursor plugin can't update itself, so Take tells you when a new version is out. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
+- **Always up to date.** When you record, Take checks GitHub for a newer version. If there is one, it updates itself after the recording. The Cursor plugin and a copy you made by hand can't update themselves, so Take tells you when a new version is out and what to do. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 - Videos on the page record at their true speed.
-- Cookie banners and welcome pop-ups are closed before filming. A video ad can be skipped so the recording starts on the real video.
+- Your agent closes cookie banners and welcome pop-ups before filming starts, so the video opens on your page. A video ad can be skipped so the recording starts on the real video.
+- **Checked before you see it.** Every video is compared with the rehearsal and with what was recorded. If something is off, the report names the moment.
 
 ## Install
 
-You need **macOS or Linux** and **[Node.js](https://nodejs.org) 24 or newer**. Take uses your **Google Chrome** and your **ffmpeg** if you have them, so the first use downloads almost nothing. Without them, it downloads Chromium (about 200 MB) and ffmpeg (about 45 MB) once. If anything else is missing, it tells you what to install.
+You need **macOS or Linux** and **[Node.js](https://nodejs.org) 24 or newer**. Take uses your **Google Chrome** and your **ffmpeg** if you have them, so the first use downloads almost nothing. Without them, it downloads Chromium (about 200 MB) and ffmpeg (about 45 MB) once. It also downloads its own ffmpeg when yours is older than 5.1 or can't make H.264 video. If anything else is missing, it tells you what to install.
 
 ```bash
 npx skills add 23grach/take
 ```
+
+This adds Take to the project you are in. Add `-g` to have it in every project.
 
 ### Claude Code
 
@@ -41,7 +44,7 @@ claude plugin install take@take
 
 Or, inside a Claude Code session: `/plugin install take --marketplace 23grach/take`. This works the same in the terminal, the Claude desktop app's Code tab and the IDE extensions.
 
-Before a recording, Take runs the update itself. You can still update by hand:
+After a recording, Take runs the update itself. This needs the `claude` command: with only the desktop app, Take tells you how to get it. You can still update by hand:
 
 ```bash
 claude plugin update take@take
@@ -51,7 +54,7 @@ claude plugin update take@take
 
 Open **Customize** in the sidebar, add a plugin **From GitHub Repository**, paste `https://github.com/23grach/take`, and install **Take**.
 
-Or copy the folder [`skills/take`](skills/take) (`SKILL.md` and `references/`) to where your agent looks for skills (for example `~/.agents/skills/take`).
+Or copy the whole folder [`skills/take`](skills/take) to where your agent looks for skills (for example `~/.agents/skills/take`).
 
 ## How to use
 
@@ -75,6 +78,12 @@ For each video you can choose:
 Videos are 60 fps. A take with no clicks, hovers, drags, scrolls or typing shows no cursor.
 
 To film a signed-in app, Take opens a browser window where you sign in yourself, then remembers that login for later videos. Take never sees or types your password.
+
+## What it can't film
+
+Take films one page. A list of choices, a calendar, a file, print or confirm window that the browser draws itself isn't part of the page, and neither is a second tab. If a step opens one, Take stops and says what to do instead. Menus and dialogs your app draws are fine.
+
+If the app throws an error but goes on working, Take records it and tells you. If the app ends on an error screen or an empty page, Take stops.
 
 ## How it works
 

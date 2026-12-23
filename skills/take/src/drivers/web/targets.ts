@@ -1,8 +1,8 @@
-import type { Locator, Page } from 'playwright';
+import type { Frame, Locator, Page } from 'playwright';
 import type { Condition, Target } from '../../take/format.ts';
 import { installCssHandles } from './css-handle.ts';
 
-export function locate(page: Page, t: Target): Locator {
+export function locate(page: Page | Frame, t: Target): Locator {
   if ('role' in t) return page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name: t.name, exact: t.exact });
   if ('label' in t) return page.getByLabel(t.label, { exact: t.exact });
   if ('text' in t) return page.getByText(t.text, { exact: t.exact });
@@ -24,10 +24,43 @@ export function describeCondition(c: Condition): string {
   return `${describe(c.hidden)} to go away`;
 }
 
+const ANSWER_MS = 300;
+
+const answered = <T>(ask: Promise<T>, otherwise: T) =>
+  Promise.race([ask.catch(() => otherwise), new Promise<T>((r) => setTimeout(() => r(otherwise), ANSWER_MS))]);
+
+export const openedFrames = (page: Page) => page.frames().filter((frame) => frame.url());
+
+export async function shownFrames(page: Page): Promise<Frame[]> {
+  const shown = async (frame: Frame) => {
+    const holder = await frame.frameElement();
+    const box = (await holder.isVisible()) ? await holder.boundingBox() : null;
+    return !!box && box.width > 1 && box.height > 1;
+  };
+  const inside = openedFrames(page).filter((f) => f !== page.mainFrame());
+  const seen = await Promise.all(inside.map((frame) => answered(shown(frame), false)));
+  return inside.filter((_, i) => seen[i]);
+}
+
+interface Matches {
+  loc: Locator;
+  here: number;
+  total: number;
+}
+
+export async function matches(page: Page, t: Target, whenSilent = 0): Promise<Matches> {
+  const visible = (where: Page | Frame) => locate(where, t).filter({ visible: true });
+  const loc = visible(page);
+  const here = await loc.count();
+  if (here || page.frames().length === 1) return { loc, here, total: here };
+  const inside = await Promise.all((await shownFrames(page)).map(async (frame) => ({ loc: visible(frame), here: await answered(visible(frame).count().catch(() => 0), whenSilent) })));
+  const found = inside.filter((m) => m.here > 0);
+  return { ...(found[0] ?? { loc, here }), total: found.reduce((sum, m) => sum + m.here, 0) };
+}
+
 export async function holds(page: Page, c: Condition): Promise<boolean> {
-  if ('text' in c) return (await page.getByText(c.text).filter({ visible: true }).count()) > 0;
-  if ('visible' in c) return (await locate(page, c.visible).filter({ visible: true }).count()) > 0;
-  return (await locate(page, c.hidden).filter({ visible: true }).count()) === 0;
+  if ('hidden' in c) return (await matches(page, c.hidden, 1)).total === 0;
+  return (await matches(page, 'text' in c ? { text: c.text } : c.visible)).total > 0;
 }
 
 export async function describeMatches(page: Page, loc: Locator, n: number, [top, bottom]: [number, number]): Promise<string[]> {

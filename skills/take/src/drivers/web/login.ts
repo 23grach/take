@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
 import { launchBrowser } from '../../browser-binary.ts';
+import { isLocalUrl, shownUrl } from '../../take/address.ts';
 import { applyHarden, chromeUserAgent, hardenClientHints, hardenLaunchOptions } from './harden.ts';
 
 export type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
@@ -70,6 +71,7 @@ export async function signIn(
     const context = await browser.newContext({
       viewport: null,
       locale: 'en-US',
+      ignoreHTTPSErrors: isLocalUrl(url),
       userAgent,
       ...(previous ? { storageState: previous.state } : {}),
     });
@@ -106,7 +108,7 @@ export async function signIn(
     clearInterval(timer);
     await saving;
     if (browser.isConnected()) await context.storageState({ indexedDB: true }).then(keep).catch(() => quickSave());
-    if (!last) throw new Error(`the browser closed before anything was saved; run take login ${url} again`);
+    if (!last) throw new Error(`the browser closed before anything was saved; run take login ${shownUrl(url)} again`);
     const sites = [...new Set(last.cookies.map((c) => c.domain.replace(/^\./, '').replace(/^www\./, '')))].sort();
     return { file: loginPath(name), cookies: last.cookies.length, sites };
   } finally {

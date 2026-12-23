@@ -4,7 +4,7 @@ import type { Frame } from '../take/format.ts';
 import type { GlassLook } from './glass.ts';
 import { phoneLayout, plainPhoneLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
 import { PHONE, PLAIN_PHONE_SCALE } from '../take/phone-geometry.ts';
-import { focusLayout, layout, type Layout, type Theme } from './stage.ts';
+import { focusLayout, layout, windowProblem, type Layout, type Theme } from './stage.ts';
 import { focusLook, phoneLook } from './themes.ts';
 
 interface StageSize {
@@ -35,6 +35,8 @@ export function stageLayout(log: Pick<EventLog, 'device' | 'viewport' | 'focus' 
     const { size, output } = theme.stage;
     return { size, output, scale: output[0] / size[0], phone, glass, phoneDir, frame, box: phoneLayout(theme, phone, log.viewport) };
   }
+  const problem = windowProblem(theme, log.viewport);
+  if (problem) throw new Error(problem);
   const { size, output } = theme.stage;
   return { size, output, scale: output[0] / size[0], box: layout(theme, log.viewport) };
 }

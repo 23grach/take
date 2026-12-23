@@ -6,7 +6,6 @@ export interface SafariBar {
   folded: boolean;
   scrollY: number;
   driven: boolean;
-  ended: boolean;
   slide: { from: number; to: number; at: number; n: number } | null;
 }
 
@@ -16,23 +15,24 @@ interface SafariFrame {
   scrollHeight: number;
   touching: boolean;
   swiping: boolean;
+  loading: boolean;
 }
 
-export const SAFARI_BAR_OPEN: SafariBar = { fold: 0, folded: false, scrollY: 0, driven: false, ended: false, slide: null };
+export const SAFARI_BAR_OPEN: SafariBar = { fold: 0, folded: false, scrollY: 0, driven: false, slide: null };
 
 export function nextSafariBar(bar: SafariBar, now: SafariFrame): SafariBar {
   const { follow, unfold, commit, settle, spring } = PHONE.fold;
-  const dy = now.scrollY - bar.scrollY;
+  const atEnd = now.scrollY + safariInnerHeight(bar.fold) >= now.scrollHeight - 1;
+  const moved = now.scrollY - bar.scrollY;
+  const dy = atEnd ? Math.max(0, moved) : moved;
   const driven = now.touching || now.swiping || (bar.driven && dy !== 0);
-  const atEnd = now.scrollY > 0 && now.scrollY + safariInnerHeight(bar.fold) >= now.scrollHeight - 2;
-  const ended = atEnd || (bar.ended && dy >= 0);
   let { fold, folded, slide } = bar;
   const settleTo = (to: boolean, ms = settle) => {
     folded = to;
     slide = { from: fold, to: +to, at: now.frame, n: frames(ms) };
   };
   const against = (s: NonNullable<SafariBar['slide']>) => Math.sign(dy) !== Math.sign(s.to - s.from);
-  if (ended) {
+  if (now.loading) {
     if (folded || (fold > 0 && !slide)) settleTo(false);
   } else if (driven && dy && (!slide || against(slide))) {
     slide = null;
@@ -45,7 +45,7 @@ export function nextSafariBar(bar: SafariBar, now: SafariFrame): SafariBar {
     fold = t >= 1 ? slide.to : slide.from + (slide.to - slide.from) * easeOut(t);
     if (t >= 1) slide = null;
   }
-  return { fold, folded, scrollY: now.scrollY, driven, ended, slide };
+  return { fold, folded, scrollY: now.scrollY, driven, slide };
 }
 
 export const safariInnerHeight = (fold: number) => Math.round(PHONE.innerHeight.open + (PHONE.innerHeight.folded - PHONE.innerHeight.open) * fold);

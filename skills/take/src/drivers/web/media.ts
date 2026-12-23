@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import type { Box } from './events.ts';
+import { openedFrames } from './targets.ts';
 
 const SEEK_MS = 3000;
 
@@ -145,7 +146,7 @@ export async function stepMedia(page: Page, ms: number): Promise<{ boxes: Box[];
   const main = page.mainFrame();
   const none = { shown: [] as Box[], played: [] as Played[] };
   const stepped = await Promise.all(
-    page.frames().map((f) => {
+    openedFrames(page).map((f) => {
       const step = f.evaluate((ms) => (globalThis as unknown as { __takeMedia?: (ms: number) => Promise<typeof none> }).__takeMedia?.(ms), ms).then((r) => r ?? none, () => none);
       const limited = Promise.race([step, new Promise<typeof none>((r) => setTimeout(() => r(none), SEEK_MS))]);
       return f === main ? limited : limited.then((r) => ({ shown: [], played: r.played }));

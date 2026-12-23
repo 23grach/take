@@ -1,14 +1,10 @@
 #!/usr/bin/env node
+import './node-check.js';
 import { createRequire } from 'node:module';
 import { setPriority } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const major = Number(process.versions.node.split('.')[0]);
 const home = fileURLToPath(new URL('..', import.meta.url));
-if (major < 24) {
-  process.stderr.write(`✗ Take needs Node 24 or newer; this is Node ${process.versions.node}. Install the current LTS from https://nodejs.org, then run take doctor.\n`);
-  process.exit(1);
-}
 let installed = true;
 try {
   createRequire(import.meta.url).resolve('playwright/package.json');

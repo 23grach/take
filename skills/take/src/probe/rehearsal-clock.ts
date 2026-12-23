@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { Clock } from '../drivers/web/clock.ts';
-import { freezePage, stepAnimations } from '../drivers/web/capture.ts';
+import { freezePage, runClock, stepAnimations } from '../drivers/web/capture.ts';
 
 export interface Rehearsal {
   clock(): Clock;
@@ -18,7 +18,7 @@ export async function rehearsePage(page: Page, speed: number, fps = 60): Promise
   let due = 0;
   const advance = async (ms: number) => {
     await stepAnimations(page, ms, true);
-    await page.clock.runFor(ms);
+    await runClock(page, ms);
     const wait = due - performance.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     due = Math.max(due, performance.now()) + ms / speed;

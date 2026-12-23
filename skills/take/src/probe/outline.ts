@@ -1,8 +1,10 @@
 import type { Page } from 'playwright';
 import { installCssHandles } from '../drivers/web/css-handle.ts';
+import { shownFrames } from '../drivers/web/targets.ts';
 
 const SHORT_LENGTH = 60;
 const LONG_OUTLINE = 20000;
+const EMBEDDED_MS = 1000;
 
 const DISSOLVED_UNNAMED = new Set([
   'generic', 'list', 'listitem', 'paragraph', 'group', 'region', 'article', 'figure', 'table', 'rowgroup', 'row', 'cell',
@@ -197,8 +199,18 @@ export async function pageOutline(page: Page): Promise<string> {
     short.outline +
     '\n' +
     (short.leftOut ? `\n# Long page: only what is on screen is listed, plus every heading (${short.leftOut} more lines off screen). A step that scrolls lists what is on screen after it.\n` : '') +
-    (await targetHandles(page, tree))
+    (await targetHandles(page, tree)) +
+    (await embeddedOutlines(page))
   );
+}
+
+async function embeddedOutlines(page: Page): Promise<string> {
+  const outlines = (await shownFrames(page)).map(async (frame) => {
+    const { outline } = shortOutline(await frame.locator('body').ariaSnapshot({ timeout: EMBEDDED_MS }).catch(() => ''));
+    if (!outline || outline.length > LONG_OUTLINE) return '';
+    return `\n# Inside a page embedded from ${new URL(frame.url(), page.url()).hostname || 'this site'} (target these the same way):\n${outline}\n`;
+  });
+  return (await Promise.all(outlines)).join('');
 }
 
 export async function targetHandles(page: Page, outline: string): Promise<string> {

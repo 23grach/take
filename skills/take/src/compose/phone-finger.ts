@@ -1,5 +1,6 @@
 import type { Event, EventLog } from '../drivers/web/events.ts';
 import { ease, easeOut } from '../drivers/web/pacing.ts';
+import { pageLiftAt } from './phone-keyboard.ts';
 import type { PhoneTheme } from './phone.ts';
 
 interface Finger {
@@ -29,7 +30,7 @@ export function fingerAt(log: EventLog, finger: PhoneTheme['finger'], f: number)
       const r = (f - upFrame + 1) / lift;
       c = { x: up.x, y: up.y, opacity: 1 - ease(r), scale: 1 + (liftTo - 1) * easeOut(r) };
     }
-    if (c && c.opacity > 0 && (!strongest || c.opacity > strongest.opacity)) strongest = c;
+    if (c && c.opacity > 0 && (!strongest || c.opacity > strongest.opacity)) strongest = { ...c, y: c.y - pageLiftAt(log, down.frame) };
   }
   return strongest;
 }

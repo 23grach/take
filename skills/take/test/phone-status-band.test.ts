@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch } from '../src/drivers/web/browser.ts';
 import { loadTheme } from '../src/compose/themes.ts';
-import { bandAt, nextInk, pageTops, type Ink } from '../src/compose/phone-status-band.ts';
+import { bandAt, everyFrame, nextInk, type Ink } from '../src/compose/phone-status-band.ts';
 import { edgeLayers } from '../src/compose/phone-stage.ts';
 import { pageTop } from '../src/drivers/web/page-top.ts';
 import { pageTopAt, WHITE } from './phone-fixtures.ts';
@@ -20,39 +20,53 @@ test('the status bar ink switches only on a clear change of shade, and fades ove
   assert.deepEqual(inkSeries([0.1]), [{ dark: true, amount: 1 }]);
 });
 
-test('at rest the status bar takes the colour of the top of the page', () => {
-  const tops = [pageTopAt(0), pageTopAt(0, { color: 'rgb(16 16 20 / 1)' })];
-  assert.deepEqual(bandAt(tops, 0), { pieces: [{ top: 0, height: 62, color: WHITE }] });
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 62, color: 'rgb(16 16 20 / 1)' }] });
+const white = (n: number) => Array.from({ length: n }, () => WHITE);
+
+test('at rest the status bar takes the colour of the page', () => {
+  const tops = [pageTopAt(0), pageTopAt(0)];
+  assert.deepEqual(bandAt(tops, [WHITE, 'rgb(16 16 20)'], 0), { pieces: [{ top: 0, height: 62, color: WHITE }] });
+  assert.deepEqual(bandAt(tops, [WHITE, 'rgb(16 16 20)'], 1), { pieces: [{ top: 0, height: 62, color: 'rgb(16 16 20)' }] });
 });
 
 test('content that has scrolled up past the page shows behind the status bar, taken from the nearest earlier frame it was on screen', () => {
-  const tops = pageTops([[0, pageTopAt(0, { color: 'rgb(1 2 3 / 1)' })], [1, pageTopAt(30)], [2, pageTopAt(100)], [4, pageTopAt(1000)]], 5);
-  assert.deepEqual(bandAt(tops, 1), { pieces: [{ top: 0, height: 32, color: 'rgb(1 2 3 / 1)' }, { top: 32, height: 30, frame: 0, row: 0 }] });
-  assert.deepEqual(bandAt(tops, 3), { pieces: [{ top: 0, height: 62, frame: 1, row: 8 }] }, 'still the same rows once the page stops');
-  assert.deepEqual(bandAt(tops, 4).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows never on screen take the colour at the top of the page');
-  assert.deepEqual(bandAt([pageTopAt(200), pageTopAt(0, { scrollHeight: 2300 }), pageTopAt(200, { scrollHeight: 2300 })], 2).pieces, [{ top: 0, height: 62, frame: 1, row: 138 }], 'frames from before the page grew or shrank are never used');
+  const tops = everyFrame([[0, pageTopAt(0)], [1, pageTopAt(30)], [2, pageTopAt(100)], [4, pageTopAt(1000)]], 5);
+  assert.deepEqual(bandAt(tops, white(5), 1), { pieces: [{ top: 0, height: 32, color: WHITE }, { top: 32, height: 30, frame: 0, row: 0 }] });
+  assert.deepEqual(bandAt(tops, white(5), 3), { pieces: [{ top: 0, height: 62, frame: 1, row: 8 }] }, 'still the same rows once the page stops');
+  assert.deepEqual(bandAt(tops, white(5), 4).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows never on screen take the page colour');
 });
 
-test('a header pinned to the top fills the status band flat with its colour, whatever scrolls behind it', () => {
-  const header = 'rgb(24 24 29 / 1)';
-  const tops = [pageTopAt(0), pageTopAt(200), pageTopAt(200, { cover: header, depth: 56 })];
-  assert.deepEqual(bandAt(tops, 2), { pieces: [{ top: 0, height: 62, color: header }] });
-  assert.deepEqual(bandAt([pageTopAt(0, { cover: header, depth: 60 }), pageTopAt(30)], 1).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows filmed under a pinned header are never reused');
+test('rows above the page keep showing when the page grows, and move with what was added above them', () => {
+  const longer = [pageTopAt(100), pageTopAt(200), pageTopAt(200, { scrollHeight: 2300 })];
+  assert.deepEqual(bandAt(longer, white(3), 2).pieces, bandAt(longer, white(3), 1).pieces);
+  const pushed = [pageTopAt(100), pageTopAt(200), pageTopAt(500, { content: 200 })];
+  assert.deepEqual(bandAt(pushed, white(3), 2).pieces, bandAt(pushed, white(3), 1).pieces);
 });
 
-test('a see-through or blurred header shows flat in the status band: its colour over the page\'s, as in Safari', async () => {
+test('rows filmed under a pinned header, on another page or over another page colour are never reused', () => {
+  const flat = [{ top: 0, height: 62, color: WHITE }];
+  const at = [{ top: 0, height: 32, color: WHITE }];
+  assert.deepEqual(bandAt([pageTopAt(0, { depth: 62 }), pageTopAt(30)], white(2), 1).pieces, flat);
+  assert.deepEqual(bandAt([pageTopAt(100), pageTopAt(200, { page: 2 })], white(2), 1).pieces, flat);
+  assert.deepEqual(bandAt([pageTopAt(0), pageTopAt(30)], ['rgb(0 0 0)', WHITE], 1).pieces.slice(0, 1), [{ ...at[0], height: 62 }]);
+});
+
+test('the page says how far its content moved and how deep the bars over it reach', async () => {
   const { browser, context } = await launch({ viewport: { width: 402, height: 812 }, device: 'phone' });
   try {
     const page = await context.newPage();
-    const top = async (header: string, body = '') => {
-      await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0; ${body} } header { position: fixed; top: 0; left: 0; right: 0; height: 56px; ${header} }</style><p style="height: 3000px; background: repeating-linear-gradient(#000 0 20px, #f00 20px 40px)"></p><header></header>`);
-      return (await page.evaluate(pageTop)).cover;
-    };
-    assert.equal(await top('background: rgb(31 111 235)'), 'rgb(31 111 235 / 1)');
-    assert.equal(await top('background: rgb(31 111 235 / 0.5)'), 'rgb(143 183 245 / 1)');
-    assert.equal(await top('background: rgb(255 255 255 / 0.6); backdrop-filter: blur(20px)'), 'rgb(255 255 255 / 1)');
-    assert.equal(await top('background: rgb(255 0 0 / 0.5)', 'background: rgb(0, 0, 0)'), 'rgb(128 0 0 / 1)');
+    const read = (newPage = 1) => page.evaluate(pageTop, newPage);
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0 } p { height: 100px; margin: 0 } header { position: fixed; top: 0; left: 0; right: 0; height: 56px; background: red }</style><div id="list">' + '<p>row</p>'.repeat(40) + '</div>');
+    assert.deepEqual(await read(), { page: 1, scrollY: 0, scrollHeight: 4000, content: 0, depth: 0 });
+    await page.evaluate(() => scrollTo(0, 1000));
+    assert.equal((await read()).content, 1000);
+    await page.evaluate(() => {
+      document.getElementById('list')!.insertAdjacentHTML('afterbegin', '<p>new</p><p>new</p>');
+      scrollTo(0, 1200);
+    });
+    const pushed = await read(9);
+    assert.deepEqual([pushed.page, pushed.scrollY, pushed.content], [1, 1200, 1000], 'two rows added above move the rows, not the picture');
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<header></header>'));
+    assert.equal((await read()).depth, 56);
   } finally {
     await browser.close();
   }
@@ -63,11 +77,4 @@ test('content scrolled under the clock is blurred like Safari: fully down to 14 
   for (const y of [0, 7, 14]) assert.ok(Math.abs(blur(y) - 4.6) < 0.05, `${y} pt: ${blur(y)}`);
   for (const [y, safari] of [[22, 3.6], [30, 2.4], [36, 1.4], [40, 0.8]]) assert.ok(Math.abs(blur(y) - safari) < 0.45, `${y} pt: ${blur(y)} vs Safari's ${safari}`);
   assert.equal(blur(46), 0);
-});
-
-test('content scrolling inside a box rather than the page leaves the status bar its colour', () => {
-  const inside = 'rgb(9 9 9 / 1)';
-  const tops = [pageTopAt(0), pageTopAt(300), pageTopAt(300, { inner: 40, color: inside }), pageTopAt(0, { inner: 80 })];
-  assert.deepEqual(bandAt(tops, 2).pieces, [{ top: 0, height: 62, color: inside }]);
-  assert.deepEqual(bandAt(tops, 3).pieces, [{ top: 0, height: 62, color: WHITE }]);
 });

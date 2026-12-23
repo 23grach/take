@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULTS, type Frame, type Take } from '../take/format.ts';
 import { PLAIN_PHONE_SCALE, phonePage } from '../take/phone-geometry.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
-import { themeFor, type Theme } from './stage.ts';
+import { themeFor, windowProblem, type Theme } from './stage.ts';
 import type { PhoneTheme } from './phone.ts';
 import type { GlassLook } from './glass.ts';
 
@@ -38,6 +38,11 @@ export function phoneLook(name: string): { phone: PhoneTheme; glass: GlassLook; 
   const own = loadTheme(name);
   const { theme, dir } = own.theme.phone && own.theme.glass ? own : loadTheme(DEFAULTS.theme);
   return { phone: theme.phone!, glass: theme.glass!, dir, frame: own.theme.frame };
+}
+
+export function narrowProblem({ theme, target }: Take): string | undefined {
+  if (target.device === 'phone' || target.focus) return undefined;
+  return windowProblem(loadTheme(theme).theme, target.viewport);
 }
 
 export function lookedAs(take: Take, name = take.theme): Take {

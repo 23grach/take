@@ -3,14 +3,14 @@ import { botCheck, botCheckMessage } from './bot-check.ts';
 import type { Box, StepLog } from './events.ts';
 import { roundedBox } from './geometry.ts';
 import { PACING, frames, typingSchedule } from './pacing.ts';
-import { focusedField } from './phone-follow.ts';
+import { fieldInFocus } from './phone-field.ts';
 import { idle, keyboardUp, limit, since, tick, wait, type PerformState } from './perform-state.ts';
 import { clickAt, moveTo } from './pointer.ts';
 import { selectText } from './select.ts';
 import { noteCover, park } from './surface.ts';
 import { boxOf, click, drag, find, inView, toMiddle, travel } from './reach-target.ts';
 import { scroll } from './scroll.ts';
-import { describe, describeCondition, holds, locate } from './targets.ts';
+import { describe, describeCondition, holds, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 export function asPressed(key: string): string {
@@ -46,7 +46,7 @@ async function until(s: PerformState, c: Condition, timeout: number): Promise<Bo
     await idle(s);
   }
   if ('visible' in c) {
-    const b = await locate(s.page, c.visible).filter({ visible: true }).first().boundingBox();
+    const b = await (await matches(s.page, c.visible)).loc.first().boundingBox();
     if (b) return roundedBox(b);
   }
 }
@@ -54,9 +54,9 @@ async function until(s: PerformState, c: Condition, timeout: number): Promise<Bo
 async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, log: StepLog, length: number | undefined) {
   const { page, clock } = s;
   if (step.target) log.target = await click(s, await find(s, step.target), step.target);
-  if (s.phone && s.watch) await keyboardUp(s, step.target);
+  if (s.phone) await keyboardUp(s, s.phone, step.target);
   if (step.target) await wait(s, PACING.settle);
-  if ((await page.evaluate(focusedField).catch(() => null)) === null)
+  if ((await fieldInFocus(page).catch(() => null)) === null)
     log.note = 'no text field had focus when typing started, so the keys went to the page itself (an app may take them as shortcuts): check the picture, and click or open the field first';
   const f0 = clock.frame;
   const chars = [...step.text].length;
@@ -117,6 +117,7 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       await typeText(s, step, log, length);
       break;
     case 'press':
+      if (s.phone) await keyboardUp(s, s.phone, undefined);
       s.events.push({ frame: s.clock.frame, type: 'key', key: step.key });
       await s.page.keyboard.press(asPressed(step.key)).catch((e: Error) => {
         const unknown = /Unknown key: "([^"]*)"/.exec(e.message)?.[1];

@@ -15,6 +15,7 @@ import { validateTake } from '../src/take/format.ts';
 import { PHONE } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
 import { mediaTool } from '../src/media-tools.ts';
+import { servePage } from './fixtures.ts';
 import { phoneTake } from './phone-fixtures.ts';
 
 const { theme } = loadTheme();
@@ -91,11 +92,27 @@ test('the finger shows only around a touch: it comes down, follows the touch, an
   assert.equal(fingerAt({ ...log, noCursor: true }, look.finger, 26), null);
 });
 
+test('the finger stays where it touched the glass while the keyboard slides and the page moves under it', () => {
+  const frames = 120;
+  const up = (lift: number, atOnce = false) => ({ keys: 'text', lift, atOnce });
+  const events: Event[] = [
+    { frame: 20, type: 'down', x: 200, y: 500 },
+    { frame: 27, type: 'up', x: 200, y: 500 },
+    { frame: 80, type: 'down', x: 200, y: 580 },
+    { frame: 87, type: 'up', x: 200, y: 580 },
+  ];
+  const log = { device: 'phone', frames, pointer: Array.from({ length: frames }, (_, f) => [200, f < 50 ? 500 : 580]), events, keyboard: [[28, up(300)], [88, up(30, true)], [88, null]] } as unknown as EventLog;
+  const heights = (from: number, to: number) => new Set(Array.from({ length: to - from }, (_, i) => fingerAt(log, look.finger, from + i)).flatMap((finger) => (finger ? [finger.y] : [])));
+  assert.deepEqual([...heights(0, 60)], [500], 'the page glides up after a tap on a field');
+  assert.deepEqual([...heights(60, 120)], [280], 'the keyboard closes after a tap on a button');
+});
+
 test('the phone sits in the middle of the stage with the page filling its screen from 62 pt down, as in Safari', () => {
   const box = phoneLayout(theme, look, [402, 812]);
   const [W, H] = theme.stage.size;
-  assert.ok(Math.abs(box.left * 2 + box.width - W) <= 1 && Math.abs(box.top * 2 + box.height - H) <= 1);
-  assert.ok(Math.abs(box.top - theme.stage.padding) <= 1);
+  assert.ok(Math.abs(box.left * 2 + box.width - W) <= 3 && Math.abs(box.top * 2 + box.height - H) <= 3);
+  assert.ok(Math.abs(box.top - theme.stage.padding) <= 1.5);
+  for (const at of [box.screenLeft, box.screenTop]) assert.equal((at * theme.stage.output[0]) % W, 0, `the screen starts ${(at * theme.stage.output[0]) / W} pixels in`);
   assert.ok(Math.abs(box.pageTop - 62) < 0.5, `page starts ${box.pageTop} pt down`);
   assert.ok(Math.abs(box.contentTop - box.screenTop - 62 * box.k) < 0.5);
   assert.ok(Math.abs((box.k * 4) / 3 - 1.38) < 0.02, `${box.k} stage px per point`);
@@ -148,10 +165,11 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
     assert.ok(glide.length > 5, 'the content glides on after the finger lifts');
   }
   const tops = events.tops!.map(([, t]) => t);
-  assert.deepEqual([tops[0].cover, tops[0].depth, tops[0].color], [null, 0, 'rgb(255 255 255 / 1)'], 'at rest the top of the page is its white header');
+  const edges = events.edges!.map(([, e]) => e);
+  assert.deepEqual([edges[0].top, tops[0].depth, edges[0].page], [null, 0, 'rgb(246 245 242)'], 'at rest the top of the screen is the page behind the header, not the header');
   assert.ok(Math.max(...tops.map((t) => t.scrollY)) >= 250 && tops.some((t) => t.scrollY === 0 && t !== tops[0]), 'the page scrolls down and back up');
-  const backdrop = tops.find((t) => t.depth === 812);
-  assert.ok(backdrop?.cover && backdrop.cover !== 'rgb(255 255 255 / 1)' && backdrop.cover.endsWith('/ 1)'), `the dialog's see-through backdrop covers the whole page and shows flat over it: ${backdrop?.cover}`);
+  const dimmed = edges.find((e) => e.top !== null);
+  assert.ok(dimmed && dimmed.top !== 'rgb(255 255 255)' && dimmed.top === dimmed.bottom, `the dialog's see-through backdrop colours both strips, flat over the page: ${JSON.stringify(dimmed)}`);
   const typed = events.events.filter((e) => e.type === 'key').map((e) => (e.type === 'key' ? e.key : ''));
   assert.deepEqual(typed, ['A', 'b']);
   const video = path.join(tmp, 'phone.mp4');
@@ -159,6 +177,27 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   assert.deepEqual(c.size, [2560, 1440]);
   const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
   assert.match(probe, /^2560,1440/);
+});
+
+test('the Safari bar in the video shows what the recording knows: the host the app runs on, history for the back button, a public site on plain http', async () => {
+  const out = path.join(tmp, 'bar-capture');
+  const { events } = await record(phoneTake(app.url, [{ do: 'hold', ms: 100 }]), { mode: 'studio', out });
+  const { k, screenLeft, screenTop } = phoneLayout(theme, look, [402, 812]);
+  const still = path.join(tmp, 'bar.mp4');
+  const scale = theme.stage.output[0] / theme.stage.size[0];
+  const bar = async (more: Partial<EventLog> = {}, address?: string) => {
+    fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify({ ...events, ...more }));
+    await compose({ capture: out, out: still, address, range: [0, 1] });
+    const [pill, back] = [[106, 190], [49, 14]].map(([x, width]) => execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', still,
+      '-vf', `format=gray,crop=${[width * k, 24 * k, screenLeft + x * k, screenTop + 804 * k].map((at) => Math.round(at * scale)).join(':')}`, '-frames:v', '1', '-f', 'rawvideo', '-']));
+    return { pill, back };
+  };
+  const apart = (a: Buffer, b: Buffer) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  const [plain, named, lit] = [await bar(), await bar({}, '127.0.0.1'), await bar({ backs: [[0, true]] })];
+  assert.ok(apart(plain.pill, named.pill) < 4, 'with no address the bar shows the host without its port');
+  assert.ok(Math.min(...lit.back) < Math.min(...plain.back) - 60, 'the back chevron is dark once there is a page to go back to');
+  const [http, https] = [await bar({ urls: [[0, 'http://boards.app/']] }), await bar({ urls: [[0, 'https://boards.app/']] })];
+  assert.ok(apart(http.pill, https.pill) > 12, 'plain http is marked Not Secure');
 });
 
 test('a plain phone take records the whole screen with no Safari parts and composes to a 1206×2622 video', async () => {
@@ -170,7 +209,7 @@ test('a plain phone take records the whole screen with no Safari parts and compo
   const { events, capture } = await record(take, { mode: 'studio', out });
   assert.deepEqual(events.viewport, [402, 874]);
   assert.deepEqual(capture.size, [1206, 2622]);
-  assert.deepEqual([events.tops, events.folds, events.chins], [undefined, undefined, undefined], 'no Safari bar, chin or status band to follow');
+  assert.deepEqual([events.tops, events.folds, events.edges], [undefined, undefined, undefined], 'no Safari bar, strips or status band to follow');
   assert.ok(events.keyboard?.length, 'the keyboard still comes up for typing');
   const video = path.join(tmp, 'plain.mp4');
   const c = await compose({ capture: out, out: video, theme: 'plain', range: [0, 5] });
@@ -178,4 +217,15 @@ test('a plain phone take records the whole screen with no Safari parts and compo
   const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
   assert.match(probe, /^1206,2622/);
   await assert.rejects(compose({ capture: out, out: path.join(tmp, 'safari.mp4'), range: [0, 5] }), /recorded for the plain phone look/);
+});
+
+test('a plain phone is held upright while it films', async () => {
+  const site = await servePage('<!doctype html><meta name="viewport" content="width=device-width"><h1></h1><script>setInterval(() => { document.querySelector("h1").textContent = `${screen.orientation.type} ${screen.orientation.angle} ${matchMedia("(orientation: portrait)").matches}`; }, 20)</script>');
+  try {
+    const take = lookedAs(phoneTake(site.url, [{ do: 'wait', for: { visible: { role: 'heading', name: 'portrait-primary 0 true' } }, timeout: 1000 }]), 'plain');
+    const { events } = await record(take, { mode: 'studio', out: path.join(tmp, 'upright') });
+    assert.equal(events.steps.length, 1);
+  } finally {
+    await site.close();
+  }
 });

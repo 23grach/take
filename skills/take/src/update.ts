@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inFolder, INSTALL_PACKAGES } from './setup-error.ts';
 
 const SKILL_NAME = 'take';
 const MARKETPLACE = 'take';
@@ -14,6 +15,7 @@ const VERSION_URL = `https://raw.githubusercontent.com/${REPO}/${VERSION_BRANCH}
 export const UPDATE_CHECK_TIMEOUT_MS = 2000;
 export const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const UPDATE_COMMAND_TIMEOUT_MS = 60_000;
+const PACKAGES_TIMEOUT_MS = 5 * 60_000;
 
 const CACHE_FILE = 'version.json';
 const SKILLS_DIR = 'skills';
@@ -27,8 +29,11 @@ const MANIFEST_FILE = 'plugin.json';
 const PROJECT_LOCK = 'skills-lock.json';
 const GLOBAL_LOCK = '.skill-lock.json';
 
-const SKILLS_UPDATE = `npx skills update ${SKILL_NAME} -g -y`;
+const SKILLS_UPDATE = `npx skills update ${SKILL_NAME}`;
+const SKILLS_ADD = `npx skills add ${REPO}`;
 const CLAUDE_UPDATE = `claude plugin update ${SKILL_NAME}@${MARKETPLACE}`;
+const CLAUDE_SETUP = 'install Claude Code for the terminal (https://code.claude.com/docs/en/setup)';
+const CLAUDE_REFRESH = `claude plugin marketplace update ${MARKETPLACE} && ${CLAUDE_UPDATE}`;
 
 const defaultSkillRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -49,11 +54,26 @@ interface UpdateHost {
   skillRoot?: string;
   home?: string;
   localVersion?: string;
-  spawn?: (command: string, args: string[]) => { status: number | null };
+  spawn?: Spawn;
+}
+
+interface Ran {
+  status: number | null;
+  missing?: boolean;
+}
+
+type Spawn = (command: string, args: string[], cwd?: string) => Ran;
+
+interface Updater {
+  command: string;
+  folder?: string;
+  again: string;
+  setUp?: string;
+  updated(version: string): string | undefined;
 }
 
 type Plan =
-  | { auto: true; kind: 'skills' | 'claude'; version: string }
+  | { auto: true; updater: Updater; version: string }
   | { auto: false; line: string };
 
 interface Semver {
@@ -117,7 +137,7 @@ export async function withUpdate<T>(host: UpdateHost, task: () => Promise<T>): P
   try {
     return await task();
   } finally {
-    if (plan?.auto) host.log?.(await install(plan, host));
+    if (plan?.auto) host.log?.(install(plan, host));
   }
 }
 
@@ -164,28 +184,75 @@ async function planUpdate(host: UpdateHost): Promise<Plan | undefined> {
     if (!latest) return undefined;
     const local = host.localVersion ?? packageVersion();
     if (compareSemver(local, latest) !== -1) return undefined;
-    const env = host.env ?? process.env;
-    const kind = detectInstall(host.skillRoot ?? defaultSkillRoot, env, host.home ?? os.homedir());
-    if (kind === 'skills' || kind === 'claude') return { auto: true, kind, version: latest };
+    const home = host.home ?? os.homedir();
+    const root = resolveDir(host.skillRoot ?? defaultSkillRoot);
+    const kind = detectInstall(root, host.env ?? process.env, home);
+    if (kind === 'skills') return { auto: true, updater: skillsUpdater(root, home), version: latest };
+    if (kind === 'claude') return { auto: true, updater: claudeUpdater(root), version: latest };
     if (kind === 'cursor') return { auto: false, line: `Take ${latest} is available. Please update Take in Cursor.` };
-    return { auto: false, line: `Take ${latest} is available. Update it with ${SKILLS_UPDATE}, or with ${CLAUDE_UPDATE}.` };
+    return { auto: false, line: `Take ${latest} is available. This copy was put here by hand: get skills/take from https://github.com/${REPO} again (git pull in a clone), then run: ${inFolder(root, INSTALL_PACKAGES)}` };
   } catch {
     return undefined;
   }
 }
 
-async function install(plan: Extract<Plan, { auto: true }>, host: UpdateHost): Promise<string> {
-  const command = plan.kind === 'skills' ? SKILLS_UPDATE : CLAUDE_UPDATE;
-  try {
-    const [bin, ...args] = command.split(' ');
-    const result = (host.spawn ?? defaultSpawn)(bin, args);
-    if (result.status === 0) return `Take was updated to ${plan.version}. Start a new thread so the agent loads the new version.`;
-  } catch {}
-  return `Take ${plan.version} is available. Update it with: ${command}`;
+function skillsUpdater(root: string, home: string): Updater {
+  const project = projectOf(root, home);
+  const again = project ? inFolder(project, SKILLS_ADD) : `${SKILLS_ADD} -g`;
+  return { command: `${SKILLS_UPDATE} ${project ? '-p' : '-g'} -y`, folder: project, again, updated: (version) => (isAtLeast(root, version) ? root : undefined) };
 }
 
-function defaultSpawn(command: string, args: string[]): { status: number | null } {
-  return { status: spawnSync(command, args, { stdio: 'ignore', timeout: UPDATE_COMMAND_TIMEOUT_MS }).status };
+function claudeUpdater(root: string): Updater {
+  const plugin = ancestors(root).find((dir) => manifestAt(dir, CLAUDE_MANIFEST))!;
+  const versions = path.dirname(plugin);
+  const updated = (version: string) =>
+    fs
+      .readdirSync(versions)
+      .map((name) => path.join(versions, name, path.relative(plugin, root)))
+      .find((dir) => isAtLeast(dir, version));
+  return { command: CLAUDE_UPDATE, again: CLAUDE_REFRESH, setUp: CLAUDE_SETUP, updated };
+}
+
+function projectOf(root: string, home: string): string | undefined {
+  const above = ancestors(root);
+  const locked = above.find((dir) => lockHasTake(path.join(dir, PROJECT_LOCK)));
+  if (locked) return locked;
+  const hidden = above.find((dir) => path.basename(dir).startsWith('.'));
+  const holder = hidden && path.dirname(hidden);
+  return holder === resolveDir(home) ? undefined : holder;
+}
+
+function isAtLeast(dir: string, version: string): boolean {
+  try {
+    const installed = (JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { version: string }).version;
+    return (compareSemver(installed, version) ?? -1) >= 0;
+  } catch {
+    return false;
+  }
+}
+
+function install({ updater, version }: Extract<Plan, { auto: true }>, host: UpdateHost): string {
+  const run = host.spawn ?? defaultSpawn;
+  const { command, folder, again, setUp } = updater;
+  const runLine = (line: string, cwd?: string) => {
+    const [bin, ...args] = line.split(' ');
+    return run(bin, args, cwd);
+  };
+  const ready = updater.updated(version);
+  if (ready && fs.existsSync(path.join(ready, 'node_modules'))) return `Take ${version} is installed. Start a new thread so the agent loads it.`;
+  host.log?.(`Updating Take to ${version}…`);
+  const ran = runLine(command, folder);
+  if (ran.missing && setUp) return `Take ${version} is available, but this computer doesn't have the command that updates it. To update, ${setUp}, then run: ${again}`;
+  if (ran.status !== 0) return `Take ${version} is available. Update it with: ${folder ? inFolder(folder, command) : command}`;
+  const updated = updater.updated(version);
+  if (!updated) return `Take ${version} is available, but "${command}" left this copy as it was. Run this instead: ${again}`;
+  if (runLine(INSTALL_PACKAGES, updated).status !== 0) return `Take was updated to ${version}, but its packages didn't install. Run this once: ${inFolder(updated, INSTALL_PACKAGES)}`;
+  return `Take was updated to ${version}. Start a new thread so the agent loads the new version.`;
+}
+
+function defaultSpawn(command: string, args: string[], cwd?: string): Ran {
+  const { status, error } = spawnSync(command, args, { cwd, stdio: 'ignore', timeout: command === 'npm' ? PACKAGES_TIMEOUT_MS : UPDATE_COMMAND_TIMEOUT_MS });
+  return { status, missing: (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' };
 }
 
 function resolveDir(dir: string): string {
@@ -248,14 +315,13 @@ function isInside(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
 }
 
+function ancestors(start: string): string[] {
+  const parent = path.dirname(start);
+  return parent === start ? [start] : [start, ...ancestors(parent)];
+}
+
 function hasManifest(start: string, folder: string): boolean {
-  let dir = start;
-  for (;;) {
-    if (manifestAt(dir, folder)) return true;
-    const parent = path.dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
-  }
+  return ancestors(start).some((dir) => manifestAt(dir, folder));
 }
 
 function manifestAt(dir: string, folder: string): boolean {
@@ -263,13 +329,7 @@ function manifestAt(dir: string, folder: string): boolean {
 }
 
 function ancestorLockHasTake(start: string): boolean {
-  let dir = start;
-  for (;;) {
-    if (lockHasTake(path.join(dir, PROJECT_LOCK)) || lockHasTake(path.join(dir, GLOBAL_LOCK))) return true;
-    const parent = path.dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
-  }
+  return ancestors(start).some((dir) => lockHasTake(path.join(dir, PROJECT_LOCK)) || lockHasTake(path.join(dir, GLOBAL_LOCK)));
 }
 
 function globalLockHasTake(env: NodeJS.ProcessEnv, home: string): boolean {

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,14 +11,23 @@ import { KEY_SHOW, shortcutLabels } from '../src/compose/keys.ts';
 import { cursorOpacity, darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
 import type { CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
-import type { EventLog } from '../src/drivers/web/events.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
+import { phoneCapture, WHITE, keyboardUp } from './phone-fixtures.ts';
+import { bundledPath, mediaTool } from '../src/media-tools.ts';
 
 const { theme } = loadTheme();
+const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'take-tools-'));
+before(() => {
+  const own = bundledPath('ffmpeg');
+  if (!own || !fs.existsSync(own)) return;
+  fs.symlinkSync(own, path.join(tools, 'ffmpeg'));
+  process.env.PATH = `${tools}${path.delimiter}${process.env.PATH}`;
+});
+after(() => fs.rmSync(tools, { recursive: true, force: true }));
 
 function log(frames: number): EventLog {
   return {
-    version: 1, title: 't', url: 'http://127.0.0.1:4300/', address: '', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames,
+    version: CAPTURE_FORMAT, title: 't', url: 'http://127.0.0.1:4300/', address: '', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames,
     cursors: [[0, 'default']], carets: [[0, null]], loop: 'crossfade-to-start',
     pointer: Array.from({ length: frames }, (_, f) => [100 + f * 10, 200] as [number, number]),
     events: [{ frame: 10, type: 'down', x: 200, y: 200 }, { frame: 15, type: 'up', x: 250, y: 200 }],
@@ -83,13 +92,24 @@ test('a take that never uses the pointer shows no cursor at all', () => {
 test('a shortcut shows its keys, then lets them go', () => {
   const l = log(90);
   l.events.push({ frame: 20, type: 'key', key: 'Meta+K' }, { frame: 10, type: 'key', key: 'M' });
-  assert.deepEqual(shortcutLabels('Meta+Shift+K'), ['⌘', '⇧', 'K']);
-  assert.equal(shortcutLabels('Enter'), null);
+  assert.deepEqual(shortcutLabels('Meta+Shift+K'), ['⇧', '⌘', 'K'], 'macOS writes the keys as Control, Option, Shift, Command');
+  assert.deepEqual(shortcutLabels('Meta+Alt+Control+Shift+K'), ['⌃', '⌥', '⇧', '⌘', 'K']);
+  assert.deepEqual(['ControlOrMeta+K', 'MetaLeft+ShiftRight+KeyP', 'Meta+Digit1', 'Meta+Comma', 'Meta++'].map(shortcutLabels), [['⌘', 'K'], ['⇧', '⌘', 'P'], ['⌘', '1'], ['⌘', ','], ['⌘', '+']], 'the keys as they are printed on a Mac');
+  assert.deepEqual(['Enter', '+'].map(shortcutLabels), [null, null]);
   assert.equal(overlayAt(l, theme, 10).keys, null);
   assert.deepEqual(overlayAt(l, theme, 20).keys?.labels, ['⌘', 'K']);
   assert.equal(overlayAt(l, theme, 20).keys?.opacity, 1);
   assert.ok((overlayAt(l, theme, 20 + KEY_SHOW - 4).keys?.opacity ?? 1) < 1);
   assert.equal(overlayAt(l, theme, 20 + KEY_SHOW).keys, null);
+});
+
+test('a shortcut at the very end fades out through the loop instead of vanishing with the last frame', () => {
+  const l = log(60);
+  l.events.push({ frame: 55, type: 'key', key: 'Meta+K' });
+  const shown = Array.from({ length: KEY_SHOW - 5 }, (_, i) => overlayAt(l, theme, 60 + i).keys?.opacity ?? 0);
+  assert.ok(shown[0] > 0.9, `still there on the first loop frame: ${shown[0]}`);
+  assert.ok(shown.every((o, i) => o <= (shown[i - 1] ?? 1) && (shown[i - 1] ?? 1) - o < 0.2), shown.join());
+  assert.equal(overlayAt(l, theme, totalFrames(l, theme) - 1).keys, null);
 });
 
 test('the cursor follows the log and shrinks while pressed', () => {
@@ -124,7 +144,7 @@ test('composes a capture into a 2560×1440, 60 fps H.264 MP4', async () => {
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
     const out = path.join(dir, 'out.mp4');
     const r = await compose({ capture: dir, out });
@@ -143,7 +163,7 @@ test('the plain theme is just the page: a 1920×1080 page fills the 1920×1080 v
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x303030:size=1920x1080:rate=60', '-frames:v', '10', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 10 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1920, 1080], frames, renderSeconds: 0, images: 10 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1920, 1080], frames, renderSeconds: 0, images: 10 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(10), viewport: [1920, 1080], loop: 'none', events: [], pointer: Array(10).fill([960, 540]) }));
     const out = path.join(dir, 'out.mp4');
     fs.writeFileSync(out, 'the video before');
@@ -167,7 +187,7 @@ test('several browsers share the frames, and the video keeps them in order', asy
     fs.mkdirSync(path.join(dir, 'frames'));
     execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(30), loop: 'none', pointer: Array(30).fill([20, 20]) }));
     const out = path.join(dir, 'out.mp4');
     await compose({ capture: dir, out, workers: 3 });
@@ -217,6 +237,44 @@ test('compose follows a recording as it happens: same frames, in order, and noth
   }
 });
 
+test('a keyboard that slides in before its first letter is recorded is already in the language of that letter', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
+  try {
+    const done = phoneCapture(dir, 90, 'color=c=white', { keyboard: [[10, keyboardUp(10)]], events: [{ frame: 75, type: 'key', key: 'ф' }] });
+    const live: EventLog = { ...done, frames: 70, events: [] };
+    const recording = async (wanted: number) => {
+      if (wanted > 70) Object.assign(live, done);
+      return { log: live, frames: live.frames, ended: live.frames === 90 };
+    };
+    const [whole, followed] = [path.join(dir, 'whole.mp4'), path.join(dir, 'followed.mp4')];
+    assert.equal((await compose({ capture: dir, out: followed, follow: { wait: recording } })).frames, 90);
+    await compose({ capture: dir, out: whole });
+    const keys = (file: string) => execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', "select='eq(n,40)',format=gray", '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+    const [seen, wanted] = [keys(followed), keys(whole)];
+    const wrong = wanted.filter((v, i) => Math.abs(v - seen[i]) > 60).length;
+    assert.equal(wrong, 0, `${wrong} pixels of the keyboard differ`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a colour that cannot be measured while an earlier picture is still being drawn ends in one plain error, not a crash', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
+  try {
+    const sampled = { page: WHITE, top: { sampled: WHITE }, bottom: null };
+    phoneCapture(dir, 6, 'color=c=white', { edges: [[0, { page: WHITE, top: null, bottom: null }], [1, sampled]] });
+    fs.rmSync(path.join(dir, 'frames/f00001.jpg'));
+    const crashes: unknown[] = [];
+    const crash = (e: unknown) => crashes.push(e);
+    process.on('unhandledRejection', crash);
+    await assert.rejects(compose({ capture: dir, out: path.join(dir, 'out.mp4'), workers: 1 }));
+    process.off('unhandledRejection', crash);
+    assert.deepEqual(crashes, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('up to 4 browsers compose at once, fewer on small machines and short videos', () => {
   const GB = 2 ** 30;
   assert.equal(composeWorkers(600, 10, 16 * GB), 4);
@@ -233,7 +291,7 @@ function testCapture(): string {
   fs.mkdirSync(path.join(dir, 'frames'));
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
   const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
-  fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: 1, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
+  fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
   fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
   return dir;
 }
@@ -274,10 +332,10 @@ test('the window shows the address of the page on screen, and the first one agai
   const { loadTheme } = await import('../src/compose/themes.ts');
   const { addressAt } = await import('../src/compose/timeline.ts');
   const { theme } = loadTheme('default');
-  const log = { frames: 100, urls: [[0, 'https://shop.example/'], [60, 'https://shop.example/payments']] } as unknown as Parameters<typeof addressAt>[0];
+  const log = { frames: 100, urls: [[0, 'https://shop.example/'], [60, 'https://pay.example/checkout']] } as unknown as Parameters<typeof addressAt>[0];
   assert.equal(addressAt(log, theme, 'shop.example', 59), 'shop.example');
-  assert.equal(addressAt(log, theme, 'shop.example', 60), 'shop.example/payments');
-  assert.equal(addressAt(log, theme, 'shop.example', 100), 'shop.example/payments');
+  assert.equal(addressAt(log, theme, 'shop.example', 60), 'pay.example');
+  assert.equal(addressAt(log, theme, 'shop.example', 100), 'pay.example');
   assert.equal(addressAt(log, theme, 'shop.example', 100 + theme.loop.frames - 1), 'shop.example');
   assert.equal(addressAt({ frames: 100 } as Parameters<typeof addressAt>[0], theme, 'shop.example', 80), 'shop.example');
 });

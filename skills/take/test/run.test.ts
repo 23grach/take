@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../examples/demo-app/serve.mjs';
+import { openTake } from '../src/drivers/web/browser.ts';
 import { run } from '../src/run.ts';
-import { withShortFind } from './fixtures.ts';
+import { readyTake } from '../src/take/load.ts';
+import { servePage, withShortFind } from './fixtures.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let tmp: string;
@@ -45,6 +47,22 @@ test('run goes from take.json to a checked MP4 with a contact sheet', async () =
   assert.match(r.report?.findings.find((f) => f.name === 'rehearsal')?.detail ?? '', /^not compared with the rehearsal/);
 });
 
+test('a phone run also checks what is drawn around the page, and shows it enlarged', async () => {
+  const site = await servePage('<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;background:#fff"><header style="position:fixed;top:0;left:0;right:0;height:56px;background:#1f6feb"></header><h1 style="margin-top:90px">Shop</h1>');
+  try {
+    const dir = path.join(tmp, 'phone');
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'take.json');
+    fs.writeFileSync(file, JSON.stringify({ version: 0, title: 'Phone', target: { kind: 'web', device: 'phone', url: site.url, scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 300 }] }));
+    const r = await run(file);
+    assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+    const found = Object.fromEntries(r.report!.findings.map((f) => [f.name, f.status]));
+    assert.deepEqual([found.opening, found.strips, found.clock], ['pass', 'pass', 'pass']);
+  } finally {
+    await site.close();
+  }
+});
+
 test('run stops with the failing step when the app does not match the take', async () => {
   const file = writeTake('missing', [{ do: 'click', target: { role: 'button', name: 'Delete everything' } }]);
   const r = await withShortFind(() => run(file));
@@ -57,15 +75,25 @@ test('run stops with the failing step when the app does not match the take', asy
   assert.match(fs.readFileSync(path.join(failed, 'screen.outline.yml'), 'utf8'), /button "New project"/);
 });
 
-test('run says so when the app is not running', async () => {
-  const r = await run(writeTake('down', [{ do: 'hold', ms: 100 }], 'http://127.0.0.1:9/'));
-  assert.match(r.error ?? '', /nothing answers at http:\/\/127\.0\.0\.1:9\/\. Is the app running\?/);
+test('run says so when the app is not running, before opening a browser', async () => {
+  const closed = await servePage('');
+  await closed.close();
+  const r = await run(writeTake('down', [{ do: 'hold', ms: 100 }], closed.url));
+  assert.equal(r.error, `nothing answers at ${closed.url}. Is the app running?`);
+  assert.ok(r.seconds < 2, `took ${r.seconds} s`);
 });
 
-test('a public site that does not answer is not asked whether it is running', async () => {
-  const { answers } = await import('../src/take/load.ts');
-  const problem = await answers('https://take-nowhere.invalid/', 5000);
-  assert.match(problem ?? '', /^nothing answers at https:\/\/take-nowhere\.invalid\/\. Check the address and the internet connection$/);
+test('a site that hangs up on anything but a browser is left for the browser to open', async () => {
+  const picky = await servePage((req, res) => (/Chrome/.test(req.headers['user-agent'] ?? '') ? void res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Hi</p>') : void req.socket.destroy()));
+  try {
+    const { error, take } = await readyTake(writeTake('picky', [{ do: 'hold', ms: 100 }], picky.url));
+    assert.equal(error, undefined);
+    const { browser, page } = await openTake(take!);
+    assert.equal(await page.locator('p').textContent(), 'Hi');
+    await browser.close();
+  } finally {
+    await picky.close();
+  }
 });
 
 test('run explains a broken take before opening a browser', async () => {

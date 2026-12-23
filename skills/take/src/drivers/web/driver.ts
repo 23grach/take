@@ -1,31 +1,37 @@
-import type { CDPSession, Page } from 'playwright';
-import { shownAddress } from '../../take/address.ts';
-import { showsNoCursor, type Step, type Take } from '../../take/format.ts';
+import type { CDPSession, Page, Request } from 'playwright';
+import { shownAddress, shownUrl } from '../../take/address.ts';
+import { showsNoCursor, type SetupStep, type Step, type Take, type Target } from '../../take/format.ts';
+import { pageSession } from './capture.ts';
 import type { Clock } from './clock.ts';
+import { caretReader } from './caret.ts';
 import { cursorReader } from './cursor.ts';
 import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
 import { fillSkipped } from './geometry.ts';
-import { breaksApp } from './page-errors.ts';
+import { besideTheField, coversThePage, shownBefore } from './native-windows.ts';
+import { afterError, brokenPage, noteErrors, watchOf } from './page-watch.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
-import { since, tick, type PerformState } from './perform-state.ts';
-import { phoneTrack } from './phone-follow.ts';
+import { idle, limit, since, stopIfOutside, tick, type PerformState } from './perform-state.ts';
+import { noticeLoading, phoneTrack } from './phone-follow.ts';
+import { windowTrack, type WindowTrack } from './window-follow.ts';
 import { runStep } from './run-step.ts';
+import { describe, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 const offCameraWait = (s: Step | undefined) => s?.do === 'wait' && s.film === false;
 
 interface PerformOptions {
-  onStep?: (log: StepLog, pointer: [number, number], room: number) => Promise<void>;
+  onStep?: (log: StepLog, pointer: [number, number], room: number, next: () => Promise<void>) => Promise<void>;
   onFrame?: (log: EventLog) => void;
   watch?: boolean;
   unfilmed?: Clock;
   focus?: Box;
+  filmed?: boolean;
 }
 
 export async function performSetup(page: Page, take: Take, clock: Clock): Promise<boolean> {
   if (!take.setup?.length) return false;
   try {
-    await perform(page, { ...take, steps: take.setup, loop: 'none' }, clock, { watch: false });
+    await perform(page, { ...take, steps: take.setup, loop: 'none' }, clock, { watch: false, filmed: false });
   } catch (e) {
     if (e instanceof TakeError && e.step >= 0) throw new TakeError(-1, `setup ${e.message}`);
     throw e;
@@ -33,7 +39,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
   return true;
 }
 
-function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
+function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, frame: WindowTrack | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
   const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
@@ -42,6 +48,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     unfilmed,
     watch,
     phone,
+    window: frame,
     viewport: take.target.viewport,
     speed: clock.speed ?? 1,
     pointer: startPoint(take.target.viewport, focus),
@@ -55,15 +62,16 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     cursors: [],
     cursorAt: cursorReader(page),
     carets: [],
+    caretNow: caretReader(page),
     urls: [[clock.frame, page.url()]],
     appearances: [],
-    pageErrors: [],
+    eventsBefore: 0,
     onFrame,
   };
   const eventLog: EventLog = {
     version: CAPTURE_FORMAT,
     title: take.title,
-    url: take.target.url,
+    url: shownUrl(take.target.url),
     address: shownAddress(take.target),
     fps: clock.fps,
     device: take.target.device,
@@ -80,7 +88,8 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     loop: take.loop,
     urls: s.urls,
     ...(phone?.keys ? { keyboard: phone.keyboard } : {}),
-    ...(phone?.safari ? { tops: phone.tops, chins: phone.chins, folds: phone.folds } : {}),
+    ...(phone?.safari ? { tops: phone.tops, edges: phone.edges, folds: phone.folds, backs: phone.backs } : {}),
+    ...(frame ? { edges: frame.edges, history: frame.history } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
     ...(focus ? { focus } : {}),
@@ -88,36 +97,103 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
   return { ...s, eventLog };
 }
 
+function addNote(log: StepLog, note: string) {
+  log.note = log.note ? `${log.note}; ${note}` : note;
+}
+
+const ANSWER_FRAMES = 120;
+const ACTS: string[] = ['click', 'drag', 'press', 'type'] satisfies Step['do'][];
+
+function noteReloads(s: PerformState, filmed: boolean) {
+  const { page, clock, take, steps } = s;
+  let url = page.url();
+  const at: string[] = [];
+  const asked = () => ACTS.includes(take.steps[s.current].do) || steps.some((step) => ACTS.includes(step.do) && step.end > clock.frame - ANSWER_FRAMES);
+  const onLoad = () => {
+    if (filmed && page.url() === url && !asked()) at.push(`${(clock.frame / clock.fps).toFixed(1)} s`);
+    url = page.url();
+  };
+  page.on('domcontentloaded', onLoad);
+  return {
+    stop: () => {
+      page.off('domcontentloaded', onLoad);
+      if (at.length) watchOf(page).notes.push(`the page loaded itself again ${at[0]} into the video${at.length > 1 ? `, and ${at.length - 1} more time${at.length > 2 ? 's' : ''} after that` : ', as some apps do on a first visit'}: look at ${at.length > 1 ? 'those moments' : 'that moment'}`);
+    },
+  };
+}
+
+async function appears(s: PerformState, target: Target): Promise<boolean> {
+  const give = s.clock.frame + limit(s, PACING.optional);
+  while (!(await matches(s.page, target)).total) {
+    if (s.clock.frame >= give) return false;
+    await idle(s);
+  }
+  return true;
+}
+
+async function notThere(s: PerformState, step: SetupStep, i: number): Promise<boolean> {
+  if (!step.optional || !('target' in step) || Array.isArray(step.target) || !step.target || (await appears(s, step.target))) return false;
+  watchOf(s.page).notes.push(`setup step ${i + 1} was skipped, because ${describe(step.target)} wasn't on the page: check that nothing covers the first picture`);
+  return true;
+}
+
 export async function perform(page: Page, take: Take, clock: Clock, options: PerformOptions = {}): Promise<EventLog> {
-  const glass = take.target.device === 'phone' ? await page.context().newCDPSession(page) : undefined;
-  const s = startState(page, take, clock, glass, options);
-  const onError = (e: Error) => void (breaksApp(e, page.url()) && s.pageErrors.push(e.message));
-  page.on('pageerror', onError);
+  const glass = take.target.device === 'phone' ? await pageSession(page) : undefined;
+  const inWindow = !glass && !options.focus && options.watch !== false;
+  const s = startState(page, take, clock, glass, inWindow ? await windowTrack(page, take.target.viewport[1], clock.frame) : undefined, options);
+  const onRequest = (request: Request) => s.phone && noticeLoading(s.phone, request);
+  page.on('request', onRequest);
+  const reloads = noteReloads(s, options.filmed ?? true);
+  try {
+    return await play(s, options);
+  } catch (e) {
+    const { gaveUp, native } = watchOf(page);
+    if (gaveUp) throw new TakeError(s.current, gaveUp);
+    throw e instanceof TakeError ? new TakeError(s.current, native.length ? e.reason : afterError(page, e.reason)) : e;
+  } finally {
+    page.off('request', onRequest);
+    reloads.stop();
+  }
+}
+
+async function play(s: PerformState, options: PerformOptions): Promise<EventLog> {
+  const { page, take, clock } = s;
+  const watch = watchOf(page);
+  for (const early of watch.native.splice(0)) if (coversThePage(early, undefined, take.target.device)) watch.notes.push(shownBefore(early, take.target.device));
   if (!s.phone) await page.mouse.move(...s.pointer);
 
   for (const [i, step] of take.steps.entries()) {
     s.current = i;
     s.waited = 0;
+    s.eventsBefore = s.events.length;
+    if (await notThere(s, step, i)) continue;
+    const thrownBefore = watch.thrown.length;
     const log: StepLog = { index: i, do: step.do, start: clock.frame, end: clock.frame };
     if (step.mark) {
       log.mark = step.mark;
       s.marks[step.mark] = clock.frame;
     }
     await runStep(s, step, log);
+    await watch.caughtUp();
+    stopIfOutside(s);
+    for (const note of new Set(watch.native.splice(0).map(besideTheField))) if (note) addNote(log, note);
     log.end = Math.max(log.start, clock.frame - 1);
     const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);
     if (length !== undefined && since(s, log.start) > length + 1) {
       const over = `takes ${(since(s, log.start) / clock.fps).toFixed(2)} s, longer than the ${+(step.ms! / 1000).toFixed(2)} s its "ms" gives: the action itself${step.waitFor || step.do === 'wait' ? ', with waiting for the app,' : ''} takes that long`;
-      log.note = log.note ? `${log.note}; ${over}` : over;
+      addNote(log, over);
     }
+    const error = noteErrors(page, thrownBefore);
+    if (error) addNote(log, error);
     if (s.waited) log.waited = s.waited;
     s.steps.push(log);
     const gapEnd = length === undefined && step.do !== 'hold' && !offCameraWait(step) && !offCameraWait(take.steps[i + 1]) && i < take.steps.length - 1 ? clock.frame + frames(PACING.gap) : undefined;
-    await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, Math.floor(length - since(s, log.start))) : 0);
+    await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, Math.floor(length - since(s, log.start))) : 0, () => tick(s));
     if (length !== undefined) while (since(s, log.start) < length) await tick(s);
     else if (gapEnd !== undefined) while (clock.frame < gapEnd) await tick(s);
   }
-  page.off('pageerror', onError);
+  const broken = await brokenPage(page);
+  if (broken) throw new TakeError(take.steps.length - 1, broken);
   fillSkipped(s.path);
   while (s.path.length < clock.frame) s.path.push(s.path.at(-1)!);
   s.eventLog.frames = clock.frame;

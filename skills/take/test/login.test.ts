@@ -6,12 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { servePage, validTake, type TestSite } from './fixtures.ts';
+import { selfSignedSite } from './setup-fixtures.ts';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'take-login-'));
 process.env.TAKE_HOME = home;
 
 const { signIn, readLogin, loginPath, siteHost, forgetLogin } = await import('../src/drivers/web/login.ts');
-const { openTake } = await import('../src/drivers/web/browser.ts');
+const { loginCommand, openTake } = await import('../src/drivers/web/browser.ts');
 const { TakeError } = await import('../src/drivers/web/take-error.ts');
 const { validateTake } = await import('../src/take/format.ts');
 
@@ -58,6 +59,31 @@ test('signing in saves the login, privately, when the window closes', async () =
   assert.equal(saved.url, base);
   assert.ok(saved.userAgent.includes('Chrome'));
   assert.ok(saved.state.origins.some((o) => o.localStorage.some((i) => i.name === 'name' && i.value === 'Sam')));
+});
+
+test('the sign-in window opens a local app with a self-signed certificate', async () => {
+  const secure = await selfSignedSite(SITE);
+  let buttons = 0;
+  try {
+    await signIn(secure.url, 'secure', {
+      headless: true,
+      act: async (page) => {
+        buttons = await page.locator('#in').count();
+        await page.close();
+      },
+    });
+    assert.equal(buttons, 1, 'the app is on screen, not a certificate warning');
+  } finally {
+    secure.close();
+    forgetLogin('secure');
+  }
+});
+
+test('a sign-in window closed at once says how to try again, without the password from the address', async () => {
+  await assert.rejects(
+    signIn(base.replace('//', '//ann:s3cret@'), 'closed', { headless: true, act: (page) => page.context().browser()!.close() }),
+    { message: `the browser closed before anything was saved; run take login ${base} again` },
+  );
 });
 
 test('the sign-in window never opens extra tabs while the person is signing in', async () => {
@@ -109,6 +135,7 @@ test('a missing login stops the take and says how to make it', async () => {
   const err = await openTake(takeWith('nobody.app')).then(() => undefined, (e) => e);
   assert.ok(err instanceof TakeError, `expected a TakeError, got ${err}`);
   assert.match(err.message, /no saved login "nobody\.app" yet\. Sign in once: take login http:\/\/127\.0\.0\.1:\d+\/ --name nobody\.app/);
+  assert.equal(loginCommand('https://ann:s3cret@boards.app/', 'boards.app'), 'take login https://boards.app/', 'a password in the address is not repeated');
 });
 
 test('validate says whether the login exists', () => {

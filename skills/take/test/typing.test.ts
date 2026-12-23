@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { launch } from '../src/drivers/web/browser.ts';
-import { measureCaret } from '../src/drivers/web/caret.ts';
+import { caretReader, hideCaret, measureCaret } from '../src/drivers/web/caret.ts';
+import { measurePhoneCaret } from '../src/drivers/web/phone-caret.ts';
 import { typingSchedule } from '../src/drivers/web/pacing.ts';
 import { loadTheme } from '../src/compose/themes.ts';
-import { caretOnFrame, totalFrames } from '../src/compose/timeline.ts';
-import type { EventLog } from '../src/drivers/web/events.ts';
+import { caretOnFrame, phoneCaretAt, totalFrames } from '../src/compose/timeline.ts';
+import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
+import { servePage } from './fixtures.ts';
 
 test('typing is uneven like a person, the same every retake, and as long as cps says', () => {
   const a = typingSchedule('Hello from Take', 14);
@@ -64,21 +66,209 @@ test('the caret is measured where the browser draws it', async () => {
   assert.equal(await measureCaret(page), null, 'a selection is not a caret');
 });
 
-test('the drawn caret is solid while typing, then blinks, and fades out with the loop', () => {
+test('the page\'s own caret is hidden while filming, also on a site with a strict policy that brings its own style sheets, and Take still reads its color', async () => {
+  const strict = await servePage((_, res) => res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "style-src 'nonce-ok'" })
+    .end('<!doctype html><style nonce="ok">input { caret-color: rgb(255, 0, 0) }</style><input autofocus><x-field></x-field><script>document.adoptedStyleSheets = [new CSSStyleSheet()];' +
+      "const inside = document.querySelector('x-field').attachShadow({ mode: 'open' }), own = new CSSStyleSheet(); own.replaceSync('input { caret-color: red }'); inside.innerHTML = '<input id=inside>'; inside.adoptedStyleSheets = [own]</script>"));
+  const own = await page.context().newPage();
+  try {
+    await own.goto(strict.url);
+    const caret = () => own.evaluate(() => getComputedStyle(document.querySelector('input')!).caretColor);
+    assert.equal(await caret(), 'rgb(255, 0, 0)');
+    await hideCaret(own);
+    for (const load of [async () => {}, () => own.reload()]) {
+      await load();
+      assert.equal(await caret(), 'rgba(0, 0, 0, 0)');
+      await own.locator('input').first().focus();
+      assert.equal((await measureCaret(own))!.color, 'rgb(255, 0, 0)');
+      assert.equal(await caret(), 'rgba(0, 0, 0, 0)', 'reading the color leaves it hidden');
+      await own.locator('#inside').focus();
+      assert.equal(await own.locator('#inside').evaluate((el) => getComputedStyle(el).caretColor), 'rgba(0, 0, 0, 0)', 'also in a web component that colors its own');
+    }
+  } finally {
+    await own.close();
+    await strict.close();
+  }
+});
+
+test('the caret is the Mac\'s blue in a field with no text colour of its own, and the text\'s colour otherwise', async () => {
+  const p = await browser.newPage();
+  await hideCaret(p);
+  const caretIn = async (css: string, body = '<input>') => {
+    await p.setContent(`<style>${css}</style>${body}`);
+    await p.locator('input, textarea, [contenteditable]').first().focus();
+    return (await caretReader(p)())?.color;
+  };
+  const [blue, black] = ['rgb(0, 122, 255)', 'rgb(0, 0, 0)'];
+  assert.equal(await caretIn(''), blue);
+  assert.equal(await caretIn('body { color: #000 } p { color: red }'), blue, 'a field does not take the page\'s text colour');
+  assert.equal(await caretIn('input { color: #000 }'), black);
+  assert.equal(await caretIn('@media (min-width: 1px) { :where(input) { color: inherit } }'), black);
+  assert.equal(await caretIn('@media (max-width: 1px) { input { color: #000 } }'), blue, 'a rule for another screen size does not count');
+  assert.equal(await caretIn('.form { color: red; & input { @media (min-width: 1px) { color: #000 } } }', '<div class="form"><input></div>'), black, 'a rule inside another rule counts');
+  assert.equal(await caretIn('.other { & input { color: #000 } } .other { input { color: #000 } }', '<div class="form"><input></div>'), blue, 'only inside the element it is written for');
+  assert.equal(await caretIn('', '<style media="print">* { color: #000 }</style><input>'), blue, 'a style sheet for print does not count');
+  assert.equal(await caretIn('input { caret-color: #000 }'), black);
+  assert.equal(await caretIn('input { color: rgb(200, 30, 30) }'), 'rgb(200, 30, 30)');
+  assert.equal(await caretIn('', '<input style="color: black">'), black);
+  assert.equal(await caretIn('', '<div contenteditable>a</div>'), blue);
+  assert.equal(await caretIn('body { color: #000 }', '<div contenteditable>a</div>'), black);
+  await p.close();
+});
+
+test('the drawn caret is solid while typing, then blinks softly like on macOS, and fades out with the loop', () => {
   const { theme } = loadTheme();
   const c = { x: 10, y: 10, height: 18, color: 'rgb(0, 0, 0)' };
   const log: EventLog = {
-    version: 1, title: 't', url: 'http://x/', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames: 200,
+    version: CAPTURE_FORMAT, title: 't', url: 'http://x/', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames: 200,
     pointer: Array.from({ length: 200 }, () => [0, 0] as [number, number]),
     address: '', cursors: [[0, 'default']], carets: [[0, null], [10, c], [12, { ...c, x: 20 }]], loop: 'crossfade-to-start',
     events: [], steps: [], marks: {},
   };
-  const { solidFrames: s, blinkFrames: b } = theme.caret;
+  const at = (seconds: number) => caretOnFrame(log, theme, 12 + Math.round(seconds * 60))!.opacity;
   assert.equal(caretOnFrame(log, theme, 5), null);
   assert.equal(caretOnFrame(log, theme, 11)!.x, 10);
-  assert.equal(caretOnFrame(log, theme, 12 + s - 1)!.opacity, 1, 'solid after the last keystroke');
-  assert.equal(caretOnFrame(log, theme, 12 + s)!.opacity, 0, 'then off');
-  assert.equal(caretOnFrame(log, theme, 12 + s + b)!.opacity, 1, 'then on again');
+  assert.deepEqual([0, 0.25, 0.5].map(at), [1, 1, 1], 'solid for half a second after the last keystroke');
+  assert.deepEqual([0.55, 0.6, 0.62].map(at), [0.75, 0.5, 0.25], 'then it fades out in steps');
+  assert.deepEqual([0.67, 0.75, 0.87].map(at), [0, 0, 0]);
+  assert.deepEqual([0.9, 0.95, 0.97].map(at), [0.25, 0.5, 0.75], 'and back in');
+  assert.deepEqual([1, 1.4, 1.75].map(at), [1, 1, 0], 'once a second');
   const last = totalFrames(log, theme) - 1;
   assert.ok((caretOnFrame(log, theme, last)?.opacity ?? 0) < 0.1, 'fades out with the loop');
+});
+
+test('on a phone the caret is Safari\'s: 2 pt wide in the middle of the line, a point taller than the font, and blue unless the site colours it', async () => {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 714 }, device: 'phone' });
+  try {
+    const phone = await context.newPage();
+    await hideCaret(phone);
+    await phone.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0; font: 17px system-ui } input, textarea { display: block; box-sizing: border-box; width: 200px; height: 44px; margin: 0; padding: 10px; border: 0; font: 17px system-ui; outline: none } textarea { height: 100px }</style>
+      <input id="plain" value="Hx"><input id="coloured" value="Hx" style="caret-color: rgb(255, 0, 80)"><input id="black" value="Hx" style="caret-color: black; transition: all 1s"><input id="eased" value="Hx" style="transition: all 1s"><input id="mail" type="email" value="Hx"><input id="right" value="Hx" style="text-align: right"><textarea id="long">one two three four five six seven</textarea>
+      <input id="readonly" readonly value="Hx"><input id="big" value="Hx" style="font-size: 32px; padding: 0">` }));
+    await phone.goto('http://phone.test/');
+    const width = await phone.evaluate(() => { const c = new OffscreenCanvas(1, 1).getContext('2d')!; c.font = '17px system-ui'; return c.measureText('Hx').width; });
+    const caretIn = async (id: string) => {
+      await phone.locator('#' + id).tap();
+      await phone.keyboard.press('End');
+      return measurePhoneCaret(phone);
+    };
+    const near = (got: number, want: number, what: string) => assert.ok(Math.abs(got - want) <= 0.6, `${what}: ${got} instead of ${want}`);
+    await phone.evaluate(() => document.getElementById('plain')!.focus());
+    assert.equal(await measurePhoneCaret(phone), null, 'a field focused by a script has no caret until it is tapped');
+    const plain = (await caretIn('plain'))!;
+    near(plain.height, 21, 'height at 17 px, as measured in Safari');
+    near(plain.x + 1, 10 + width, 'the caret stands on the end of the text');
+    near(plain.y + plain.height / 2, 22, 'the middle of the line');
+    assert.equal(plain.color, 'auto');
+    near((await caretIn('big'))!.height, 39, 'height at 32 px, as measured in Safari');
+    assert.equal((await caretIn('coloured'))!.color, 'rgb(255, 0, 80)');
+    assert.equal((await caretIn('black'))!.color, 'rgb(0, 0, 0)', 'a caret the site paints in the colour of the text');
+    assert.equal((await caretIn('eased'))!.color, 'auto', 'a field that eases every change');
+    assert.deepEqual(await phone.evaluate(() => [document.getAnimations().length, getComputedStyle(document.activeElement!).caretColor]), [0, 'rgba(0, 0, 0, 0)'], 'reading the colour leaves nothing running in the page, and its own caret hidden');
+    near((await caretIn('mail'))!.x + 1, 10 + width, 'an email field has a caret too');
+    near((await caretIn('right'))!.x + 1, 190, 'text on the right');
+    const long = (await caretIn('long'))!;
+    assert.ok(long.y > 44 * 6 + 10 + 18, `a long line wraps and takes the caret down with it, to ${long.y}`);
+    assert.equal(await caretIn('readonly'), null);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('on a phone the caret blinks once a second with Safari\'s soft steps, starts over when a key is typed or it moves, and keeps going while the page scrolls', () => {
+  const { theme } = loadTheme();
+  const look = theme.phone!;
+  const c = { x: 10, y: 10, height: 21, color: 'auto' };
+  const log = {
+    fps: 60, frames: 300, loop: 'none', events: [{ frame: 12, type: 'key', key: 'a' }],
+    carets: [[0, null], [10, c], [13, { ...c, x: 20 }], [60, { ...c, x: 20, y: 5 }], [200, { ...c, x: 20, y: 5, color: 'rgb(255, 0, 0)' }]],
+  } as unknown as EventLog;
+  const at = (f: number, appearance: 'light' | 'dark' = 'light') => phoneCaretAt(log, theme, look, appearance, f)!;
+  assert.equal(at(5), null);
+  assert.deepEqual([at(11).color, at(11, 'dark').color], ['#0088ff', '#4693ff']);
+  const second = Array.from({ length: 60 }, (_, i) => at(13 + i).opacity);
+  assert.deepEqual([...new Set(second)], [1, 0.75, 0.5, 0.25, 0], 'it fades through quarters');
+  assert.deepEqual([second.filter((o) => o === 1).length, second.filter((o) => o === 0).length], [32, 15], 'full for half a second, gone for a quarter');
+  assert.deepEqual(Array.from({ length: 60 }, (_, i) => at(73 + i).opacity), second, 'every second the same, though the page scrolled under it');
+  assert.equal(at(13 + 240).color, 'rgb(255, 0, 0)', 'in the site\'s colour');
+});
+
+const PHONE_FIELDS = '<!doctype html><meta name="viewport" content="width=device-width"><style>body { margin: 0; font: 17px system-ui } input, textarea { display: block; box-sizing: border-box; width: 200px; height: 44px; margin: 0; padding: 10px; border: 0; font: 17px system-ui; outline: none } textarea { height: 100px }</style>';
+
+async function onPhoneWith(html: string, use: (page: Page) => Promise<void>) {
+  const { browser, context } = await launch({ viewport: { width: 402, height: 714 }, device: 'phone' });
+  try {
+    const phone = await context.newPage();
+    await hideCaret(phone);
+    await phone.route('**/*', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PHONE_FIELDS + html }));
+    await phone.goto('http://phone.test/');
+    await use(phone);
+  } finally {
+    await browser.close();
+  }
+}
+
+test('on a phone the caret stands on the end of the text however the site sets it: in capitals, spaced, indented, enlarged, right to left or broken across lines', async () => {
+  await onPhoneWith(`<input id="capitals" value="promo code" style="text-transform: uppercase"><input id="spaced" value="1234" style="letter-spacing: 12px; text-indent: 20px"><input id="words" value="a b" style="word-spacing: 30px"><input id="hebrew" dir="rtl" value="שלום">
+    <input id="secret" type="password" value="abc"><textarea id="address">see example.com/a/long/address/without/any/spaces</textarea><textarea id="lines">one
+</textarea><div id="small" style="width: fit-content; transform: scale(0.5); transform-origin: 0 0"><input id="shrunk" value="Hx"></div><div style="zoom: 2"><input id="zoomed" value="Hx"></div>`, async (phone) => {
+    const elements = () => phone.evaluate(() => document.querySelectorAll('body, body *').length);
+    const before = await elements();
+    const caretIn = async (id: string) => {
+      await phone.locator('#' + id).tap();
+      const top = await phone.evaluate((i) => {
+        const field = document.getElementById(i) as HTMLInputElement;
+        field.setSelectionRange(field.value.length, field.value.length);
+        return field.getBoundingClientRect().top;
+      }, id);
+      const { x, y, height } = (await measurePhoneCaret(phone))!;
+      return { x: x + 1, middle: y + height / 2 - top, height };
+    };
+    const wide = (text: string) => phone.evaluate((t) => {
+      const c = new OffscreenCanvas(1, 1).getContext('2d')!;
+      c.font = '17px system-ui';
+      return c.measureText(t).width;
+    }, text);
+    const near = (got: number, want: number, what: string) => assert.ok(Math.abs(got - want) <= 1, `${what}: ${got} instead of ${want}`);
+    near((await caretIn('capitals')).x, 10 + (await wide('PROMO CODE')), 'capitals');
+    near((await caretIn('spaced')).x, 10 + 20 + (await wide('1234')) + 4 * 12, 'spaced and indented');
+    near((await caretIn('words')).x, 10 + (await wide('a b')) + 30, 'spaced words');
+    near((await caretIn('hebrew')).x, 190 - (await wide('שלום')), 'right to left');
+    near((await caretIn('secret')).x, 10 + (await wide('•••')), 'a password');
+    const last = await phone.evaluate(() => (document.getElementById('address') as HTMLTextAreaElement).scrollHeight - 10 - 20 / 2);
+    assert.ok(last > 10 + 2 * 20, 'the address breaks across lines');
+    near((await caretIn('address')).middle, last, 'a long address, on its last line');
+    near((await caretIn('lines')).middle, 10 + 1.5 * 20, 'an empty last line');
+    const shrunk = await caretIn('shrunk');
+    near(shrunk.x, (10 + (await wide('Hx'))) / 2, 'in a shrunk box');
+    near(shrunk.height, 10.5, 'its height in a shrunk box');
+    near((await caretIn('zoomed')).x, 2 * (10 + (await wide('Hx'))), 'in a zoomed box');
+    assert.equal(await elements(), before, 'the page keeps the elements it had');
+  });
+});
+
+test('on a phone the caret waits for a fade to end, stays at full strength in a faint box, and goes with a field scrolled out of its list, as in Safari', async () => {
+  await onPhoneWith(`<style>#sheet { opacity: 0; transition: opacity 0.3s linear } #sheet.open { opacity: 1 }</style><button id="open" onclick="sheet.classList.add('open'); inner.focus()">Open</button><div id="sheet"><input id="inner" value="Hx"></div>
+    <div style="opacity: 0.5"><input id="faint" value="Hx" style="opacity: 0.5"></div><div id="list" style="height: 60px; overflow: auto"><input id="row" value="Hx"><div style="height: 300px"></div></div>`, async (phone) => {
+    await phone.locator('#faint').tap();
+    assert.ok(await measurePhoneCaret(phone), 'a faint field has its caret');
+    await phone.locator('#open').tap();
+    const nextFrames = () => phone.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const seen: [number, boolean][] = [];
+    for (let i = 0; i < 40; i++) {
+      const caret = await measurePhoneCaret(phone);
+      seen.push([await phone.evaluate(() => Number(getComputedStyle(document.getElementById('sheet')!).opacity)), !!caret]);
+      await nextFrames();
+    }
+    assert.ok(seen.some(([opacity]) => opacity > 0 && opacity < 1) && seen.every(([opacity, shown]) => opacity === 1 || !shown), `no caret while the sheet fades in: ${JSON.stringify(seen)}`);
+    assert.ok(seen.at(-1)![1], 'it comes once the sheet has faded in');
+    await phone.locator('#row').tap();
+    assert.ok(await measurePhoneCaret(phone));
+    await phone.evaluate(() => (document.getElementById('list')!.scrollTop = 60));
+    await nextFrames();
+    assert.equal(await measurePhoneCaret(phone), null, 'scrolled out of its list');
+    await phone.evaluate(() => (document.getElementById('list')!.scrollTop = 0));
+    await nextFrames();
+    assert.ok(await measurePhoneCaret(phone), 'and back');
+  });
 });

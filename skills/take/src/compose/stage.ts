@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CursorArt } from './cursor-art.ts';
 import type { PhoneTheme } from './phone.ts';
-import { glassArt, type GlassLook, type GlassTone } from './glass.ts';
+import { blend, colorLuma, glassArt, glassOver, type GlassLook } from './glass.ts';
+import type { Strip } from './phone-edges.ts';
 import type { Appearance } from '../take/format.ts';
 import type { FocusLook } from '../drivers/web/focus.ts';
 import type { Box } from '../drivers/web/events.ts';
@@ -13,10 +14,10 @@ type Window = {
     background: string;
     shadow: string;
     border: string;
-    bar: { height: number; padding: [number, number]; background: string; divider: string };
+    bar: { height: number; padding: [number, number]; background: string; divider: string; tintedDivider: string };
     dots: { size: number; gap: number; outlineWidth: number } & Record<WindowButton, { fill: string; outline: string }>;
-    address: { show: boolean; width: number; color: string; font: string };
-    toolbar?: Toolbar;
+    address: { show: boolean; share: number; minWidth: number; color: string; icon: string; font: string };
+    toolbar: Toolbar;
 };
 
 type Frames = { frame: 'safari'; window: Window; glass: GlassLook } | { frame: 'plain'; window?: undefined; glass?: undefined };
@@ -24,7 +25,7 @@ type Frames = { frame: 'safari'; window: Window; glass: GlassLook } | { frame: '
 export type Theme = Frames & {
   stage: { size: [number, number]; output: [number, number]; background: string; padding: number };
   cursor: { art?: 'system'; size: number; pressScale: number; morph: number; hideFade: number; shapes: Record<'arrow' | 'hand' | 'text', { file: string; hotspot: [number, number] }> };
-  caret: { width: number; solidFrames: number; blinkFrames: number };
+  caret: { width: number; radius: number; blink: [second: number, opacity: number][] };
   loop: { frames: number };
   appearance: { frames: number };
   focus?: FocusLook;
@@ -35,6 +36,7 @@ export type Theme = Frames & {
 interface Toolbar {
   height: number;
   navGap: number;
+  pillGap: number;
   navButton: number;
   button: number;
   glyph: string;
@@ -43,7 +45,7 @@ interface Toolbar {
   icons: Record<ToolbarIcon, string>;
 }
 
-type ToolbarIcon = 'back' | 'forward' | 'reload' | 'share' | 'newTab' | 'tabs';
+type ToolbarIcon = 'sidebar' | 'back' | 'forward' | 'pageMenu' | 'reload' | 'share' | 'newTab' | 'tabs';
 
 type Overrides<T> = { [K in keyof T]?: T[K] extends unknown[] ? T[K] : T[K] extends object ? Overrides<T[K]> : T[K] };
 
@@ -90,45 +92,103 @@ export function focusLayout(viewport: [number, number], region: Box, [W]: [numbe
 
 export type StageCursor = Omit<CursorArt, 'size'> & { size?: [number, number] };
 
-function toolbarParts(win: Window, glass: GlassTone, themeDir: string, address: string): { css: string; nav: string; address: string; actions: string } {
-  const bar = win.toolbar;
-  const field = (glass: string, inner: string) => `<div class="address${glass}">${inner}<span class="address-text">${escapeHtml(address)}</span></div>`;
-  if (!bar) return { css: '', nav: '', address: field('', ''), actions: '' };
-  const art = (width: number) => glassArt(glass, win.bar.background, width, bar.height);
-  const icon = (name: ToolbarIcon) => `<i class="icon">${fs.readFileSync(path.join(themeDir, bar.icons[name]), 'utf8').trim()}</i>`;
-  const tool = (name: ToolbarIcon, width: number, off = false) => `<span class="tool${off ? ' off' : ''}" style="width: ${width}px">${icon(name)}</span>`;
-  const css = `
-  .glass { position: relative; height: ${bar.height}px; border-radius: ${bar.height / 2}px; display: flex; align-items: center; color: ${bar.glyph}; }
-  .tool { height: 100%; display: flex; align-items: center; justify-content: center; }
-  .tool.off { color: ${bar.glyphOff}; }
-  .icon { display: block; line-height: 0; font-style: normal; }
-  .icon svg { display: block; }
-  .separator { width: 1px; height: ${Math.round(bar.height * 0.55)}px; background: ${bar.separator}; }
-  .nav { margin-left: ${bar.navGap - win.dots.gap}px; ${art(2 * bar.navButton + 1)} }
-  .actions { margin-left: auto; ${art(3 * bar.button)} }
-  .glass.address { position: absolute; justify-content: center; ${art(win.address.width)} }
-  .address .icon { position: absolute; right: ${(bar.height - 12) / 2}px; top: 50%; transform: translateY(-50%); }`;
+const LIGHT_LUMA = 127.5;
+
+interface BarLook {
+  tone: Appearance;
+  colors: Record<string, string>;
+}
+
+export function barLook(theme: Theme, seen: Appearance, page: Strip | null): BarLook {
+  const { bar } = themeFor(theme, seen).window!;
+  const background = page ? blend(bar.background, page.color, page.opacity) : bar.background;
+  const tone = colorLuma(background) >= LIGHT_LUMA ? 'light' : 'dark';
+  const { toolbar, address, bar: tinted } = themeFor(theme, tone).window!;
+  const glass = theme.glass![tone];
   return {
-    css,
-    nav: `<div class="glass nav">${tool('back', bar.navButton)}<span class="separator"></span>${tool('forward', bar.navButton, true)}</div>`,
-    address: field(' glass', icon('reload')),
-    actions: `<div class="glass actions">${tool('share', bar.button)}${tool('newTab', bar.button)}${tool('tabs', bar.button)}</div>`,
+    tone,
+    colors: {
+      bar: background,
+      divider: page ? blend(bar.divider, blend(background, tinted.tintedDivider, 1), page.opacity) : bar.divider,
+      glyph: toolbar.glyph,
+      'glyph-off': toolbar.glyphOff,
+      separator: toolbar.separator,
+      address: address.color,
+      'address-icon': address.icon,
+      'glass-shadow': glass.shadow,
+      ...Object.fromEntries(glassOver(glass, background).map((color, i) => [`glass-${i}`, color])),
+    },
   };
 }
 
-function sceneCss(theme: Theme, win: Window, box: Layout, toolbarCss: string): string {
-  const fieldHeight = win.toolbar?.height ?? 0;
+function barSpace({ dots, bar, toolbar, address }: Window, width: number) {
+  const nav = bar.padding[0] + 3 * dots.size + 2 * dots.gap + toolbar.navGap + toolbar.button + toolbar.pillGap;
+  const from = nav + 2 * toolbar.navButton + 1 + toolbar.pillGap;
+  const to = width - bar.padding[1] - 3 * toolbar.button - toolbar.pillGap;
+  const field = Math.max(address.minWidth, Math.round(address.share * width));
+  const left = Math.round(Math.min(to - field, Math.max(from, (width - field) / 2)));
+  return { field: { left, width: field }, narrowest: width - (to - from) + address.minWidth };
+}
+
+export function windowProblem(theme: Theme, viewport: [number, number]): string | undefined {
+  if (!theme.window) return undefined;
+  const { width, k } = layout(theme, viewport);
+  const { narrowest } = barSpace(theme.window, width);
+  if (width >= narrowest) return undefined;
+  return `a page ${viewport.join('×')} is too narrow for a Mac window: at this height the toolbar needs a page at least ${Math.ceil(narrowest / k)} wide. Make target.viewport wider, film it as a phone ("device": "phone"), or use the "plain" theme`;
+}
+
+function barCss(win: Window, width: number): string {
+  const { bar, dots, toolbar, address } = win;
+  const { field } = barSpace(win, width);
+  return `
+  .bar { height: ${bar.height}px; background: var(--bar); box-sizing: border-box; display: flex; align-items: center; padding: 0 ${bar.padding[1]}px 0 ${bar.padding[0]}px; position: relative; }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--divider); }
+  .dot { width: ${dots.size}px; height: ${dots.size}px; border-radius: 50%; margin-right: ${dots.gap}px; }
+${BUTTONS.map((b) => `  .dot.${b} { background: ${dots[b].fill}; box-shadow: inset 0 0 0 ${dots.outlineWidth}px ${dots[b].outline}; }`).join('\n')}
+  .glass { position: relative; isolation: isolate; height: ${toolbar.height}px; border-radius: ${toolbar.height / 2}px; display: flex; align-items: center; color: var(--glyph); box-shadow: 0 6px 10px -3px var(--glass-shadow); }
+  .glass-art { position: absolute; left: 0; top: 0; z-index: -1; display: none; }
+  .bar.light .glass-art.light, .bar.dark .glass-art.dark { display: block; }
+  .tool { width: ${toolbar.button}px; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .nav .tool { width: ${toolbar.navButton}px; }
+  .tool.off { color: var(--glyph-off); }
+  .icon { display: block; line-height: 0; font-style: normal; }
+  .icon svg { display: block; }
+  .separator { width: 1px; height: ${Math.round(toolbar.height * 0.55)}px; background: var(--separator); }
+  .glass.sidebar { margin-left: ${toolbar.navGap - dots.gap}px; }
+  .glass.nav { margin-left: ${toolbar.pillGap}px; }
+  .glass.actions { margin-left: auto; }
+  .glass.address { position: absolute; left: ${field.left}px; width: ${field.width}px; color: var(--address); font: ${address.font}; display: ${address.show ? 'flex' : 'none'}; justify-content: center; }
+  .address-text { margin: 0 ${toolbar.height}px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .address .icon { position: absolute; top: 50%; transform: translateY(-50%); color: var(--address-icon); }
+  .address .icon.page-menu { left: ${(toolbar.height - 12) / 2}px; }
+  .address .icon.reload { right: ${(toolbar.height - 12) / 2}px; }`;
+}
+
+function barHtml(theme: Theme, look: string, seen: Appearance, width: number, themeDir: string, address: string): string {
+  const win = theme.window!;
+  const { button, navButton, height, icons } = win.toolbar;
+  const { tone, colors } = barLook(theme, seen, null);
+  const icon = (name: ToolbarIcon, kind = '') => `<i class="icon${kind}">${fs.readFileSync(path.join(themeDir, icons[name]), 'utf8').trim()}</i>`;
+  const tool = (name: ToolbarIcon, off = '') => `<span class="tool ${name}${off}">${icon(name)}</span>`;
+  const pill = (name: string, width: number, inner: string) => `<div class="glass ${name}">${(['light', 'dark'] as const)
+    .map((t) => `<svg class="glass-art ${t}" width="${width}" height="${height}">${glassArt(theme.glass![t], `${look}-${name}-${t}`, width, height)}</svg>`).join('')}${inner}</div>`;
+  const parts = [
+    ...BUTTONS.map((b) => `<span class="dot ${b}"></span>`),
+    pill('sidebar', button, tool('sidebar')),
+    pill('nav', 2 * navButton + 1, `${tool('back', ' off')}<span class="separator"></span>${tool('forward', ' off')}`),
+    pill('address', barSpace(win, width).field.width, `${icon('pageMenu', ' page-menu')}<span class="address-text">${escapeHtml(address)}</span>${icon('reload', ' reload')}`),
+    pill('actions', 3 * button, `${tool('share')}${tool('newTab')}${tool('tabs')}`),
+  ];
+  return `<div class="bar ${tone}" style="${Object.entries(colors).map(([name, color]) => `--${name}: ${color}`).join('; ')}">${parts.join('')}</div>`;
+}
+
+function sceneCss(theme: Theme, win: Window, box: Layout): string {
   return `
   & { position: absolute; inset: 0; background: ${theme.stage.background}; }
   .window { position: absolute; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px;
     border-radius: ${win.radius}px; box-shadow: ${win.shadow}; overflow: hidden; background: ${win.background}; }
-  .window::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: ${win.border}; pointer-events: none; }
-  .bar { height: ${win.bar.height}px; background: ${win.bar.background}; border-bottom: 1px solid ${win.bar.divider};
-    box-sizing: border-box; display: flex; align-items: center; padding: 0 ${win.bar.padding[1]}px 0 ${win.bar.padding[0]}px; position: relative; }
-  .dot { width: ${win.dots.size}px; height: ${win.dots.size}px; border-radius: 50%; margin-right: ${win.dots.gap}px; }
-${BUTTONS.map((b) => `  .dot.${b} { background: ${win.dots[b].fill}; box-shadow: inset 0 0 0 ${win.dots.outlineWidth}px ${win.dots[b].outline}; }`).join('\n')}
-  .address { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: ${win.address.width}px; height: ${fieldHeight}px;
-    color: ${win.address.color}; font: ${win.address.font}; display: ${win.address.show ? 'flex' : 'none'}; align-items: center; justify-content: center; }${toolbarCss}
+  .window::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: ${win.border}; pointer-events: none; }${barCss(win, box.width)}
   .content { position: absolute; left: 0; top: ${win.bar.height}px; width: ${box.width}px; height: ${box.height - win.bar.height}px; overflow: hidden; }
   .content img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .caret { position: absolute; left: 0; top: 0; display: none; }`;
@@ -151,30 +211,20 @@ function bareSceneCss(background: string, box: Layout, shows: Box): string {
   .caret { position: absolute; left: 0; top: 0; display: none; }`;
 }
 
-const bareSceneHtml = (look: string) => `<div class="scene ${look}">
-  <div class="window"><div class="content"><img class="shot" alt=""><img class="fade" alt="" style="opacity: 0"><div class="caret"></div></div></div>
+const sceneHtml = (look: string, bar = '') => `<div class="scene ${look}">
+  <div class="window">${bar}<div class="content"><img class="shot" alt=""><img class="fade" alt="" style="opacity: 0"><div class="caret"></div></div></div>
 </div>`;
-
-function sceneHtml(look: string, win: Window, glass: GlassTone, themeDir: string, address: string): string {
-  const parts = toolbarParts(win, glass, themeDir, address);
-  return `<div class="scene ${look}">
-  <div class="window">
-    <div class="bar">${BUTTONS.map((b) => `<span class="dot ${b}"></span>`).join('')}${parts.nav}${parts.address}${parts.actions}</div>
-    <div class="content"><img class="shot" alt=""><img class="fade" alt="" style="opacity: 0"><div class="caret"></div></div>
-  </div>
-</div>`;
-}
 
 export function stageHtml(theme: Theme, address: string, box: Layout, cursors: Record<string, StageCursor>, themeDir: string, { start = 'light', dark }: { start?: Appearance; dark?: Theme } = {}, bare?: Bare): string {
   const { cursor } = theme;
   const looks: [string, Theme, Appearance][] = dark ? [['light', theme, 'light'], ['dark', dark, 'dark']] : [['only', theme, start]];
   const [W, H] = bare?.size ?? theme.stage.size;
-  const css = (t: Theme, seen: Appearance) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box, toolbarParts(t.window, t.glass[seen], themeDir, address).css) : bareSceneCss(t.stage.background, box, fullView(box)));
-  const html = (look: string, t: Theme, seen: Appearance) => (bare || !t.window ? bareSceneHtml(look) : sceneHtml(look, t.window, t.glass[seen], themeDir, address));
+  const css = (t: Theme) => (bare ? bareSceneCss(t.focus!.background, box, bare.shows) : t.window ? sceneCss(t, t.window, box) : bareSceneCss(t.stage.background, box, fullView(box)));
+  const html = (look: string, t: Theme, seen: Appearance) => sceneHtml(look, bare || !t.window ? '' : barHtml(t, look, seen, box.width, themeDir, address));
   const keys = Object.keys(cursors);
   const face = (t: Theme, seen: Appearance) => {
     const w = t.window;
-    if (w) return { fill: w.bar.background, ink: w.address.color, edge: w.border };
+    if (w) return { fill: w.bar.background, ink: w.toolbar.glyph, edge: w.border };
     return seen === 'dark'
       ? { fill: '#1f1f1f', ink: '#ffffff', edge: '1px solid rgb(255 255 255 / 0.1)' }
       : { fill: '#f2f2f2', ink: '#1f1f1f', edge: '1px solid #e6e6e6' };
@@ -183,9 +233,9 @@ export function stageHtml(theme: Theme, address: string, box: Layout, cursors: R
 <meta charset="utf-8">
 <style>
   html, body { margin: 0; width: ${W}px; height: ${H}px; overflow: hidden; }
-${looks.map(([look, t, seen]) => `  .scene.${look} {${css(t, seen)}\n  }`).join('\n')}
+${looks.map(([look, t]) => `  .scene.${look} {${css(t)}\n  }`).join('\n')}
   .scene.dark { opacity: 0; }
-  .cursor { position: absolute; left: 0; top: 0; visibility: hidden; }
+  .cursor { position: absolute; left: 0; top: 0; visibility: hidden; object-fit: cover; }
   .keys { position: absolute; left: 50%; bottom: 18px; display: flex; gap: 8px; visibility: hidden; transform: translateX(-50%); z-index: 2; }
   .keys span { box-sizing: border-box; min-width: 36px; height: 34px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-radius: 8px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 16px rgb(0 0 0 / 0.1); font: 600 16px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 ${looks.map(([look, t, seen]) => { const f = face(t, seen); return `  .keys.${look} span { background: ${f.fill}; color: ${f.ink}; border: ${f.edge}; }`; }).join('\n')}
@@ -195,7 +245,7 @@ ${keys.map((key, i) => `<img class="cursor" data-key="${escapeHtml(key)}" id="cu
 ${looks.map(([look]) => `<div class="keys ${look}"></div>`).join('\n')}
 <script>
   const box = ${JSON.stringify(box)};
-  const art = ${JSON.stringify(Object.fromEntries(keys.map((key) => [key, { size: cursors[key].size, hotspot: cursors[key].hotspot, shadow: cursors[key].shadow }])))};
+  const art = ${JSON.stringify(Object.fromEntries(keys.map((key) => [key, { size: cursors[key].size, hotspot: cursors[key].hotspot, shadow: cursors[key].shadow, spin: cursors[key].spin }])))};
   const pressScale = ${cursor.pressScale};
   const byKey = {};
   const fit = (img) => {
@@ -218,33 +268,35 @@ ${looks.map(([look]) => `<div class="keys ${look}"></div>`).join('\n')}
   const darkScene = document.querySelector('.scene.dark');
   const sx = (x) => box.contentLeft + x * box.k, sy = (y) => box.contentTop + y * box.k;
   const show = async (img, src) => { if (img.getAttribute('src') !== src) { img.src = src; await img.decode(); } };
-  const caretWidth = Math.max(1, Math.round(${theme.caret.width} * box.k));
-  const paint = async (scene, footage, c, address) => {
-    const addressText = scene.querySelector('.address-text');
-    if (addressText && addressText.textContent !== address) addressText.textContent = address;
+  const caretWidth = Math.max(1, Math.round(${theme.caret.width} * box.k)), caretRadius = ${theme.caret.radius} * box.k;
+  const dress = (bar, { tone, colors }, address, history) => {
+    bar.className = 'bar ' + tone;
+    for (const [name, color] of Object.entries(colors)) bar.style.setProperty('--' + name, color);
+    bar.querySelector('.address-text').textContent = address;
+    for (const way of ['back', 'forward']) bar.querySelector('.' + way).classList.toggle('off', !history[way]);
+  };
+  const paint = async (scene, footage, c) => {
     const fade = scene.querySelector('.fade');
     await show(scene.querySelector('.shot'), footage.src);
     if (footage.fade) await show(fade, footage.fade.src);
     fade.style.opacity = footage.fade ? footage.fade.opacity : 0;
     const caret = scene.querySelector('.caret');
     caret.style.display = c && c.opacity > 0 ? 'block' : 'none';
-    if (c) Object.assign(caret.style, { left: Math.round(c.x * box.k) + 'px', top: Math.round(c.y * box.k) + 'px', width: caretWidth + 'px', height: Math.round(c.height * box.k) + 'px', background: c.color, opacity: c.opacity });
+    if (c) Object.assign(caret.style, { left: Math.round(c.x * box.k) + 'px', top: Math.round(c.y * box.k) + 'px', width: caretWidth + 'px', borderRadius: caretRadius + 'px', height: Math.round(c.height * box.k) + 'px', background: c.color, opacity: c.opacity });
   };
-  window.render = async ({ footage, overlay: o, address, dark }) => {
+  window.render = async ({ footage, overlay: o, address, history, bars, dark, at }) => {
     if (darkScene) darkScene.style.opacity = dark;
+    document.querySelectorAll('.bar').forEach((bar, i) => dress(bar, bars[i], address, history));
     const shown = darkScene ? scenes.filter((s) => (s === darkScene ? dark > 0 : dark < 1)) : scenes;
-    await Promise.all(shown.map((s) => paint(s, footage, o.caret, address)));
+    await Promise.all(shown.map((s) => paint(s, footage, o.caret)));
     for (const c of Object.values(byKey)) c.style.visibility = 'hidden';
-    const place = (key, opacity) => {
-      const img = key && byKey[key];
-      if (!img) return;
-      const h = art[key].hotspot;
+    for (const [key, share] of o.cursors) {
+      const img = byKey[key], opacity = o.opacity * share, { hotspot: h, spin } = art[key];
       img.style.visibility = opacity > 0 ? 'visible' : 'hidden';
       img.style.opacity = opacity;
       img.style.transform = 'translate(' + (sx(o.x) - h[0] * box.k) + 'px,' + (sy(o.y) - h[1] * box.k) + 'px) scale(' + (o.pressed ? pressScale : 1) + ')';
-    };
-    if (o.from !== o.cursor) place(o.from, o.opacity * (1 - o.mix));
-    place(o.cursor, o.from === o.cursor ? o.opacity : o.opacity * o.mix);
+      if (spin) img.style.objectPosition = '0 ' + ((Math.floor(at / spin.every) % spin.steps) / (spin.steps - 1)) * 100 + '%';
+    }
     const showKeys = o.keys && o.keys.opacity > 0;
     for (const row of document.querySelectorAll('.keys')) {
       row.replaceChildren();

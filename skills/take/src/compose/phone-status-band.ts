@@ -1,13 +1,13 @@
 import type { PageTop } from '../drivers/web/events.ts';
 import { PHONE, phonePage } from '../take/phone-geometry.ts';
 
-export function pageTops(changes: readonly [number, PageTop][], count: number): PageTop[] {
-  const tops: PageTop[] = [];
+export function everyFrame<T>(changes: readonly [number, T][], count: number): T[] {
+  const values: T[] = [];
   for (let f = 0, i = 0; f < count; f++) {
     while (i + 1 < changes.length && changes[i + 1][0] <= f) i++;
-    tops.push(changes[i][1]);
+    values.push(changes[i][1]);
   }
-  return tops;
+  return values;
 }
 
 type Rows = { top: number; height: number };
@@ -25,29 +25,27 @@ function furthest(f: number, rows: (g: number) => number | undefined, all: numbe
   return best;
 }
 
-export function bandAt(tops: readonly PageTop[], f: number): Band {
+export function bandAt(tops: readonly PageTop[], colors: readonly string[], f: number): Band {
   const [height, pageHeight] = [PHONE.pageTop, phonePage()[1]];
-  const now = tops[f];
-  if (now.cover) return { pieces: [{ top: 0, height, color: now.cover }] };
+  const [now, color] = [tops[f], colors[f]];
   const pieces: BandPiece[] = [];
   const add = (piece: BandPiece) => {
     const last = pieces.at(-1);
-    if (last && 'color' in last && 'color' in piece && last.color === piece.color) last.height += piece.height;
+    if (last && 'color' in last && 'color' in piece) last.height += piece.height;
     else pieces.push(piece);
   };
-  const docTop = now.scrollY - height;
-  const filmed = (g: number): [number, number] => [tops[g].scrollY + tops[g].depth - docTop, tops[g].scrollY + pageHeight - docTop];
+  const above = Math.min(height, Math.max(0, height - now.scrollY));
+  if (above > 0) add({ top: 0, height: above, color });
+  const from = now.content - height;
+  const filmed = (g: number): [number, number] => [tops[g].content + tops[g].depth - from, tops[g].content + pageHeight - from];
   const shows = (g: number, y: number) => {
     const [lo, hi] = filmed(g);
-    return lo <= y && y < hi && tops[g].inner === now.inner && tops[g].scrollHeight === now.scrollHeight;
+    return lo <= y && y < hi && tops[g].page === now.page && colors[g] === color;
   };
-  const rest = tops.slice(0, f + 1).findLast((t) => t.scrollY <= 0)?.color ?? now.color;
-  const above = Math.min(height, Math.max(0, -docTop));
-  if (above > 0) add({ top: 0, height: above, color: rest });
   for (let y = above; y < height;) {
     const g = furthest(f, (g) => (shows(g, y) ? filmed(g)[1] : undefined), height);
     const end = g === undefined ? Math.min(height, Math.floor(y) + 1) : Math.min(height, filmed(g)[1]);
-    add(g === undefined ? { top: y, height: end - y, color: now.color } : { top: y, height: end - y, frame: g, row: docTop + y - tops[g].scrollY });
+    add(g === undefined ? { top: y, height: end - y, color } : { top: y, height: end - y, frame: g, row: from + y - tops[g].content });
     y = end;
   }
   return { pieces };

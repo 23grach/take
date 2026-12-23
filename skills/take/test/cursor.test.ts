@@ -7,7 +7,7 @@ import { cursorReader, parseCursor } from '../src/drivers/web/cursor.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 import { cursorOpacity, overlayAt, shapeAt, stageCursors, totalFrames } from '../src/compose/timeline.ts';
 import { cursorArt } from '../src/compose/cursor-art.ts';
-import type { EventLog } from '../src/drivers/web/events.ts';
+import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
 
 let app: { url: string; close: () => Promise<unknown> };
 let browser: Browser;
@@ -67,7 +67,7 @@ const { theme } = loadTheme();
 function log(): EventLog {
   const pointer = Array.from({ length: 40 }, (_, f) => [f < 20 ? 100 : 100 + (f - 19) * 5, 200] as [number, number]);
   return {
-    version: 1, title: 't', url: 'http://127.0.0.1/', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames: 40, pointer,
+    version: CAPTURE_FORMAT, title: 't', url: 'http://127.0.0.1/', fps: 60, device: 'desktop', frame: 'safari', viewport: [1440, 900], scale: 1, frames: 40, pointer,
     address: '', cursors: [[0, 'text'], [25, 'pointer']], carets: [[0, null]], loop: 'crossfade-to-start',
     events: [5, 8, 11].map((frame) => ({ frame, type: 'key' as const, key: 'a' })),
     steps: [], marks: {},
@@ -79,7 +79,19 @@ test('the drawn cursor takes the recorded shape', () => {
   assert.equal(shapeAt(l, 0), 'text');
   assert.equal(shapeAt(l, 24), 'text');
   assert.equal(shapeAt(l, 25), 'pointer');
-  assert.equal(overlayAt(l, theme, 30).shape, 'pointer');
+  assert.deepEqual(overlayAt(l, theme, 24).shapes, [['text', 1]]);
+  assert.deepEqual(overlayAt(l, theme, 25 + theme.cursor.morph).shapes, [['pointer', 1]]);
+});
+
+test('a new shape fades in from what is on screen, however soon it comes after the last one', () => {
+  const l = { ...log(), cursors: [[0, 'default'], [10, 'text'], [11, 'default'], [14, 'pointer'], [20, 'default']] } as EventLog;
+  const share = (f: number, shape: string) => overlayAt(l, theme, f).shapes.find(([s]) => s === shape)?.[1] ?? 0;
+  for (let f = 1; f < l.frames; f++) {
+    const total = overlayAt(l, theme, f).shapes.reduce((sum, [, share]) => sum + share, 0);
+    assert.ok(Math.abs(total - 1) < 1e-9, `frame ${f} adds up to ${total}`);
+    for (const shape of ['default', 'text', 'pointer']) assert.ok(Math.abs(share(f, shape) - share(f - 1, shape)) < 0.12, `${shape} jumps on frame ${f}`);
+  }
+  assert.ok(Array.from({ length: l.frames }, (_, f) => share(f, 'text')).every((s) => s < 0.01), 'a shape asked for on one frame is not seen');
 });
 
 test('each cursor gets a drawing: its own, the arrow if there is none, nothing for none', () => {
@@ -95,8 +107,10 @@ test('each cursor gets a drawing: its own, the arrow if there is none, nothing f
 
 test('on a Mac, every standard cursor is drawn with macOS\'s own', { skip: process.platform !== 'darwin' }, () => {
   const art = cursorArt(theme, '');
-  for (const c of ['default', 'pointer', 'text', 'crosshair', 'grab', 'grabbing', 'not-allowed', 'ew-resize', 'zoom-in'] as const)
+  for (const c of ['default', 'pointer', 'text', 'crosshair', 'grab', 'grabbing', 'not-allowed', 'ew-resize', 'zoom-in', 'progress', 'wait'] as const)
     assert.match(art[c]?.src ?? '', /^data:image\/png;base64,/, c);
+  assert.deepEqual([art.progress!.size, art.progress!.spin], [[28, 40], { steps: 15, every: 2 }], 'the busy cursor is one picture of fifteen, turning');
+  assert.equal(art.default.spin, undefined);
 });
 
 test('the cursor fades out when typing starts and back in when it moves', () => {

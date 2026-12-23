@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && node --test --test-timeout=180000 \"test/**/*.test.ts\"",
     "demo": "node examples/demo-app/serve.mjs",
-    "postinstall": "node src/install-browser.ts && node src/install-ffmpeg.ts"
+    "preinstall": "node bin/node-check.js",
+    "postinstall": "node src/install.ts"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",

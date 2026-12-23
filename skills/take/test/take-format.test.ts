@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { validateTake, showsNoCursor, DEFAULTS, ACTIONS, STEP_COMMON, STEP_FIELDS, TAKE_FIELDS, TARGET_FIELDS } from '../src/take/format.ts';
+import { validateTake, showsNoCursor, DEFAULTS, ACTIONS, SETUP_ONLY, STEP_COMMON, STEP_FIELDS, TAKE_FIELDS, TARGET_FIELDS } from '../src/take/format.ts';
 import { CONDITION_KINDS, TARGET_KINDS } from '../src/take/checks.ts';
 import { followedAddress } from '../src/take/address.ts';
 import { loadTake } from '../src/take/load.ts';
@@ -50,6 +50,19 @@ test('a phone types with thumbs: slower unless the step says otherwise', () => {
   assert.deepEqual(cpsOf(validateTake({ ...minimal(), steps: [{ do: 'type', text: 'hi' }] })), [14]);
 });
 
+test('a language is written as the browser knows it, or refused with an example', () => {
+  const localeOf = (locale: unknown) => {
+    const r = validateTake({ ...minimal(), target: { ...minimal().target, locale } });
+    return r.ok ? r.take.target.locale : r.errors;
+  };
+  assert.equal(localeOf('de-DE'), 'de-DE');
+  assert.equal(localeOf('pt-br'), 'pt-BR');
+  for (const wrong of ['German', 'de_DE', 'xx-YY', '', 7])
+    assert.deepEqual(localeOf(wrong), [`target.locale: must be a language the site can be shown in, written as language-COUNTRY, e.g. "de-DE", "pt-BR" or "ja-JP", got ${JSON.stringify(wrong)}`]);
+  const plain = validateTake(minimal());
+  assert.ok(plain.ok && !('locale' in plain.take.target));
+});
+
 test('"cursor": false hides the drawn cursor while the steps stay', () => {
   const hidden = validateTake({ ...minimal(), cursor: false });
   assert.ok(hidden.ok && hidden.take.cursor === false && showsNoCursor(hidden.take));
@@ -91,6 +104,21 @@ test('an "appearance" step switches the computer to light or dark mid-video, on 
     ['setup[0].do: setup isn\'t filmed, so a switch there only changes how the video starts: set target.appearance instead']);
 });
 
+test('a phone take presses only keys the iPhone keyboard has, and selects no text: the check says what to do instead', () => {
+  const onPhone = (step: unknown, list: 'setup' | 'steps' = 'steps') => {
+    const checked = validateTake({ ...minimal(), target: { kind: 'web', device: 'phone', url: 'http://localhost:3000' }, [list]: [step] });
+    return checked.ok ? [] : checked.errors;
+  };
+  assert.match(onPhone({ do: 'select', text: 'Moss' }).join(), /^steps\[0\]\.do: selecting text works on desktop only.*Leave the step out/);
+  for (const key of ['Tab', 'Escape', 'ArrowDown', 'Meta+K']) {
+    const [error] = onPhone({ do: 'press', key });
+    assert.ok(error?.startsWith(`steps[0].key: an iPhone's keyboard has no ${key} key`) && error.includes('tap its close button'), error);
+  }
+  for (const key of ['Enter', 'Backspace', 'Space', 'a', '€']) assert.deepEqual(onPhone({ do: 'press', key }), []);
+  assert.equal(onPhone({ do: 'press', key: 'Entr' }).length, 1, 'a misspelt key is reported once');
+  assert.match(onPhone({ do: 'press', key: 'Escape' }, 'setup').join(), /^setup\[0\]\.key: an iPhone's keyboard/);
+});
+
 test('typos get a suggestion', () => {
   const take = minimal();
   (take.steps[0] as Record<string, unknown>).taget = take.steps[0].target;
@@ -105,6 +133,16 @@ test('a target needs exactly one way to find the element', () => {
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: {} }] })[0], /give exactly one of role, label, text, placeholder, css$/);
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: { role: 'button', text: 'Save' } }] })[0], /\(got role and text\)/);
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: { role: 'Button' } }] })[0], /roles are lowercase, e.g. "button"/);
+});
+
+test('only a setup step that aims at something can be optional', () => {
+  const banner = { do: 'click', target: { role: 'button', name: 'Reject all' } };
+  const r = validateTake({ ...minimal(), setup: [{ ...banner, optional: true }] });
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+  assert.equal(r.take.setup![0].optional, true);
+  assert.match(errorsOf({ ...minimal(), steps: [{ ...banner, optional: true }] })[0], /^steps\[0\]\.optional: only a step in "setup" can be optional/);
+  assert.match(errorsOf({ ...minimal(), setup: [{ ...banner, optional: false }] })[0], /^setup\[0\]\.optional: can only be true .*got false$/);
+  assert.match(errorsOf({ ...minimal(), setup: [{ do: 'press', key: 'Escape', optional: true }] })[0], /^setup\[0\]\.optional: only a step with a "target" can be optional/);
 });
 
 test('each problem is reported with where it is', () => {
@@ -156,13 +194,15 @@ test('any step can be given a length in ms; a type step takes cps or ms, not bot
   assert.deepEqual(errorsOf(take([{ do: 'type', text: 'Hi', cps: 8, ms: 2000 }])), ['steps[0]: give "cps" (typing speed) or "ms" (how long the step lasts: the typing speed follows), not both']);
 });
 
-test('the address follows the page: same site keeps the shown domain with the new path, another site shows its own', () => {
-  assert.equal(followedAddress('shop.example', 'https://shop.example/', 'https://shop.example/payments'), 'shop.example/payments');
-  assert.equal(followedAddress('code.example.com/acme/app', 'https://code.example.com/acme-inc/app', 'https://code.example.com/acme-inc/app/issues/38261'), 'code.example.com/acme-inc/app/issues/38261');
-  assert.equal(followedAddress('boards.app', 'http://localhost:5173/', 'http://localhost:5173/projects/'), 'boards.app/projects');
+test('the address follows the page like Safari: only the site is left on another page, and the first page keeps the text the take gives it', () => {
+  assert.equal(followedAddress('shop.example', 'https://shop.example/', 'https://shop.example/payments'), 'shop.example');
+  assert.equal(followedAddress('code.example.com/acme/app', 'https://code.example.com/acme-inc/app', 'https://code.example.com/acme-inc/app/issues/38261'), 'code.example.com');
+  assert.equal(followedAddress('boards.app/projects', 'http://localhost:5173/', 'http://localhost:5173/settings/'), 'boards.app');
   assert.equal(followedAddress('code.example.com/acme/app', 'https://code.example.com/acme-inc/app', 'https://code.example.com/acme-inc/app#readme'), 'code.example.com/acme/app');
-  assert.equal(followedAddress('boards.app', 'http://localhost:5173/', 'https://docs.example.com/start'), 'docs.example.com/start');
+  assert.equal(followedAddress('boards.app', 'http://localhost:5173/', 'https://www.docs.example.com/start?id=1'), 'docs.example.com');
+  assert.equal(followedAddress('shop.example', 'https://www.shop.example/', 'https://shop.example/pay'), 'shop.example');
   assert.equal(followedAddress('', 'http://localhost:5173/', 'http://localhost:5173/projects'), '');
+  assert.equal(followedAddress('boards.app', 'http://localhost:5173/', 'http://127.0.0.1:8080/sign-in'), 'boards.app', 'another local app is still this product');
 });
 
 const formatDoc = readFileSync(fileURLToPath(new URL('../docs/take-format.md', import.meta.url)), 'utf8');
@@ -188,6 +228,8 @@ test('docs/take-format.md lists every step and its fields, and no others', () =>
   assert.deepEqual(documented, accepted);
   const shared = steps.split('\n').find((line) => line.startsWith('Every step has')) ?? '';
   assert.deepEqual(sorted(codeNames(shared)), sorted(STEP_COMMON));
+  const setup = tableRows(docSection('Top level')).find(([field]) => field === '`setup`')?.join(' | ') ?? '';
+  for (const field of SETUP_ONLY) assert.match(setup, new RegExp(`"${field}": true`));
 });
 
 test('docs/take-format.md lists every kind of target and condition', () => {
