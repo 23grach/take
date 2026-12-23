@@ -49,7 +49,7 @@ export async function tick(s: PerformState) {
   const { page, clock, phone, watch, cursors, carets } = s;
   s.path[clock.frame] = [round(s.pointer[0]), round(s.pointer[1])];
   if (watch) {
-    const shape = phone ? 'default' : await s.cursorAt(s.pointer).catch((): Cursor => cursors.at(-1)?.[1] ?? 'default');
+    const [shape, typing] = phone ? ['default' as const, null] : await Promise.all([s.cursorAt(s.pointer).catch((): Cursor => cursors.at(-1)?.[1] ?? 'default'), s.caretNow()]);
     if (!sameCursor(cursors.at(-1)?.[1], shape)) cursors.push([clock.frame, shape]);
     if (phone) {
       const lastScroll = s.events.findLast((e) => e.type === 'scroll')?.frame ?? -Infinity;
@@ -57,15 +57,11 @@ export async function tick(s: PerformState) {
       await followKeyboard(phone, page, clock.frame, swiping);
       await followFold(phone, page, clock.frame, { touching: s.touching, swiping });
     }
-    const caret = phone ? await measurePhoneCaret(page).catch(() => null) : await s.caretNow();
+    const caret = phone ? await measurePhoneCaret(page).catch(() => null) : typing;
     if (!carets.length || JSON.stringify(carets.at(-1)![1]) !== JSON.stringify(caret)) carets.push([clock.frame, caret]);
   }
   await clock.tick();
-  if (phone && watch) {
-    await followTop(phone, page, clock.frame - 1);
-    await followEdges(phone, page, clock.frame - 1);
-    await followHistory(phone, clock.frame - 1);
-  }
+  if (phone && watch) await Promise.all([followTop(phone, page, clock.frame - 1), followEdges(phone, page, clock.frame - 1), followHistory(phone, clock.frame - 1)]);
   if (s.window) await followWindow(s.window, page, clock.frame - 1, s.events);
   if (s.urls.at(-1)![1] !== page.url()) s.urls.push([clock.frame - 1, page.url()]);
   s.eventLog.frames = clock.frame;

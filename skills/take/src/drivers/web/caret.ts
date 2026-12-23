@@ -10,7 +10,7 @@ export interface Caret {
 
 export const HIDE_ID = 'take-hidden-caret';
 
-const HIDE: [string, string] = [HIDE_ID, `*:not(#${HIDE_ID}) { caret-color: transparent !important; }`];
+const HIDE: [string, string] = [HIDE_ID, `:read-write:not(#${HIDE_ID}) { caret-color: transparent !important; }`];
 
 export async function hideCaret(page: Page): Promise<void> {
   await page.addInitScript(addPageStyle, HIDE);

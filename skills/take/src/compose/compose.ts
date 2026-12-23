@@ -92,6 +92,18 @@ export interface ComposeResult {
 
 const HOST = 'http://take.local/';
 
+function repeats(capture: string, frames: string[]) {
+  let read = 0;
+  let last: Buffer | undefined;
+  return (upTo: number) => {
+    for (; read < frames.length && read <= upTo; read++) {
+      const picture = fs.readFileSync(path.join(capture, frames[read]));
+      if (last?.equals(picture)) frames[read] = frames[read - 1];
+      else last = picture;
+    }
+  };
+}
+
 function heldUntilUsed<T>(work: Promise<T>): Promise<T> {
   work.catch(() => {});
   return work;
@@ -139,9 +151,11 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
       : stageHtml(theme, shown, stage.box, art, themeDir, { start }, bare);
   const first = range?.[0] ?? 0;
   const lookAhead = stage.phone ? Math.max(stage.phone.finger.lead, KEYBOARD_SLIDE) : 0;
+  const nameRepeats = repeats(capture, info.frames);
   const ready = async (f: number): Promise<boolean> => {
     while (!ended && (recorded <= f + lookAhead || awaitsKey(log, f + lookAhead))) ({ frames: recorded, ended } = await follow!.wait(Math.max(recorded, f + lookAhead) + 1));
     while (info.frames.length < recorded) info.frames.push(frameFile(info.frames.length));
+    nameRepeats(f + lookAhead);
     return f <= (range ? range[1] : totalFrames(log, theme) - 1);
   };
 
@@ -158,15 +172,26 @@ export async function compose({ capture, out, theme: themeName = DEFAULTS.theme,
     const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = heldUntilUsed(queues[i].then(() => fn(page)))));
     const frame = { log, theme, info: info as CaptureInfo, shown };
     const stateAt = !stage.phone ? desktopStates(frame, base, start, art, onEvery, pages[0]) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
-    const draw = (f: number): Promise<Buffer> => {
-      const state = heldUntilUsed(Promise.resolve(stateAt(f)));
-      const i = (f - first) % pages.length;
+    let turn = 0;
+    const paint = (state: unknown): Promise<Buffer> => {
+      const i = turn++ % pages.length;
       const jpeg = queues[i].then(async () => {
-        await pages[i].evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), await state);
+        await pages[i].evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), state);
         return pages[i].screenshot({ type: 'jpeg', quality: 95 });
       });
       queues[i] = jpeg.catch(() => {});
       return jpeg;
+    };
+    let last: Promise<{ look: string; jpeg: Promise<Buffer> } | undefined> = Promise.resolve(undefined);
+    const draw = (f: number): Promise<Buffer> => {
+      const [before, now] = [last, heldUntilUsed(Promise.resolve(stateAt(f)))];
+      const drawn = heldUntilUsed((async () => {
+        const [painted, state] = [await before, await now];
+        const look = JSON.stringify(state);
+        return painted?.look === look ? painted : { look, jpeg: heldUntilUsed(paint(state)) };
+      })());
+      last = drawn;
+      return heldUntilUsed(drawn.then(({ jpeg }) => jpeg));
     };
     const ahead: Promise<Buffer>[] = [];
     const send = async (): Promise<boolean> => {
@@ -320,7 +345,7 @@ function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, st
       address: addressAt(log, theme, shown, f),
       history: historyAt(log, theme, f),
       dark: darknessAt(log, theme, start, f),
-      at: f,
+      at: [...cursors.keys()].some((key) => 'spin' in arts[key]) ? f : 0,
     };
   };
 }

@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { compose, composeWorkers, following } from '../src/compose/compose.ts';
+import { cursorArt } from '../src/compose/cursor-art.ts';
 import { pageAppearance } from '../src/compose/ffmpeg.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 import { KEY_SHOW, shortcutLabels } from '../src/compose/keys.ts';
 import { cursorOpacity, darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
-import type { CaptureInfo } from '../src/drivers/web/capture.ts';
+import { frameFile, type CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
 import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
 import { phoneCapture, WHITE, keyboardUp } from './phone-fixtures.ts';
@@ -232,6 +233,35 @@ test('compose follows a recording as it happens: same frames, in order, and noth
     broken.fail(new Error('step 2: can\'t find button "Save"'));
     await assert.rejects(stopped, /can't find button "Save"/);
     assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('failed')), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a picture the page repeats is drawn once and shown as often as it was filmed, while a turning cursor keeps turning over it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
+  try {
+    const [LIGHT, DARK] = [200, 60];
+    const filmed = [...Array(9).fill(LIGHT), DARK, DARK, LIGHT, ...Array(24).fill(DARK)];
+    fs.mkdirSync(path.join(dir, 'frames'));
+    for (const shade of [LIGHT, DARK]) execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${shade.toString(16).repeat(3)}:size=1440x900`, '-frames:v', '1', path.join(dir, `${shade}.jpg`)]);
+    filmed.forEach((shade, i) => fs.copyFileSync(path.join(dir, `${shade}.jpg`), path.join(dir, frameFile(i))));
+    const still: EventLog = { ...log(filmed.length), loop: 'none', pointer: Array(filmed.length).fill([720, 450]), cursors: [[0, 'wait']], events: [] };
+    fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames: filmed.map((_, i) => frameFile(i)), renderSeconds: 0, images: filmed.length }));
+    fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(still));
+    const out = path.join(dir, 'out.mp4');
+    assert.equal((await compose({ capture: dir, out, theme: 'default' })).frames, filmed.length);
+    const area = (crop: string) => {
+      const [w, h] = crop.split(':').map(Number);
+      const grey = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-vf', `crop=${crop},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+      return filmed.map((_, i) => grey.subarray(i * w * h, (i + 1) * w * h));
+    };
+    const shown = area('100:100:1700:900').map((frame) => (frame[5000] > 130 ? LIGHT : DARK));
+    assert.deepEqual(shown, filmed);
+    const cursor = area('120:120:1240:700').slice(12);
+    const moves = cursor.some((frame) => frame.some((v, i) => Math.abs(v - cursor[0][i]) > 40));
+    const art = cursorArt(theme, loadTheme().dir);
+    assert.equal(moves, 'spin' in (art.wait ?? art.default), 'the cursor turns if it is one that turns');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
