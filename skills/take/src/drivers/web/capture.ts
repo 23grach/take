@@ -19,6 +19,7 @@ import { smoothScrollsWithTime, type GlidingWindow } from './smooth-scroll.ts';
 import type { SoundCatcher } from './sound.ts';
 import { streamsWithTime } from './streams.ts';
 import type { Appearance } from '../../take/format.ts';
+import { PlainError } from '../../setup-error.ts';
 
 export type Mode = 'studio' | 'live';
 
@@ -48,27 +49,6 @@ export interface Recorder {
 
 const QUALITY = 92;
 export const frameFile = (i: number) => `frames/f${String(i).padStart(5, '0')}.jpg`;
-
-export function quickTimerYield(): boolean {
-  type Embedder = { setTimeout: (task: () => void, ms?: number) => () => void };
-  const clock = (globalThis as { __pwClock?: { controller?: { _embedder?: Embedder; __takeQuick?: true } } }).__pwClock?.controller;
-  if (!clock?._embedder?.setTimeout) return false;
-  if (clock.__takeQuick) return true;
-  const embedder = clock._embedder;
-  const original = embedder.setTimeout.bind(embedder);
-  const queue: (() => void)[] = [];
-  const channel = new MessageChannel();
-  channel.port1.onmessage = () => queue.shift()?.();
-  embedder.setTimeout = (task, ms) => {
-    if (ms) return original(task, ms);
-    let cancelled = false;
-    queue.push(() => cancelled || task());
-    channel.port2.postMessage(0);
-    return () => void (cancelled = true);
-  };
-  clock.__takeQuick = true;
-  return true;
-}
 
 export function dateMovesAsPicturesLoad(): boolean {
   const w = globalThis as { __pwClock?: { controller?: { now(): number; _now?: { time: number }; __takeLoads?: true } } };
@@ -116,7 +96,7 @@ export async function picture<T>(page: Page, shot: Promise<T>): Promise<T> {
   const got = await Promise.race([shot, late]).finally(() => clearTimeout(timer));
   if (got !== 'late') return got as T;
   if (pageState.get(page)?.unthrottled) throw new NeedsFrameLimit(`the page stopped drawing (no picture for ${STALL_MS / 1000} s)`);
-  throw new Error(`the page stopped drawing: no picture came back for ${STALL_MS / 1000} s`);
+  throw new PlainError(`the page stopped drawing: no picture came back for ${STALL_MS / 1000} s`);
 }
 
 function checkDrawing(page: Page): void {
@@ -176,7 +156,6 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
   const now = Math.floor(Date.now() / 1000) * 1000;
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
-  await page.context().addInitScript(quickTimerYield);
   await page.context().addInitScript(reportTimerErrors);
   const seen = { media: false, unthrottled, viewTransition: false };
   pageState.set(page, seen);
@@ -186,7 +165,6 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
     await page.context().exposeBinding('__takeViewTransition', () => void (seen.viewTransition = true));
     await page.context().addInitScript(watchViewTransitions);
   }
-  await page.evaluate(quickTimerYield);
   await page.context().addInitScript(dateMovesAsPicturesLoad);
   for (const keepsTime of [idleWithTime, smoothScrollsWithTime]) {
     await page.context().addInitScript(keepsTime);

@@ -65,21 +65,20 @@ function parse(outline: string): Node[] {
     while (stack.length > 1 && stack[stack.length - 1].indent >= indent) stack.pop();
     const parent = stack[stack.length - 1];
     const p = parseLine(m[2]);
+    const place = { indent, into: parent.into, names: parent.names };
+    stack.push(place);
     if (!p || DROPPED.has(p.role)) {
       if (!p) parent.into.push({ line: m[2], label: '', kind: 'element', children: [] });
-      stack.push({ indent, into: parent.into, names: parent.names });
       continue;
     }
     const inlineText = p.role === 'text' ? p.value : p.name === undefined && DISSOLVED_UNNAMED.has(p.role) ? p.value : undefined;
     if (p.role === 'text' || inlineText !== undefined) {
       const text = inlineText ?? '';
       if (text && !parent.names.some((n) => normal(n).includes(normal(text)))) parent.into.push({ line: `text: ${quoteValue(short(text))}`, label: text, kind: 'text', children: [] });
-      stack.push({ indent, into: parent.into, names: parent.names });
       continue;
     }
     const repeatsParent = p.role === 'img' && p.name !== undefined && parent.names.some((n) => normal(n).includes(normal(p.name!)));
     if ((p.name === undefined && DISSOLVED_UNNAMED.has(p.role)) || repeatsParent) {
-      stack.push({ indent, into: parent.into, names: parent.names });
       continue;
     }
     const key = `${p.role}${p.name === undefined ? '' : ` "${short(p.name)}"`}${p.attrs}`;
@@ -90,7 +89,7 @@ function parse(outline: string): Node[] {
       children: [],
     };
     parent.into.push(node);
-    stack.push({ indent, into: node.children, names: p.name ? [...parent.names, p.name] : parent.names });
+    Object.assign(place, { into: node.children, names: p.name ? [...parent.names, p.name] : parent.names });
   }
   return roots;
 }

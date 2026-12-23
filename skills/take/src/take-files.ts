@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Mode } from './drivers/web/capture.ts';
-import { SetupError } from './setup-error.ts';
+import { PlainError, SetupError } from './setup-error.ts';
 
 const IN_ITS_OWN_FOLDER = 'take.json';
 const HIDDEN = '.take';
@@ -34,7 +34,22 @@ export function filesOf(takeFile: string, mode: Mode = 'studio'): TakeFiles {
 export function takeOf(video: string): string | undefined {
   const dir = path.dirname(path.resolve(video));
   const name = path.basename(video, path.extname(video)).replace(/-draft$/, '');
-  return [path.join(dir, `${name}.json`), path.join(dir, '..', IN_ITS_OWN_FOLDER)].find((file) => fs.existsSync(file));
+  const hiddenIn = path.basename(path.dirname(dir)) === HIDDEN ? [path.join(dir, '..', '..')] : [];
+  return [...[dir, ...hiddenIn].map((at) => path.join(at, `${name}.json`)), ...hiddenIn.map((at) => path.join(at, IN_ITS_OWN_FOLDER)), path.join(dir, '..', IN_ITS_OWN_FOLDER)].find((file) => fs.existsSync(file));
+}
+
+export function takeAt(given: string): string | undefined {
+  const isFile = (file: string) => !!fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+  if (/\.mp4$/i.test(given)) return takeOf(given);
+  return [given, `${given.replace(/[/\\]+$/, '')}.json`, path.join(given, IN_ITS_OWN_FOLDER)].find(isFile);
+}
+
+export function findTake(given: string): string {
+  const found = takeAt(given);
+  if (found) return found;
+  const folder = fs.statSync(given, { throwIfNoEntry: false })?.isDirectory() ? given : path.dirname(given);
+  const takes = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.endsWith('.json') && /"steps"\s*:/.test(fs.readFileSync(path.join(folder, name), 'utf8'))) : [];
+  throw new PlainError(`${folder === given ? `${given} is a folder, not a take` : `there is no take at ${given}`}${takes.length ? `. In ${folder}: ${takes.slice(0, 8).join(', ')}${takes.length > 8 ? '…' : ''}` : ''}`);
 }
 
 const REFUSALS: Record<string, string> = {

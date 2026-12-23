@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { INSTALL_PACKAGES, inTakeFolder, SetupError } from './setup-error.ts';
+import { INSTALL_PACKAGES, inTakeFolder, PlainError, SetupError } from './setup-error.ts';
 
 interface Copy {
   version: string;
@@ -55,4 +55,10 @@ export function ffmpegProblem(): string | undefined {
   } catch (e) {
     return (e as Error).message;
   }
+}
+
+export function rawPictures(file: string, filter: string, ...more: string[]): Buffer {
+  const { status, stdout, stderr } = spawnSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', filter, ...more, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 31 });
+  if (status !== 0 || !stdout.length) throw new PlainError(`ffmpeg couldn't read ${file}: ${stderr.toString().trim()}`);
+  return stdout;
 }

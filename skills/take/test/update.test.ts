@@ -33,7 +33,7 @@ function place(root: string, file: string, body = ''): string {
 }
 
 function newer(version = '9.0.0') {
-  return async () => ({ ok: true, async json() { return { version }; } });
+  return async () => ({ ok: true, async json() { return { tag_name: `v${version}` }; } });
 }
 
 test('semver compares numerically, and a prerelease is behind its release', () => {
@@ -67,7 +67,7 @@ test('a fresh cache is reused and an old one is fetched again', async () => {
     let calls = 0;
     const fetch = async () => {
       calls++;
-      return { ok: true, async json() { return { version: '1.2.3' }; } };
+      return { ok: true, async json() { return { tag_name: 'v1.2.3' }; } };
     };
     const host = { env: {}, cacheDir: dir, home, fetch, now: () => now, localVersion: '1.2.3' };
     assert.equal(await publishedVersion(host), '1.2.3');
@@ -94,7 +94,7 @@ test('a failed check is not cached', async () => {
     };
     const host = { env: {}, cacheDir: dir, fetch, localVersion: '0.4.0' };
     assert.equal(await publishedVersion(host), undefined);
-    assert.equal(await publishedVersion({ ...host, fetch: async () => { calls++; return { ok: true, async json() { return { version: 'nope' }; } }; } }), undefined);
+    assert.equal(await publishedVersion({ ...host, fetch: async () => { calls++; return { ok: true, async json() { return { tag_name: 'nope' }; } }; } }), undefined);
     assert.equal(calls, 2);
     assert.deepEqual(fs.readdirSync(dir), []);
   } finally {
@@ -309,6 +309,33 @@ test('a failed update says why, and is not tried again until the next day or the
   }
 });
 
+test('an update waits for the next run while another take is being recorded', async () => {
+  const cacheDir = temp('take-update-busy-');
+  const home = fs.realpathSync(temp('take-update-home-'));
+  try {
+    const skillRoot = path.join(home, '.agents', 'skills', 'take');
+    setVersion(skillRoot, '0.4.0');
+    const ran: string[] = [];
+    const spawn = (command: string) => {
+      ran.push(command);
+      setVersion(skillRoot, '0.5.0');
+      return { status: 0 };
+    };
+    const recordBeside = (pid: number) => {
+      place(cacheDir, `running/${pid}`);
+      return withUpdate({ env: {}, cacheDir, home, skillRoot, localVersion: '0.4.0', fetch: newer('0.5.0'), spawn }, async () => {});
+    };
+    await recordBeside(process.ppid);
+    assert.deepEqual(ran, []);
+    fs.rmSync(path.join(cacheDir, 'running', String(process.ppid)));
+    await recordBeside(2 ** 30);
+    assert.deepEqual(ran, ['npx', 'npm']);
+    assert.deepEqual(fs.readdirSync(path.join(cacheDir, 'running')), []);
+  } finally {
+    for (const dir of [cacheDir, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a recording that fails still ends with the update', async () => {
   const home = fs.realpathSync(temp('take-update-home-'));
   try {
@@ -403,7 +430,7 @@ test('the check stays off for CI, tests, and the opt-out', async () => {
     let calls = 0;
     const fetch = async () => {
       calls++;
-      return { ok: true, async json() { return { version: '9.0.0' }; } };
+      return { ok: true, async json() { return { tag_name: 'v9.0.0' }; } };
     };
     for (const env of [{ CI: 'true' }, { NODE_TEST_CONTEXT: 'child-v8' }, { npm_lifecycle_event: 'test' }, { TAKE_NO_UPDATE: '1' }, {}]) {
       await withUpdate({ env, cacheDir: dir, fetch, noUpdate: Object.keys(env).length === 0, localVersion: '0.1.0', skillRoot: skillDir }, async () => {});

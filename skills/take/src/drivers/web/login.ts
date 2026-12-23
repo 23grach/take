@@ -5,6 +5,7 @@ import type { BrowserContext, Page } from 'playwright-core';
 import { launchBrowser } from '../../browser-binary.ts';
 import { isLocalUrl, shownUrl } from '../../take/address.ts';
 import { applyHarden, chromeUserAgent, hardenClientHints, hardenLaunchOptions } from './harden.ts';
+import { PlainError } from '../../setup-error.ts';
 
 export type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
 
@@ -29,7 +30,7 @@ export function readLogin(name: string): SavedLogin | undefined {
   const file = loginPath(name);
   if (!fs.existsSync(file)) return undefined;
   const login = JSON.parse(fs.readFileSync(file, 'utf8')) as SavedLogin;
-  if (!login?.state || !Array.isArray(login.state.cookies)) throw new Error(`${file} isn't a saved login`);
+  if (!login?.state || !Array.isArray(login.state.cookies)) throw new PlainError(`${file} isn't a saved login`);
   return login;
 }
 
@@ -108,7 +109,7 @@ export async function signIn(
     clearInterval(timer);
     await saving;
     if (browser.isConnected()) await context.storageState({ indexedDB: true }).then(keep).catch(() => quickSave());
-    if (!last) throw new Error(`the browser closed before anything was saved; run take login ${shownUrl(url)} again`);
+    if (!last) throw new PlainError(`the browser closed before anything was saved; run take login ${shownUrl(url)} again`);
     const sites = [...new Set(last.cookies.map((c) => c.domain.replace(/^\./, '').replace(/^www\./, '')))].sort();
     return { file: loginPath(name), cookies: last.cookies.length, sites };
   } finally {

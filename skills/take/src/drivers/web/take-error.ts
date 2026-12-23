@@ -1,4 +1,6 @@
-export class TakeError extends Error {
+import { PlainError } from '../../setup-error.ts';
+
+export class TakeError extends PlainError {
   readonly step: number;
   readonly reason: string;
   constructor(step: number, reason: string) {

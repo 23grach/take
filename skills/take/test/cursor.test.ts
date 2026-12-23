@@ -5,7 +5,7 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { launch } from '../src/drivers/web/browser.ts';
 import { cursorReader, parseCursor } from '../src/drivers/web/cursor.ts';
 import { loadTheme } from '../src/compose/themes.ts';
-import { cursorOpacity, overlayAt, shapeAt, stageCursors, totalFrames } from '../src/compose/timeline.ts';
+import { overlayAt, shapeAt, stageCursors, totalFrames } from '../src/compose/timeline.ts';
 import { cursorArt } from '../src/compose/cursor-art.ts';
 import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
 
@@ -115,9 +115,8 @@ test('on a Mac, every standard cursor is drawn with macOS\'s own', { skip: proce
 
 test('the cursor fades out when typing starts and back in when it moves', () => {
   const l = log();
-  const o = cursorOpacity(l, theme);
+  const o = Array.from({ length: totalFrames(l, theme) }, (_, f) => overlayAt(l, theme, f).opacity);
   const fade = theme.cursor.hideFade;
-  assert.equal(o.length, totalFrames(l, theme));
   assert.equal(o[4], 1);
   assert.ok(o[5] < 1, 'starts fading on the first key');
   assert.equal(o[5 + fade - 1], 0, 'gone after hideFade frames');

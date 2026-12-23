@@ -1,5 +1,5 @@
 import { closest } from './closest.ts';
-import { Checks, isObj, show, type Obj } from './checks.ts';
+import { Checks, CONDITION_KINDS, isObj, show, TARGET_KINDS, type Obj } from './checks.ts';
 import { phonePage, plainPhonePage } from './phone-geometry.ts';
 import { keyProblem, phoneKeyProblem } from './keys.ts';
 
@@ -152,6 +152,14 @@ function checkOptional(c: Checks, v: Obj, path: string, inSetup: boolean) {
   else if (!isObj(v.target)) c.fail(`${path}.optional`, 'only a step with a "target" can be optional: it is skipped when the target isn\'t on the page');
 }
 
+function placeInStep(action: (typeof ACTIONS)[number], key: string, value: unknown): string | undefined {
+  const inside = (field: string, name = key) => `in "${field}": { "${name}": ${show(value)} }`;
+  if (action === 'wait') return CONDITION_KINDS.some((kind) => kind === key) ? inside('for') : undefined;
+  if (!(STEP_FIELDS[action] as readonly string[]).includes('target')) return undefined;
+  if (key === 'selector') return inside('target', 'css');
+  return [...TARGET_KINDS, 'name'].some((kind) => kind === key) ? inside('target') : undefined;
+}
+
 function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup: boolean): Step | undefined {
   if (!isObj(v)) return void c.fail(path, `must be an object such as { "do": "click", "target": … }, got ${show(v)}`);
   if (!('do' in v)) return void c.fail(path, `missing "do" (one of ${ACTIONS.join(', ')})`);
@@ -168,7 +176,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
   if ('timeout' in v && action !== 'wait' && !('waitFor' in v)) c.fail(`${path}.timeout`, 'is how long "waitFor" may take, and this step has none; add a "waitFor" or leave "timeout" out');
   const out: Obj = { ...v };
   checkOptional(c, v, path, inSetup);
-  c.onlyKeys(v, path, [...STEP_COMMON, ...SETUP_ONLY, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
+  c.onlyKeys(v, path, [...STEP_COMMON, ...SETUP_ONLY, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]], (key) => placeInStep(action as (typeof ACTIONS)[number], key, v[key]));
 
   if ('confirm' in v && v.confirm !== 'ok') c.fail(`${path}.confirm`, `can only be "ok" (the browser's own window that this step opens is answered OK and not shown), got ${show(v.confirm)}`);
   if ('with' in v && !(Array.isArray(v.with) && v.with.length && v.with.every((key) => HELD_KEYS.includes(key)) && new Set(v.with).size === v.with.length))
@@ -255,7 +263,7 @@ function checkFocus(c: Checks, f: unknown, phone: boolean): Focus | undefined {
 
 function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
   if (!isObj(t)) return void c.fail('target', `must be an object such as { "kind": "web", "url": "http://localhost:3000" }, got ${show(t)}`);
-  c.onlyKeys(t, 'target', TARGET_FIELDS);
+  c.onlyKeys(t, 'target', TARGET_FIELDS, (key) => (TAKE_FIELDS.some((field) => field === key) ? 'one level up, next to "target"' : undefined));
   const device = t.device ?? 'desktop';
   if (!DEVICES.includes(device as Device)) {
     const near = typeof device === 'string' ? closest(device, DEVICES) : undefined;
@@ -323,7 +331,7 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
 export function validateTake(input: unknown): Result {
   if (!isObj(input)) return { ok: false, errors: ['the take must be a JSON object'] };
   const c = new Checks();
-  c.onlyKeys(input, '', TAKE_FIELDS);
+  c.onlyKeys(input, '', TAKE_FIELDS, (key) => (TARGET_FIELDS.some((field) => field === key) ? 'inside "target"' : undefined));
   const ready = 'ready' in input ? (Array.isArray(input.ready) ? input.ready : [input.ready]) : undefined;
   if (ready?.length === 0) c.fail('ready', 'give a condition, e.g. { "visible": { "role": "button", "name": "Deposit" } }, or a list of them');
   ready?.forEach((r, i) => c.condition(r, Array.isArray(input.ready) ? `ready[${i}]` : 'ready'));
@@ -354,7 +362,7 @@ export function validateTake(input: unknown): Result {
     c.fail('resolution', `must be the video's [width, height] in even pixels between ${VIDEO_LIMITS.join(' and ')}, e.g. [2560, 1440], [1920, 1080], [1080, 1920] or [3840, 2160], got ${show(resolution)}`);
 
   const loop = input.loop ?? DEFAULTS.loop;
-  if (!LOOPS.includes(loop as (typeof LOOPS)[number])) c.fail('loop', `must be one of ${LOOPS.join(', ')}, got ${show(input.loop)}`);
+  if (!LOOPS.includes(loop as (typeof LOOPS)[number])) c.fail('loop', `must be "none" for a video that ends, or left out for one that loops, got ${show(input.loop)}`);
   const cursor = input.cursor ?? DEFAULTS.cursor;
   if (typeof cursor !== 'boolean') c.fail('cursor', `must be true or false, got ${show(input.cursor)}`);
   const sound = input.sound ?? DEFAULTS.sound;

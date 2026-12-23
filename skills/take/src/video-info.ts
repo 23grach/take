@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { ffmpegPath } from './media-tools.ts';
+import { PlainError } from './setup-error.ts';
 
 interface VideoInfo {
   codec: string;
@@ -15,7 +16,7 @@ const described = (file: string): string => spawnSync(ffmpegPath(), ['-hide_bann
 
 export function videoInfo(file: string): VideoInfo {
   const stream = /: Video: (\w+)(?: \(([^/)]+)\))?.*?, (\w+)(?:\(([^)]*)\))?, (\d+)x(\d+)[^\n]*?([\d.]+) tbr/.exec(described(file));
-  if (!stream) throw new Error(`${file} has no video`);
+  if (!stream) throw new PlainError(`${file} isn't a video`);
   const [, codec, profile, pixels, notes, width, height, fps] = stream;
   return { codec, ...(profile ? { profile } : {}), pixels, range: notes?.split(', ').find((note) => note === 'tv' || note === 'pc'), width: +width, height: +height, fps: +fps };
 }

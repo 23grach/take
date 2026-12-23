@@ -188,7 +188,7 @@ test('a studio recording starts the page clock at the real time', async () => {
 });
 
 test('the frozen clock runs a chain of page timers without the 4 ms clamp', async () => {
-  const { freezePage, quickTimerYield } = await import('../src/drivers/web/capture.ts');
+  const { freezePage } = await import('../src/drivers/web/capture.ts');
   const { openTake } = await import('../src/drivers/web/browser.ts');
   const { browser, page } = await openTake(quickCreate(), { prepare: (p) => freezePage(p) });
   try {
@@ -203,7 +203,6 @@ test('the frozen clock runs a chain of page timers without the 4 ms clamp', asyn
     const ms = performance.now() - t;
     assert.equal(await page.evaluate(() => (window as unknown as { n: number }).n), 200);
     assert.ok(ms < 400, `200 chained timers took ${Math.round(ms)} ms (clamped they take 800+)`);
-    assert.equal(await page.evaluate(quickTimerYield), true);
   } finally {
     await browser.close();
   }

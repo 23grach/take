@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { ffmpegPath } from '../media-tools.ts';
 import { pictureTimes, videoInfo } from '../video-info.ts';
+import { PlainError } from '../setup-error.ts';
 
 type Status = 'pass' | 'warn' | 'fail' | 'skip';
 export interface Finding {
@@ -168,7 +169,7 @@ async function* greyPictures(file: string): AsyncGenerator<Buffer> {
       picture = Buffer.alloc(PICTURE);
       filled = 0;
     }
-  if ((await closed)[0] !== 0) throw new Error(`ffmpeg couldn't read ${file}: ${said.trim()}`);
+  if ((await closed)[0] !== 0) throw new PlainError(`ffmpeg couldn't read ${file}: ${said.trim()}`);
 }
 
 function tileDiff(a: Buffer, b: Buffer): Float32Array {
@@ -189,6 +190,6 @@ async function tileChanges(file: string): Promise<{ change: Float32Array[]; seam
     first ??= picture;
     last = picture;
   }
-  if (!first || !last) throw new Error(`${file} has no pictures`);
+  if (!first || !last) throw new PlainError(`${file} has no pictures`);
   return { change, seam: tileDiff(last, first) };
 }

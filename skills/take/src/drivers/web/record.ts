@@ -16,7 +16,8 @@ import { catchSound, type SoundCatcher } from './sound.ts';
 import { isolate } from './focus.ts';
 import { photograph } from './safari-window.ts';
 import { focusLook } from '../../compose/themes.ts';
-import { SetupError } from '../../setup-error.ts';
+import { isRunning } from '../../is-running.ts';
+import { PlainError, SetupError } from '../../setup-error.ts';
 
 const WARMUP_MS = 1000;
 const SETTLE_AFTER_SETUP_MS = 600;
@@ -35,14 +36,6 @@ interface RecordOptions {
 const OWNER = 'owner';
 
 export const stagingDir = (out: string) => path.join(path.dirname(path.resolve(out)), `.${path.basename(path.resolve(out))}.recording`);
-
-function isRunning(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 export function refuseWhileRecording(out: string) {
   const owner = path.join(stagingDir(out), OWNER);
@@ -78,15 +71,16 @@ export const discardRecording = (out: string) => fs.rmSync(stagingDir(out), { re
 
 export function readCaptureFiles(dir: string): { info: CaptureInfo; log: EventLog } {
   const record = 'Record it: take run <take file> --keep';
-  if (!fs.existsSync(path.join(dir, 'capture.json'))) throw new Error(`no capture.json in ${dir}. ${record}`);
+  const shown = path.relative(process.cwd(), dir);
+  if (!fs.existsSync(path.join(dir, 'capture.json'))) throw new PlainError(`there is no recording in ${shown} (a video that passes takes it away). ${record}`);
   let info: CaptureInfo, log: EventLog;
   try {
     info = JSON.parse(fs.readFileSync(path.join(dir, 'capture.json'), 'utf8'));
     log = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8'));
   } catch {
-    throw new Error(`${dir} is unreadable or half written. ${record}`);
+    throw new PlainError(`${shown} is unreadable or half written. ${record}`);
   }
-  if (info.version !== CAPTURE_FORMAT || log.version !== CAPTURE_FORMAT) throw new Error(`${dir} was recorded by an older version of Take. ${record}`);
+  if (info.version !== CAPTURE_FORMAT || log.version !== CAPTURE_FORMAT) throw new PlainError(`${shown} was recorded by an older version of Take. ${record}`);
   return { info, log };
 }
 

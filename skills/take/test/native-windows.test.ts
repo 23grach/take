@@ -76,12 +76,13 @@ test('a list can be chosen from with the keyboard, and a window the page opens w
   const { browser, page } = await openTake(take('/native', steps));
   try {
     await page.evaluate(() => {
-      const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
-      for (const type of ['focusin', 'focusout', 'keydown', 'keypress', 'input', 'change']) addEventListener(type, (e) => seen.push(`${type} ${(e as KeyboardEvent).key ?? ''} on ${(e.target as Element).id || (e.target as Element).localName}`));
+      const seen: boolean[] = ((window as unknown as { listOpen: boolean[] }).listOpen = []);
+      addEventListener('click', () => setTimeout(() => seen.push(document.querySelector('#size')!.matches(':open'))));
     });
     const { steps: done } = await perform(page, take('/native', steps), realtimeClock());
     assert.doesNotMatch(done[1].note ?? '', /focus/);
-    assert.equal(await page.getByRole('combobox', { name: 'Size' }).inputValue(), 'Large', await page.evaluate(() => (window as unknown as { seen: string[] }).seen.join(', ')));
+    assert.equal(await page.getByRole('combobox', { name: 'Size' }).inputValue(), 'Large');
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { listOpen: boolean[] }).listOpen), [false, false], 'its label gives the list the focus without opening it');
     await page.goto(`${base}/greets`);
     await perform(page, take('/greets', [{ do: 'hold', ms: 100 }]), realtimeClock());
     assert.match(pageNotes(page).join(), /the page opened the browser's own alert window \("Welcome"\) before filming started/);

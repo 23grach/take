@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchBrowser } from '../browser-binary.ts';
 import { loadTheme } from '../compose/themes.ts';
 import { cursorArt } from '../compose/cursor-art.ts';
 import type { ProbeResult, ProbeShot } from './probe.ts';
 import type { Box } from '../drivers/web/events.ts';
 import { escapeHtml } from '../escape-html.ts';
+import { drawSheet } from '../sheet.ts';
 import { DEFAULTS } from '../take/format.ts';
 
 const COLS = 3;
@@ -14,16 +14,7 @@ const PHONE_COLS = 5;
 const PHONE_W = 328;
 
 export async function storyboard(result: ProbeResult, dir: string, out: string, { theme = DEFAULTS.theme } = {}): Promise<string> {
-  const html = storyboardHtml(result, dir, theme);
-  const browser = await launchBrowser();
-  try {
-    const page = await browser.newPage({ viewport: { width: COLS * (W + 20) + 56, height: 600 } });
-    await page.setContent(html);
-    await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())));
-    await page.screenshot({ path: out, fullPage: true, type: 'jpeg', quality: 88 });
-  } finally {
-    await browser.close();
-  }
+  await drawSheet(storyboardHtml(result, dir, theme), COLS * (W + 20) + 56, out);
   return out;
 }
 

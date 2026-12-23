@@ -1,11 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { Appearance } from '../take/format.ts';
-import { ffmpegPath } from '../media-tools.ts';
+import { ffmpegPath, rawPictures } from '../media-tools.ts';
+import { PlainError } from '../setup-error.ts';
 
 export function pageAppearance(frame: string): Appearance {
-  const r = spawnSync(ffmpegPath(), ['-v', 'error', '-i', frame, '-vf', 'scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1024 });
-  if (r.status !== 0 || !r.stdout?.length) throw new Error(`ffmpeg failed (${r.status}): ${r.stderr?.toString().trim() || r.error?.message}`);
-  return r.stdout[0] < 128 ? 'dark' : 'light';
+  return rawPictures(frame, 'scale=1:1:flags=area,format=gray')[0] < 128 ? 'dark' : 'light';
 }
 
 export function encoder(out: string, fps: number, [width, height]: [number, number]) {
@@ -26,7 +25,7 @@ export function encoder(out: string, fps: number, [width, height]: [number, numb
   const done = new Promise<void>((resolve, reject) => {
     const fail = (e: Error) => reject((failure ??= e));
     proc.on('error', fail);
-    proc.on('close', (code) => (code === 0 ? resolve() : fail(new Error(`ffmpeg failed (${code}): ${err.trim()}`))));
+    proc.on('close', (code) => (code === 0 ? resolve() : fail(new PlainError(`ffmpeg failed (${code}): ${err.trim()}`))));
   });
   done.catch(() => {});
   return Object.assign(proc, { done, failed: () => failure }) as typeof proc & {

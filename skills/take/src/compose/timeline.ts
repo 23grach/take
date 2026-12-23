@@ -94,10 +94,6 @@ function opacityAt(log: EventLog, theme: Theme, f: number): number {
   return c.values[f];
 }
 
-export function cursorOpacity(log: EventLog, theme: Theme): number[] {
-  return Array.from({ length: totalFrames(log, theme) }, (_, f) => opacityAt(log, theme, f));
-}
-
 export function caretOnFrame(log: EventLog, theme: Theme, f: number) {
   const changes = log.carets;
   const g = Math.min(f, log.frames - 1);

@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/24e638ea-0fe2-4974-9e82-72ded24a3ccb
 - **Easy to change.** "Type slower", "no loop", "show the result longer", "the app changed, record it again". Ask in chat; the steps stay in your project.
 - **Always up to date.** When you record, Take checks GitHub for a newer version. If there is one, it updates itself after the recording. The Cursor plugin and a copy you made by hand can't update themselves, so Take tells you when a new version is out and what to do. To turn the check off, set `TAKE_NO_UPDATE=1` or pass `--no-update`.
 - Videos on the page record at their true speed.
-- Your agent closes cookie banners and welcome pop-ups before filming starts, so the video opens on your page. A video ad can be skipped so the recording starts on the real video.
+- Your agent closes cookie banners and welcome pop-ups, fills in a form or changes a setting before filming starts, so the video opens where your story does. A video ad can be skipped so the recording starts on the real video.
 - **Checked before you see it.** Every video is compared with the rehearsal and with what was recorded. If something is off, the report names the moment.
 
 ## Install
@@ -88,7 +88,7 @@ To film a signed-in app, Take opens a browser window where you sign in yourself,
 
 ## What it can't film
 
-Take films one page. A list of choices, a calendar, a file, print or confirm window that the browser draws itself isn't part of the page, and neither is a second tab. If a step opens one, Take stops and says what to do instead. Menus and dialogs your app draws are fine.
+Take films one page. A link that opens a new tab opens in the same page instead. A list of choices, a calendar, a file or print window that the browser draws itself isn't part of the page: if a step opens one, Take stops and says what to do instead. A "Delete this?" window from the browser can be answered OK, but it isn't shown. Menus and dialogs your app draws are fine.
 
 If the app throws an error but goes on working, Take records it and tells you. If the app ends on an error screen or an empty page, Take stops.
 

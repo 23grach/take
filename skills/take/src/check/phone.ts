@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { stageLayout } from '../compose/stage-layout.ts';
 import { stripAt } from '../compose/phone-edges.ts';
 import { loadTheme } from '../compose/themes.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
 import { frames, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
-import { ffmpegPath } from '../media-tools.ts';
+import { rawPictures } from '../media-tools.ts';
 import { PHONE, phonePage } from '../take/phone-geometry.ts';
 import type { Report } from './check.ts';
 import type { Filmed } from './inspect.ts';
@@ -71,12 +70,12 @@ function screens(video: string, log: EventLog, themeName: string, wanted: number
   const list = wanted.sort((a, b) => a - b);
   const { x, y, width, height } = phoneSheet({ log, themeName })!.screen;
   const [w, h] = PHONE.screen;
-  const pictures = pixels(['-i', video, '-vf', `select='${list.map((f) => `eq(n\\,${f})`).join('+')}',crop=${width}:${height}:${x}:${y}:exact=1,scale=${w}:${h}:flags=area,format=rgb24`, '-fps_mode', 'passthrough'], w);
+  const pictures = pixels(video, `select='${list.map((f) => `eq(n\\,${f})`).join('+')}',crop=${width}:${height}:${x}:${y}:exact=1,scale=${w}:${h}:flags=area`, w, '-fps_mode', 'passthrough');
   return new Map(list.map((f, i) => [f, (px, py) => pictures(px, i * h + py)]));
 }
 
-function pixels(input: string[], width: number): Picture {
-  const rgb = execFileSync(ffmpegPath(), ['-v', 'error', ...input, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 31 });
+function pixels(file: string, filter: string, width: number, ...more: string[]): Picture {
+  const rgb = rawPictures(file, `${filter},format=rgb24`, ...more);
   return (x, y) => {
     const i = (y * width + x) * 3;
     return [rgb[i], rgb[i + 1], rgb[i + 2]];
@@ -102,7 +101,7 @@ function stripRows(log: EventLog, side: EdgeSide, f: number): number[] {
 
 function stripIsRight(log: EventLog, side: EdgeSide, f: number, y: number, drawn: Picture, captured: (frame: number) => string): boolean {
   const seen = median(row(drawn, y));
-  const page = (frame: number, at: number) => row(pixels(['-i', captured(frame), '-vf', `scale=${phonePage()[0]}:${phonePage()[1]}:flags=area`], phonePage()[0]), Math.max(0, at - PHONE.pageTop));
+  const page = (frame: number, at: number) => row(pixels(captured(frame), `scale=${phonePage()[0]}:${phonePage()[1]}:flags=area`, phonePage()[0]), Math.max(0, at - PHONE.pageTop));
   const edge = side === 'top' ? PHONE.pageTop + INSIDE : windowEnd(log, f) - INSIDE;
   const colors = sideColors(log.edges!, side);
   const now = colors.findLastIndex(([at]) => at <= f);

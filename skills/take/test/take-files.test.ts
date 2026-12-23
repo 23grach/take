@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { clearWork, filesOf, moveVideo, openWork, takeOf, videoAt } from '../src/take-files.ts';
+import { clearWork, filesOf, findTake, moveVideo, openWork, takeOf, videoAt } from '../src/take-files.ts';
 
 let tmp: string;
 before(() => void (tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-files-'))));
@@ -38,6 +38,18 @@ test('a video finds the take it was made from, drafts and old folders included',
   for (const video of ['shop.mp4', 'shop-draft.mp4']) assert.equal(takeOf(path.join(dir, video)), take);
   assert.equal(takeOf(filesOf(old).video), old);
   assert.equal(takeOf(path.join(dir, 'holiday.mp4')), undefined);
+  for (const [file, name] of [[take, 'shop.mp4'], [take, 'shop-draft.mp4'], [old, 'old.mp4']]) assert.equal(takeOf(path.join(filesOf(file).work, name)), file, `${name}, kept back because it didn't pass`);
+});
+
+test('a take is found by its file, its video, its name or its folder', () => {
+  const dir = path.join(tmp, 'named');
+  const [take, old] = [write(path.join(dir, 'shop.json'), '{ "steps": [] }'), write(path.join(dir, 'old', 'take.json'))];
+  for (const other of ['shop.mp4', 'package.json']) write(path.join(dir, other));
+  for (const given of ['shop.json', 'shop', 'shop.mp4']) assert.equal(findTake(path.join(dir, given)), take);
+  for (const given of ['old/take.json', 'old', 'old/']) assert.equal(findTake(path.join(dir, given)), old);
+  assert.throws(() => findTake(dir), { message: `${dir} is a folder, not a take. In ${dir}: shop.json` });
+  assert.throws(() => findTake(path.join(dir, 'shpo')), { message: `there is no take at ${path.join(dir, 'shpo')}. In ${dir}: shop.json` });
+  assert.throws(() => findTake(path.join(tmp, 'nowhere', 'a.json')), { message: `there is no take at ${path.join(tmp, 'nowhere', 'a.json')}` });
 });
 
 test('--out names a file or a folder: a folder gets the video inside and is never replaced', () => {

@@ -5,7 +5,7 @@ The tool lives in `skills/take/` (`SKILL.md`, `references/`, CLI, docs, tests, t
 ## Done
 
 - `npm test` runs the type check and every test. CI (`.github/workflows/test.yml`) runs the same steps.
-- CI splits the test files across five Linux machines per Node version and two Macs, balanced by `test/shard-seconds.json`. GitHub hands out few Macs, and a release waits for all of them, so don't add more. A new test file needs its time there; `test/shards.test.ts` checks it.
+- CI splits the test files across five Linux machines per Node version, balanced by `test/shard-seconds.json`. Two Macs run the same tests every night, before a release, and when the workflow is started by hand: GitHub hands out few Macs, so don't add more. A new test file needs its time there; `test/shards.test.ts` checks it.
 - One file while you work: `node --test test/<name>.test.ts`.
 - After a change that affects the video, render a short clip and look at its contact sheet (`take check <video.mp4>`) before calling it done.
 

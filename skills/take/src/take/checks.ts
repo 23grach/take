@@ -3,6 +3,8 @@ import type { Condition, Target } from './format.ts';
 
 export const TARGET_KINDS = ['role', 'label', 'text', 'placeholder', 'css'] as const;
 
+const ROLES = 'alert alertdialog application article banner blockquote button caption cell checkbox code columnheader combobox complementary contentinfo definition deletion dialog directory document emphasis feed figure form generic grid gridcell group heading img insertion link list listbox listitem log main marquee math menu menubar menuitem menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status strong subscript superscript switch tab table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem'.split(' ');
+
 export const CONDITION_KINDS = ['text', 'visible', 'hidden'] as const;
 
 export type Obj = Record<string, unknown>;
@@ -17,12 +19,10 @@ export class Checks {
     this.errors.push(`${path}: ${msg}`);
   }
 
-  onlyKeys(o: Obj, path: string, allowed: readonly string[]) {
-    for (const k of Object.keys(o)) {
-      if (!allowed.includes(k)) {
-        const near = closest(k, allowed);
-        this.fail(path ? `${path}.${k}` : k, `unknown field${near ? ` (did you mean "${near}"?)` : ''}`);
-      }
+  onlyKeys(o: Obj, path: string, allowed: readonly string[], belongs: (key: string) => string | undefined = () => undefined) {
+    for (const k of Object.keys(o).filter((key) => !allowed.includes(key))) {
+      const [place, near] = [belongs(k), closest(k, allowed)];
+      this.fail(path ? `${path}.${k}` : k, place ? `belongs ${place}` : `unknown field${near ? ` (did you mean "${near}"?)` : ''}`);
     }
   }
 
@@ -65,7 +65,10 @@ export class Checks {
     this.onlyKeys(v, path, kind === 'role' ? ['role', 'name', 'exact'] : kind === 'css' ? ['css'] : [kind, 'exact']);
     this.text(v, kind, path);
     if (kind === 'role') {
-      if (isText(v.role) && v.role !== v.role.toLowerCase()) this.fail(`${path}.role`, `roles are lowercase, e.g. "${v.role.toLowerCase()}"`);
+      if (isText(v.role) && !ROLES.includes(v.role)) {
+        const near = closest(v.role, ROLES);
+        this.fail(`${path}.role`, `there is no role "${v.role}"${near ? `; use "${near}"` : '. The outline of the page names the role of everything on it'}`);
+      }
       this.optText(v, 'name', path);
     }
     this.optBool(v, 'exact', path);

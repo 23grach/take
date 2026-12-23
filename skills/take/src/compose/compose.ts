@@ -156,7 +156,7 @@ async function composeIn(launching: Promise<Browser>, { capture, out, theme: the
   try {
     const { page, picture } = await openStage(await launching, { html, size: stage.size, scale: stage.scale, themeDir, capture });
     const frame = { log, theme, info: info as CaptureInfo, shown };
-    const stateAt = !stage.phone ? desktopStates(frame, base, start, art, page) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, page) : plainPhoneStates(frame, stage.phone, appearance);
+    const stateAt = !stage.phone ? desktopStates(frame, base, start, art, page) : phoneStates(frame, stage.phone, appearance, stage.frame === 'safari' ? page : undefined);
     let drawn: { look: string; jpeg: Buffer } | undefined;
     let taken: Promise<unknown> = Promise.resolve();
     for (let f = first; !ffmpeg.failed() && (await ready(f)); f++) {
@@ -216,7 +216,7 @@ export async function phoneStills({ log, dir, pictures, at, themeName, appearanc
   try {
     const { page } = await openStage(browser, { html, size, scale, themeDir, capture: dir });
     const source: FrameSource = { log, theme, info: { frames: pictures } as CaptureInfo, shown: log.address };
-    const stateAt = safari ? phoneStates(source, phone, appearance, page) : plainPhoneStates(source, phone, appearance);
+    const stateAt = phoneStates(source, phone, appearance, safari ? page : undefined);
     const stills: { jpeg: Buffer; lift: number }[] = [];
     for (const f of at) {
       const state = await stateAt(f);
@@ -306,7 +306,12 @@ function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, st
   };
 }
 
-function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme, appearance: Appearance | undefined, measure: Page) {
+function phoneStates(source: FrameSource, look: PhoneTheme, appearance: Appearance | undefined, safari: Page | undefined) {
+  return safari ? safariPhoneStates(source, look, appearance, safari) : (f: number) => phoneState(source, look, appearance, f);
+}
+
+function safariPhoneStates(source: FrameSource, look: PhoneTheme, appearance: Appearance | undefined, measure: Page) {
+  const { log, theme, info, shown } = source;
   let tops: PageTop[] = [];
   let colors: string[] = [];
   const bandOf = (g: number) => {
@@ -348,46 +353,38 @@ function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme,
     const g = Math.min(f, log.frames - 1);
     await inkUpTo(g);
     const loop = loopProgress(log, theme, f);
-    const keyboard = keyboardAt(log, look.keyboard, f, loop);
-    const footage = footageAt(info, log, theme, f);
     const url = urlAt(log, theme, f), address = safariHost(addressAt(log, theme, shown, f)) || safariHost(new URL(url).hostname);
     return {
-      footage: { ...footage, band: bandOf(g), fade: footage.fade && { ...footage.fade, band: bandOf(0) } },
-      caret: phoneCaretAt(log, theme, look, appearance ?? 'light', f),
-      finger: fingerAt(log, look.finger, f),
+      ...phoneState(source, look, appearance, f, bandOf(g), bandOf(0)),
       dark: ease(inks[g].amount + (inks[0].amount - inks[g].amount) * loop),
-      tone: appearance === 'dark' ? 1 : 0,
-      lift: keyboard.lift,
       bar: safariAt(log, f, loop),
       unfolds: safariUnfolds(log, g),
       back: safariHistoryAt(log, f, loop),
       cap: blendStrips(stripAt(strips.top, g), stripAt(strips.top, 0), loop),
       chin: blendStrips(stripAt(strips.bottom, g), stripAt(strips.bottom, 0), loop),
-      keyboard,
       address,
       insecure: safariNotSecure(address, url),
     };
   };
 }
 
-function plainPhoneStates({ log, theme, info }: FrameSource, look: PhoneTheme, appearance: Appearance | undefined) {
-  const noBand = { pieces: [] };
-  return (f: number) => {
-    const keyboard = keyboardAt(log, look.keyboard, f, loopProgress(log, theme, f));
-    const footage = footageAt(info, log, theme, f);
-    return {
-      footage: { ...footage, band: noBand, fade: footage.fade && { ...footage.fade, band: noBand } },
-      caret: phoneCaretAt(log, theme, look, appearance ?? 'light', f),
-      finger: fingerAt(log, look.finger, f),
-      dark: 0,
-      tone: appearance === 'dark' ? 1 : 0,
-      lift: keyboard.lift,
-      bar: 0,
-      cap: null,
-      chin: null,
-      keyboard,
-      address: '',
-    };
+const NO_BAND = { pieces: [] as object[] };
+
+function phoneState({ log, theme, info }: FrameSource, look: PhoneTheme, appearance: Appearance | undefined, f: number, band = NO_BAND, firstBand = NO_BAND) {
+  const keyboard = keyboardAt(log, look.keyboard, f, loopProgress(log, theme, f));
+  const footage = footageAt(info, log, theme, f);
+  return {
+    footage: { ...footage, band, fade: footage.fade && { ...footage.fade, band: firstBand } },
+    caret: phoneCaretAt(log, theme, look, appearance ?? 'light', f),
+    finger: fingerAt(log, look.finger, f),
+    dark: 0,
+    tone: appearance === 'dark' ? 1 : 0,
+    lift: keyboard.lift,
+    bar: 0,
+    cap: null,
+    chin: null,
+    keyboard,
+    address: '',
   };
 }
 

@@ -5,7 +5,6 @@ import { servePage } from './fixtures.ts';
 import { onPhone } from './phone-fixtures.ts';
 import { safariCss, sheetsTranslated } from '../src/drivers/web/safari-css.ts';
 import {
-  automationSignals,
   chromeUserAgent,
   HARDEN_IGNORE_DEFAULT_ARGS,
   hardenLaunchArgs,
@@ -36,7 +35,7 @@ test('a hardened context hides the obvious automation signals', async () => {
     const { hardenClientHints } = await import('../src/drivers/web/harden.ts');
     await hardenClientHints(context, page, userAgent);
     await page.setContent('<p>hi</p>');
-    const s = await automationSignals(page);
+    const s = await page.evaluate(() => ({ webdriver: navigator.webdriver, hasChrome: 'chrome' in window, languages: navigator.languages, plugins: navigator.plugins.length, userAgent: navigator.userAgent }));
     assert.equal(s.webdriver, undefined, `webdriver should be undefined, got ${String(s.webdriver)}`);
     assert.equal(s.hasChrome, true);
     assert.ok(s.plugins >= 1, `expected plugins, got ${s.plugins}`);

@@ -9,6 +9,7 @@ import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { readCaptureFiles } from '../src/drivers/web/record.ts';
 import { run } from '../src/run.ts';
+import { PlainError } from '../src/setup-error.ts';
 import { readyTake } from '../src/take/load.ts';
 import { filesOf } from '../src/take-files.ts';
 import { servePage, withShortFind } from './fixtures.ts';
@@ -40,7 +41,6 @@ test('run goes from a take to a checked MP4 with a contact sheet', async () => {
   ]);
   const lines: string[] = [];
   const r = await run(file, { keep: true, log: (l) => lines.push(l) });
-  assert.equal(r.error, undefined);
   assert.equal(r.ok, true, JSON.stringify(r.report?.findings));
   const dir = path.dirname(file);
   assert.equal(r.video, path.join(dir, 'quick.mp4'));
@@ -54,7 +54,7 @@ test('run goes from a take to a checked MP4 with a contact sheet', async () => {
 test('the closing hold is as long as the take says, with the cursor moving aside inside it, and a video that plays once passes a check on its own', async () => {
   const file = writeTake('aside', [{ do: 'click', target: { role: 'button', name: 'New project' } }, { do: 'hold', ms: 800 }], app.url, 'none');
   const r = await run(file, { keep: true });
-  assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+  assert.equal(r.ok, true, JSON.stringify(r.report.findings));
   const { log } = readCaptureFiles(r.capture!);
   assert.equal(log.frames - log.steps[1].start, 48);
   const checked = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/take', import.meta.url)), 'check', r.video!], { encoding: 'utf8' });
@@ -70,7 +70,7 @@ test('a video that passes leaves two files, the take and the video, and a hidden
     fs.writeFileSync(path.join(dir, name), 'the old one');
   }
   const r = await run(file);
-  assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+  assert.equal(r.ok, true, JSON.stringify(r.report.findings));
   assert.deepEqual((fs.readdirSync(dir, { recursive: true }) as string[]).sort(), ['.take', '.take/.gitignore', '.take/tidy', '.take/tidy/check.jpg', 'notes.txt', 'tidy.json', 'tidy.mp4']);
   assert.ok(fs.statSync(r.video!).size > 1000);
 });
@@ -83,7 +83,7 @@ test('a phone run also checks what is drawn around the page, and shows it enlarg
     const file = path.join(dir, 'take.json');
     fs.writeFileSync(file, JSON.stringify({ version: 0, title: 'Phone', target: { kind: 'web', device: 'phone', url: site.url, scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 300 }] }));
     const r = await run(file);
-    assert.equal(r.ok, true, r.error ?? JSON.stringify(r.report?.findings));
+    assert.equal(r.ok, true, JSON.stringify(r.report.findings));
     const found = Object.fromEntries(r.report!.findings.map((f) => [f.name, f.status]));
     assert.deepEqual([found.opening, found.strips, found.clock], ['pass', 'pass', 'pass']);
   } finally {
@@ -93,12 +93,9 @@ test('a phone run also checks what is drawn around the page, and shows it enlarg
 
 test('run stops with the failing step when the app does not match the take', async () => {
   const file = writeTake('missing', [{ do: 'click', target: { role: 'button', name: 'Delete everything' } }]);
-  const r = await withShortFind(() => run(file));
-  assert.equal(r.ok, false);
-  assert.match(r.error ?? '', /^step 1: .*Delete everything/);
-  assert.equal(r.video, undefined);
-  const failed = filesOf(file).failed;
-  assert.match(r.error ?? '', /the screen it stopped on: .*failed\/screen\.png/);
+  await assert.rejects(withShortFind(() => run(file)), (e) => e instanceof PlainError && /^step 1: [^]*Delete everything[^]*the screen it stopped on: .*failed\/screen\.png/.test(e.message));
+  const { failed, video } = filesOf(file);
+  assert.equal(fs.existsSync(video), false);
   assert.ok(fs.statSync(path.join(failed, 'screen.png')).size > 1000);
   assert.match(fs.readFileSync(path.join(failed, 'screen.outline.yml'), 'utf8'), /button "New project"/);
 });
@@ -106,17 +103,15 @@ test('run stops with the failing step when the app does not match the take', asy
 test('run says so when the app is not running, before opening a browser', async () => {
   const closed = await servePage('');
   await closed.close();
-  const r = await run(writeTake('down', [{ do: 'hold', ms: 100 }], closed.url));
-  assert.equal(r.error, `nothing answers at ${closed.url}. Is the app running?`);
-  assert.ok(r.seconds < 2, `took ${r.seconds} s`);
+  const started = performance.now();
+  await assert.rejects(run(writeTake('down', [{ do: 'hold', ms: 100 }], closed.url)), { message: `nothing answers at ${closed.url}. Is the app running?` });
+  assert.ok(performance.now() - started < 2000, 'no browser was opened');
 });
 
 test('a site that hangs up on anything but a browser is left for the browser to open', async () => {
   const picky = await servePage((req, res) => (/Chrome/.test(req.headers['user-agent'] ?? '') ? void res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Hi</p>') : void req.socket.destroy()));
   try {
-    const { error, take } = await readyTake(writeTake('picky', [{ do: 'hold', ms: 100 }], picky.url));
-    assert.equal(error, undefined);
-    const { browser, page } = await openTake(take!);
+    const { browser, page } = await openTake(await readyTake(writeTake('picky', [{ do: 'hold', ms: 100 }], picky.url)));
     assert.equal(await page.locator('p').textContent(), 'Hi');
     await browser.close();
   } finally {
@@ -125,15 +120,11 @@ test('a site that hangs up on anything but a browser is left for the browser to 
 });
 
 test('run explains a broken take before opening a browser', async () => {
-  const r = await run(writeTake('broken', [{ do: 'clik', target: { text: 'x' } }]));
-  assert.match(r.error ?? '', /problem/);
-  assert.match(r.error ?? '', /click/);
+  await assert.rejects(run(writeTake('broken', [{ do: 'clik', target: { text: 'x' } }])), /broken\.json: steps\[0\]\.do: unknown action "clik" \(did you mean "click"\?\)/);
 });
 
 test('run names a missing theme at once, before opening a browser', async () => {
   const file = writeTake('bad-theme', [{ do: 'hold', ms: 100 }]);
-  const r = await run(file, { theme: 'defualt' });
-  assert.match(r.error ?? '', /no theme "defualt"\. Themes: default/);
-  assert.ok(r.seconds < 2, `took ${r.seconds} s`);
+  await assert.rejects(run(file, { theme: 'defualt' }), /no theme "defualt"\. Themes: default/);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['bad-theme.json']);
 });

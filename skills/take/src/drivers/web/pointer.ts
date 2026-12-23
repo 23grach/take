@@ -17,8 +17,7 @@ export async function moveTo(s: PerformState, to: () => Promise<Point>, { drag =
     const [dx, dy] = [dest[0] - from[0], dest[1] - from[1]];
     const bend = Math.sin(Math.PI * p) * arc;
     s.pointer = [from[0] + dx * p - dy * bend, from[1] + dy * p + dx * bend];
-    if (!s.phone) await s.page.mouse.move(...s.pointer);
-    else if (s.touching) await touch(s, 'touchMove');
+    await sendPointer(s);
     if (k === n) return;
     await tick(s);
     dest = await to();
@@ -31,6 +30,11 @@ export const contact = (s: PerformState, type: 'down' | 'up') =>
 async function touch(s: PerformState, type: 'touchStart' | 'touchMove' | 'touchEnd') {
   const [x, y] = onGlass(s.page, s.pointer);
   await s.phone!.glass.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+}
+
+async function sendPointer(s: PerformState) {
+  if (!s.phone) await s.page.mouse.move(...s.pointer);
+  else if (s.touching) await touch(s, 'touchMove');
 }
 
 type Button = 'left' | 'right';
@@ -95,8 +99,7 @@ export async function followPath(s: PerformState, points: Point[]): Promise<void
   for (;;) {
     const k = Math.min(n, s.clock.frame - f0 + 1);
     s.pointer = at(total * spring(k / n));
-    if (!s.phone) await s.page.mouse.move(...s.pointer);
-    else if (s.touching) await touch(s, 'touchMove');
+    await sendPointer(s);
     if (k === n) return;
     await tick(s);
   }

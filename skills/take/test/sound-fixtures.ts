@@ -72,8 +72,7 @@ export async function runTake(name: string, steps: unknown[], extra: Record<stri
   fs.mkdirSync(dir);
   const file = path.join(dir, 'take.json');
   fs.writeFileSync(file, JSON.stringify({ version: 0, title: name, target: { kind: 'web', url, viewport: [640, 400], scale: 1 }, ready: { text: 'stream ready' }, loop: 'none', steps, ...extra }));
-  const { video, capture, error } = await run(file, { keep: true });
-  if (!video || !capture) throw new Error(error);
+  const { video, capture } = await run(file, { keep: true });
   return { video, capture, events: JSON.parse(fs.readFileSync(path.join(capture, 'events.json'), 'utf8')) as EventLog };
 }
 

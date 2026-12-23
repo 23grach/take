@@ -8,7 +8,9 @@ export const inTakeFolder = (command: string) => inFolder(takeFolder, command);
 
 export const INSTALL_PACKAGES = 'npm ci --omit=dev';
 
-export class SetupError extends Error {
+export class PlainError extends Error {}
+
+export class SetupError extends PlainError {
   readonly problem: string;
   readonly fix: string;
   constructor(problem: string, fix: string) {

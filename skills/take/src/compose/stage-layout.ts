@@ -7,6 +7,7 @@ import { PLAIN_PHONE_SCALE } from '../take/phone-geometry.ts';
 import { scaleOf, wholeInside, type Stage } from './video-size.ts';
 import { focusLayout, layout, windowProblem, type Layout, type Theme } from './stage.ts';
 import { focusLook, phoneLook } from './themes.ts';
+import { PlainError } from '../setup-error.ts';
 
 interface StageSize extends Stage {
   scale: number;
@@ -22,7 +23,7 @@ type Filmed = Pick<EventLog, 'device' | 'viewport' | 'focus' | 'frame' | 'resolu
 
 export function stageLayout(log: Filmed, theme: Theme, themeName: string): StageLayout {
   const problem = log.focus || log.device === 'phone' ? undefined : windowProblem(theme, log.viewport);
-  if (problem) throw new Error(problem);
+  if (problem) throw new PlainError(problem);
   return stageOf(log, theme, themeName);
 }
 
@@ -34,7 +35,7 @@ export function stageOf(log: Filmed, theme: Theme, themeName: string): StageLayo
   }
   if (log.device === 'phone') {
     const { phone, glass, dir: phoneDir, frame } = phoneLook(themeName);
-    if (frame !== log.frame) throw new Error(`this capture was recorded for the ${log.frame === 'plain' ? 'plain' : 'Safari'} phone look; record it again with the "${themeName}" theme`);
+    if (frame !== log.frame) throw new PlainError(`this capture was recorded for the ${log.frame === 'plain' ? 'plain' : 'Safari'} phone look; record it again with the "${themeName}" theme`);
     if (frame === 'plain') {
       const [width, height] = log.viewport;
       const stage = wholeInside({ size: log.viewport, output: [width * PLAIN_PHONE_SCALE, height * PLAIN_PHONE_SCALE] }, log.resolution);

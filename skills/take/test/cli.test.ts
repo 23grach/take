@@ -34,22 +34,21 @@ test('a wrong --mode is named', () => {
 const fixture = fileURLToPath(new URL('./fixtures/create-project.take.json', import.meta.url));
 const takeCli = (args: string[], env = process.env, at = bin) => spawnSync(process.execPath, [at, ...args], { encoding: 'utf8', env });
 
-test('--no-update is part of run', () => {
-  const r = takeCli(['run', '--no-update']);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /give a take, e\.g\./);
+test('every command takes --no-update and says what is wrong in the same form', () => {
+  for (const command of ['validate', 'probe', 'run', 'compose']) assert.equal(takeCli([command, '--no-update']).stderr, `✗ take ${command}: give a take, e.g. take ${command} takes/create-project.json\n`);
+  assert.equal(takeCli(['check', '--no-update']).stderr, '✗ take check: give a video, e.g. take check takes/create-project.mp4\n');
 });
 
-test('doctor only takes --no-update', () => {
+test('doctor takes no other option', () => {
   const r = takeCli(['doctor', '--headed']);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^take doctor doesn't take --headed \(it takes --no-update\)\n$/);
+  assert.match(r.stderr, /^✗ take doctor: it doesn't take --headed\n$/);
 });
 
 test('an option the command does not use is an error', () => {
   const r = takeCli(['probe', fixture, '--mode', 'live']);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^take probe doesn't take --mode \(it takes --theme, --headed, --slow\)\n$/);
+  assert.match(r.stderr, /^✗ take probe: it doesn't take --mode \(only --theme, --headed, --slow\)\n$/);
 });
 
 test('a second file name is an error', () => {
@@ -66,7 +65,7 @@ test('validate names a missing theme and a wrong key, with the right one', () =>
     writeFileSync(file, JSON.stringify({ ...base, theme: 'defualt', steps: [{ do: 'hold', ms: 100 }] }));
     let r = takeCli(['validate', file]);
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /theme: there's no theme "defualt"\. Themes: default/);
+    assert.match(r.stderr, /^✗ take validate: there's no theme "defualt"\. Themes: default/);
     writeFileSync(file, JSON.stringify({ ...base, steps: [{ do: 'press', key: 'Cmd+K' }] }));
     r = takeCli(['validate', file]);
     assert.equal(r.status, 1);

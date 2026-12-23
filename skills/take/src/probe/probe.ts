@@ -85,6 +85,11 @@ const messagesShowing = withHelpers(
 const lastsIntoTheLoop = (message: string) =>
   `"${message.slice(0, 60)}" came up during the video and still shows at the end, so the loop would fade it into the first picture. If it goes away by itself, put { "do": "wait", "for": { "hidden": { "text": ${JSON.stringify(message.slice(0, 60))} } } } before the closing hold`;
 
+function said(e: unknown): string {
+  if (e instanceof TakeError) return e.message;
+  throw e;
+}
+
 async function standsAt(page: Page, target: Target): Promise<Box | undefined> {
   const { loc, total } = await matches(page, target);
   return total === 1 ? ((await loc.boundingBox()) ?? undefined) : undefined;
@@ -99,8 +104,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   try {
     opened = await openTake({ ...take, target: { ...take.target, scale: 1 } }, { headed, prepare: async (p) => (rehearsed = await rehearsePage(p, speed)) });
   } catch (e) {
-    if (!(e instanceof TakeError)) throw e;
-    const result: ProbeResult = { ok: false, title: take.title, viewport: take.target.viewport, shots: [], error: e.message, seconds: +((performance.now() - t0) / 1000).toFixed(1) };
+    const result: ProbeResult = { ok: false, title: take.title, viewport: take.target.viewport, shots: [], error: said(e), seconds: +((performance.now() - t0) / 1000).toFixed(1) };
     fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify(result, null, 1));
     return result;
   }
@@ -134,8 +138,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
       if (await performSetup(page, take, timing.clock())) await timing.pause(600);
       await untilReady(page, take.ready, timing.pause);
     } catch (e) {
-      if (!(e instanceof TakeError)) throw e;
-      error = e.message;
+      error = said(e);
     }
     const look = take.target.focus && !error ? focusLook(take.theme, take.resolution) : undefined;
     if (look) try {
@@ -145,8 +148,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
       });
       filmed = onPage(take, focus.viewport);
     } catch (e) {
-      if (!(e instanceof TakeError)) throw e;
-      error = e.message;
+      error = said(e);
     }
     await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     const early = noteErrors(page, 0);

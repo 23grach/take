@@ -9,7 +9,7 @@ import { cursorArt } from '../src/compose/cursor-art.ts';
 import { pageAppearance } from '../src/compose/ffmpeg.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 import { KEY_SHOW, shortcutLabels } from '../src/compose/keys.ts';
-import { cursorOpacity, darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
+import { darknessAt, footageAt, loopProgress, overlayAt, totalFrames } from '../src/compose/timeline.ts';
 import { frameFile, type CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
 import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
@@ -79,8 +79,9 @@ test('the window fades to dark with the page, back to light, and to the opening 
 
 test('a take that never uses the pointer shows no cursor at all', () => {
   const l = { ...log(100), noCursor: true } as EventLog;
-  assert.ok(cursorOpacity(l, theme).every((o) => o === 0));
-  assert.ok(cursorOpacity(log(100), theme).some((o) => o > 0));
+  const shown = (l: EventLog) => Array.from({ length: totalFrames(l, theme) }, (_, f) => overlayAt(l, theme, f).opacity).some((o) => o > 0);
+  assert.equal(shown(l), false);
+  assert.equal(shown(log(100)), true);
 });
 
 test('a shortcut shows its keys, then lets them go', () => {
@@ -341,7 +342,7 @@ test('compose turns away a capture recorded in an older format, and one cut off 
     fs.writeFileSync(path.join(dir, 'events.json'), '{"version":1,"ti');
     await assert.rejects(compose({ capture: dir, out }), /unreadable or half written\. Record it: take run <take file> --keep/);
     fs.rmSync(path.join(dir, 'capture.json'));
-    await assert.rejects(compose({ capture: dir, out }), /no capture\.json in .*\. Record it: take run <take file> --keep/);
+    await assert.rejects(compose({ capture: dir, out }), /there is no recording in .*\. Record it: take run <take file> --keep/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

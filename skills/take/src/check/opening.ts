@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import type { Box, EventLog } from '../drivers/web/events.ts';
-import { ffmpegPath } from '../media-tools.ts';
+import { rawPictures } from '../media-tools.ts';
 import type { Report } from './check.ts';
 
 const SIZE = { w: 320, h: 200 };
@@ -37,7 +36,7 @@ interface Block {
 }
 
 function blocksOf(file: string): Block[] {
-  const grey = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', `scale=${SIZE.w}:${SIZE.h}:flags=area,format=gray`, '-f', 'rawvideo', '-']);
+  const grey = rawPictures(file, `scale=${SIZE.w}:${SIZE.h}:flags=area,format=gray`);
   const out: Block[] = [];
   for (let by = 0; by < SIZE.h; by += BLOCK)
     for (let bx = 0; bx < SIZE.w; bx += BLOCK) {

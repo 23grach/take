@@ -45,6 +45,7 @@ export function watchNativeControls(): void {
   addEventListener('click', (e) => {
     const field = fieldUnder(e);
     if (field instanceof HTMLInputElement && field.type === 'file' && !field.disabled) afterwards(() => !e.defaultPrevented && opened('file'));
+    if (kindOf(field) === 'menu') e.preventDefault();
     const beside = (e.metaKey || e.ctrlKey || e.shiftKey) && e.composedPath().some((el) => el instanceof HTMLAnchorElement && el.href);
     if (beside) afterwards(() => !e.defaultPrevented && opened('tab'));
   }, true);

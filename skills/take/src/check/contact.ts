@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launchBrowser } from '../browser-binary.ts';
 import type { Report } from './check.ts';
 import type { PhoneSheet } from './phone.ts';
 import type { StepMatch } from './rehearsal.ts';
 import { ffmpegPath } from '../media-tools.ts';
 import { escapeHtml } from '../escape-html.ts';
+import { drawSheet } from '../sheet.ts';
 
 const COLS = 6;
 const TILE = 300;
@@ -62,14 +62,7 @@ export async function contactSheet(report: Report, out: string, { loop = true, r
     ${differs.length ? `<h2>Different from the rehearsal: rehearsal picture, then the video at that moment</h2><div class="grid">${differs.map((m) => `<figure><img src="data:image/png;base64,${fs.readFileSync(m.picture).toString('base64')}"><figcaption>rehearsal · ${m.step === 0 ? 'first screen' : `step ${m.step}`}</figcaption></figure>${tile(m.frame, ` · ${Math.round(m.differs * 100)}% different`)}`).join('')}</div>` : ''}
     ${covered.length ? `<h2>Cursor covering the words</h2><div class="grid">${covered.map((f) => tile(f, ' · covers words')).join('')}</div>` : ''}
     ${hitches.length ? `<h2>Hitches: frame before, doubled frame, frame after</h2><div class="grid">${hitches.map((f) => tile(f)).join('')}</div>` : ''}`;
-    const browser = await launchBrowser();
-    try {
-      const page = await browser.newPage({ viewport: { width: COLS * (TILE + 12) + 48, height: 600 } });
-      await page.setContent(html);
-      await page.screenshot({ path: out, fullPage: true, type: 'jpeg', quality: 88 });
-    } finally {
-      await browser.close();
-    }
+    await drawSheet(html, COLS * (TILE + 12) + 48, out);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -3,14 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRunning } from './is-running.ts';
 import { inFolder, INSTALL_PACKAGES } from './setup-error.ts';
 
 const SKILL_NAME = 'take';
 const MARKETPLACE = 'take';
 const REPO = '23grach/take';
-const VERSION_FILE = 'skills/take/package.json';
-const VERSION_BRANCH = 'main';
-const VERSION_URL = `https://raw.githubusercontent.com/${REPO}/${VERSION_BRANCH}/${VERSION_FILE}`;
+const LATEST_RELEASE = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 export const UPDATE_CHECK_TIMEOUT_MS = 2000;
 export const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -19,6 +18,7 @@ const PACKAGES_TIMEOUT_MS = 5 * 60_000;
 
 const CACHE_FILE = 'version.json';
 const FAILED_FILE = 'failed-update.json';
+const RUNNING_DIR = 'running';
 const SKILLS_DIR = 'skills';
 const PLUGINS_DIR = 'plugins';
 const AGENTS_DIR = '.agents';
@@ -108,11 +108,18 @@ export function updateCacheDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform
 }
 
 export function detectInstall(skillRoot: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): InstallKind {
-  const root = resolveDir(skillRoot);
-  if (isCursorPlugin(root)) return 'cursor';
-  if (isClaudePlugin(root, env, home)) return 'claude';
-  if (isSkillsInstall(root, env, home)) return 'skills';
-  return 'unknown';
+  const above = ancestors(resolveDir(skillRoot));
+  const inPluginsOf = (agent: string) => above.some((dir) => path.basename(dir) === PLUGINS_DIR && path.basename(path.dirname(dir)) === agent);
+  const isIn = (dir: string | undefined) => dir !== undefined && above.includes(resolveDir(dir));
+  const isPlugin = (manifest: string) => above.some((dir) => hasManifest(dir, manifest));
+  if (inPluginsOf(CURSOR_DIR) && isPlugin(CURSOR_MANIFEST)) return 'cursor';
+  const ofClaude = inPluginsOf(CLAUDE_DIR) || isIn(env.CLAUDE_CODE_PLUGIN_CACHE_DIR) || isIn(path.join(home, CLAUDE_DIR, PLUGINS_DIR));
+  if (ofClaude && isPlugin(CLAUDE_MANIFEST)) return 'claude';
+  const [, skills, holder] = above;
+  if (path.basename(skills) !== SKILLS_DIR || [CLAUDE_MANIFEST, CURSOR_MANIFEST].some((manifest) => hasManifest(holder, manifest))) return 'unknown';
+  const locks = above.flatMap((dir) => [path.join(dir, PROJECT_LOCK), path.join(dir, GLOBAL_LOCK)]);
+  if (isIn(home)) locks.push(path.join(home, AGENTS_DIR, GLOBAL_LOCK), ...(env.XDG_STATE_HOME ? [path.join(env.XDG_STATE_HOME, SKILLS_DIR, GLOBAL_LOCK)] : []));
+  return above.slice(2, 5).some((dir) => path.basename(dir).startsWith('.')) || locks.some(lockHasTake) ? 'skills' : 'unknown';
 }
 
 const cacheDirOf = (host: UpdateHost) => host.cacheDir ?? updateCacheDir(host.env ?? process.env, process.platform, host.home ?? os.homedir());
@@ -137,15 +144,25 @@ export async function publishedVersion(host: UpdateHost = {}): Promise<string | 
 export async function withUpdate<T>(host: UpdateHost, task: () => Promise<T>): Promise<T> {
   const plan = await planUpdate(host);
   if (plan && !plan.auto) host.log?.(plan.line);
+  const running = path.join(cacheDirOf(host), RUNNING_DIR);
+  writeCache(path.join(running, String(process.pid)), {});
   try {
     return await task();
   } finally {
-    if (plan?.auto) {
+    fs.rmSync(path.join(running, String(process.pid)), { force: true });
+    if (plan?.auto && !anotherRuns(running)) {
       const { done, line } = install(plan, host);
       if (!done) writeCache(path.join(cacheDirOf(host), FAILED_FILE), { failedAt: host.now?.() ?? Date.now(), version: plan.version, line });
       host.log?.(line);
     }
   }
+}
+
+function anotherRuns(running: string): boolean {
+  if (!fs.existsSync(running)) return false;
+  const gone = fs.readdirSync(running).filter((pid) => !isRunning(Number(pid)));
+  for (const pid of gone) fs.rmSync(path.join(running, pid), { force: true });
+  return fs.readdirSync(running).length > 0;
 }
 
 function parseSemver(version: string): Semver | undefined {
@@ -187,11 +204,10 @@ function failedToday(host: UpdateHost, version: string): string | undefined {
 }
 
 async function fetchPublished(fetchImpl: NonNullable<UpdateHost['fetch']>): Promise<string | undefined> {
-  const response = await fetchImpl(VERSION_URL, { signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS) });
+  const response = await fetchImpl(LATEST_RELEASE, { signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS) });
   if (!response.ok) return undefined;
-  const body = (await response.json()) as { version?: unknown };
-  if (typeof body.version !== 'string' || !parseSemver(body.version)) return undefined;
-  return body.version;
+  const { tag_name: tag } = (await response.json()) as { tag_name?: unknown };
+  return typeof tag === 'string' && parseSemver(tag) ? tag.replace(/^v/, '') : undefined;
 }
 
 async function planUpdate(host: UpdateHost): Promise<Plan | undefined> {
@@ -221,7 +237,7 @@ function skillsUpdater(root: string, home: string): Updater {
 }
 
 function claudeUpdater(root: string): Updater {
-  const plugin = ancestors(root).find((dir) => manifestAt(dir, CLAUDE_MANIFEST))!;
+  const plugin = ancestors(root).find((dir) => hasManifest(dir, CLAUDE_MANIFEST))!;
   const versions = path.dirname(plugin);
   const updated = (version: string) =>
     fs
@@ -290,79 +306,13 @@ function resolveDir(dir: string): string {
   }
 }
 
-function isCursorPlugin(root: string): boolean {
-  return hasSegments(root, [CURSOR_DIR, PLUGINS_DIR]) && hasManifest(root, CURSOR_MANIFEST);
-}
-
-function isClaudePlugin(root: string, env: NodeJS.ProcessEnv, home: string): boolean {
-  if (!hasManifest(root, CLAUDE_MANIFEST)) return false;
-  if (hasSegments(root, [CLAUDE_DIR, PLUGINS_DIR])) return true;
-  const custom = env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
-  if (custom && isInside(root, custom)) return true;
-  return isInside(root, path.join(home, CLAUDE_DIR, PLUGINS_DIR));
-}
-
-function isSkillsInstall(root: string, env: NodeJS.ProcessEnv, home: string): boolean {
-  if (!isTakeDir(root)) return false;
-  const skillsDir = path.dirname(root);
-  if (path.basename(skillsDir) !== SKILLS_DIR) return false;
-  const holder = path.dirname(skillsDir);
-  if (manifestAt(holder, CLAUDE_MANIFEST) || manifestAt(holder, CURSOR_MANIFEST)) return false;
-  if (path.basename(holder).startsWith('.')) return true;
-  if (underHidden(holder)) return true;
-  if (ancestorLockHasTake(root)) return true;
-  return isInside(root, home) && globalLockHasTake(env, home);
-}
-
-function isTakeDir(dir: string): boolean {
-  if (path.basename(dir) === SKILL_NAME) return true;
-  try {
-    const name = (JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name?: string }).name;
-    return name === SKILL_NAME;
-  } catch {
-    return false;
-  }
-}
-
-function underHidden(dir: string): boolean {
-  const parent = path.dirname(dir);
-  if (path.basename(parent).startsWith('.')) return true;
-  const grand = path.dirname(parent);
-  return grand !== parent && path.basename(grand).startsWith('.');
-}
-
-function hasSegments(dir: string, segments: string[]): boolean {
-  const parts = dir.split(path.sep);
-  for (let i = 0; i <= parts.length - segments.length; i++) if (segments.every((segment, offset) => parts[i + offset] === segment)) return true;
-  return false;
-}
-
-function isInside(child: string, parent: string): boolean {
-  const rel = path.relative(resolveDir(parent), path.resolve(child));
-  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
-}
-
 function ancestors(start: string): string[] {
   const parent = path.dirname(start);
   return parent === start ? [start] : [start, ...ancestors(parent)];
 }
 
-function hasManifest(start: string, folder: string): boolean {
-  return ancestors(start).some((dir) => manifestAt(dir, folder));
-}
-
-function manifestAt(dir: string, folder: string): boolean {
+function hasManifest(dir: string, folder: string): boolean {
   return fs.existsSync(path.join(dir, folder, MANIFEST_FILE));
-}
-
-function ancestorLockHasTake(start: string): boolean {
-  return ancestors(start).some((dir) => lockHasTake(path.join(dir, PROJECT_LOCK)) || lockHasTake(path.join(dir, GLOBAL_LOCK)));
-}
-
-function globalLockHasTake(env: NodeJS.ProcessEnv, home: string): boolean {
-  const files = [path.join(home, AGENTS_DIR, GLOBAL_LOCK)];
-  if (env.XDG_STATE_HOME) files.unshift(path.join(env.XDG_STATE_HOME, SKILLS_DIR, GLOBAL_LOCK));
-  return files.some(lockHasTake);
 }
 
 function lockHasTake(file: string): boolean {

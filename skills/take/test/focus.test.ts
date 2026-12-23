@@ -181,8 +181,7 @@ test('the page grows for a component larger than it, and a step that leaves the 
     const file = path.join(tmp, 'grown.json');
     fs.writeFileSync(file, JSON.stringify(base({ url: site.url, focus: { on: { css: '#tall' } } })));
     const lines: string[] = [];
-    const { video, error } = await run(file, { log: (line) => lines.push(line) });
-    assert.ok(video, error);
+    const { video } = await run(file, { log: (line) => lines.push(line) });
     assert.deepEqual(lines.filter((line) => line.startsWith('⚠')), []);
     const seen = pixels(video);
     const blue = [...seen.keys()].filter((i) => i % 3 === 2 && seen[i] > 150 && seen[i - 2] < 120).map((i) => [((i - 2) / 3) % 192, Math.floor(i / 3 / 192)]);

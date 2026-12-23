@@ -146,15 +146,16 @@ test("frames never come from Playwright's built-in video", () => {
   assert.deepEqual(found, [], `${BUILT_IN_VIDEO}:\n  ${found.join('\n  ')}`);
 });
 
-test('every export in src is used by another file', () => {
-  const UNUSED_EXPORT = 'Unused export (AGENTS.md). Drop the export keyword, or delete the code if nothing uses it';
+test('every export in src is used by another file, and by more than the tests', () => {
+  const UNUSED_EXPORT = 'Unused export (AGENTS.md). Drop the export keyword, or delete the code if nothing or only a test uses it';
   const sources = scriptsIn('src');
   const readers = [...sources, ...scriptsIn('test'), ...scriptsIn('examples'), path.join(TOOL, 'bin/take')];
   const text = new Map(readers.map((file) => [file, fs.readFileSync(file, 'utf8')]));
+  const uses = (name: string, files: string[]) => files.flatMap((file) => text.get(file)!.match(new RegExp(`\\b${name.replace('$', '\\$')}\\b`, 'g')) ?? []).length;
   const found = sources.flatMap((file) =>
     [...text.get(file)!.matchAll(/^export (?:async )?(?:const|function|interface|type|class|let) ([\w$]+)/gm)]
       .map((match) => match[1])
-      .filter((name) => !readers.some((other) => other !== file && new RegExp(`\\b${name.replace('$', '\\$')}\\b`).test(text.get(other)!)))
+      .filter((name) => !uses(name, readers.filter((other) => other !== file)) || uses(name, sources) === 1)
       .map((name) => `${path.relative(REPO, file)}: ${name}`),
   );
   assert.deepEqual(found, [], `${UNUSED_EXPORT}:\n  ${found.join('\n  ')}`);

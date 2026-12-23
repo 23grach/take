@@ -153,27 +153,3 @@ export async function hardenClientHints(
   } catch {
   }
 }
-
-export async function automationSignals(page: {
-  evaluate: (fn: () => unknown) => Promise<unknown>;
-}): Promise<{
-  webdriver: unknown;
-  hasChrome: boolean;
-  languages: string[];
-  plugins: number;
-  userAgent: string;
-}> {
-  return page.evaluate(() => ({
-    webdriver: (navigator as Navigator & { webdriver?: unknown }).webdriver,
-    hasChrome: typeof (window as Window & { chrome?: unknown }).chrome === 'object',
-    languages: [...navigator.languages],
-    plugins: navigator.plugins?.length ?? 0,
-    userAgent: navigator.userAgent,
-  })) as Promise<{
-    webdriver: unknown;
-    hasChrome: boolean;
-    languages: string[];
-    plugins: number;
-    userAgent: string;
-  }>;
-}

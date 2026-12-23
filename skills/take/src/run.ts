@@ -6,7 +6,8 @@ import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record,
 import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
-import { ffmpegProblem } from './media-tools.ts';
+import { ffmpegPath } from './media-tools.ts';
+import { PlainError } from './setup-error.ts';
 import type { Report } from './check/check.ts';
 import { inspect } from './check/inspect.ts';
 import { clearWork, filesOf, moveVideo, openWork, videoAt } from './take-files.ts';
@@ -23,23 +24,18 @@ interface RunOptions {
 
 interface RunResult {
   ok: boolean;
-  error?: string;
-  capture?: string;
-  video?: string;
-  report?: Report;
-  sheet?: string;
+  capture: string;
+  video: string;
+  report: Report;
+  sheet: string;
   seconds: number;
 }
 
 export async function run(file: string, { mode = 'studio', theme, out, headed = false, keep = false, log = () => {} }: RunOptions = {}): Promise<RunResult> {
   const t0 = performance.now();
   const elapsed = () => +((performance.now() - t0) / 1000).toFixed(1);
-  const stop = (error: string): RunResult => ({ ok: false, error, seconds: elapsed() });
-
-  const { take, error } = await readyTake(file, theme);
-  if (!take) return stop(error);
-  const problem = ffmpegProblem();
-  if (problem) return stop(`take run: ${problem}`);
+  const take = await readyTake(file, theme);
+  ffmpegPath();
 
   const files = filesOf(file, mode);
   const { capture, failed: failedScreen } = files;
@@ -89,7 +85,7 @@ export async function run(file: string, { mode = 'studio', theme, out, headed = 
         log(`↻ ${e.message}`);
         continue;
       }
-      if (e instanceof TakeError) return { ...stop(e.message + (fs.existsSync(failedScreen) ? `\n  the screen it stopped on: ${rel(path.join(failedScreen, FAILED_SCREEN))}, its outline: ${rel(path.join(failedScreen, FAILED_OUTLINE))}` : '')), capture };
+      if (e instanceof TakeError && fs.existsSync(failedScreen)) throw new PlainError(`${e.message}\n  the screen it stopped on: ${rel(path.join(failedScreen, FAILED_SCREEN))}, its outline: ${rel(path.join(failedScreen, FAILED_OUTLINE))}`);
       throw e;
     }
   }

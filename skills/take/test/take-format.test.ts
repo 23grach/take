@@ -134,7 +134,7 @@ test('typos get a suggestion', () => {
 test('a target needs exactly one way to find the element', () => {
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: {} }] })[0], /give exactly one of role, label, text, placeholder, css$/);
   assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: { role: 'button', text: 'Save' } }] })[0], /\(got role and text\)/);
-  assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: { role: 'Button' } }] })[0], /roles are lowercase, e.g. "button"/);
+  assert.match(errorsOf({ ...minimal(), steps: [{ do: 'click', target: { role: 'Button' } }] })[0], /^steps\[0\]\.target\.role: there is no role "Button"; use "button"$/);
 });
 
 test('only a setup step that aims at something can be optional', () => {
@@ -166,7 +166,7 @@ test('each problem is reported with where it is', () => {
     'steps[1]: give either "target" (scroll it into view) or "by": [x, y] in pixels',
     'steps[3].ms: must be a number above 0, got -5',
     'steps: mark "a" is used more than once; marks must be unique',
-    'loop: must be one of crossfade-to-start, none, got "bounce"',
+    'loop: must be "none" for a video that ends, or left out for one that loops, got "bounce"',
   ]);
 });
 
@@ -185,6 +185,18 @@ test('press keys use the browser\'s names; common other names get the right one'
   assert.match(keyProblem('Esc') ?? '', /use Escape/);
   assert.match(keyProblem('Ctrl+Shift+P') ?? '', /use Control \(e\.g\. "Control\+Shift\+P"\)/);
   assert.match(keyProblem('Enterr') ?? '', /use Enter/);
+});
+
+test('a field in the wrong place is sent to the right one', () => {
+  const step = (fields: object) => errorsOf({ ...minimal(), steps: [fields] })[0];
+  assert.equal(step({ do: 'click', selector: '.save' }), 'steps[0].selector: belongs in "target": { "css": ".save" }');
+  assert.equal(step({ do: 'click', name: 'Save' }), 'steps[0].name: belongs in "target": { "name": "Save" }');
+  assert.equal(step({ do: 'wait', text: 'Saved' }), 'steps[0].text: belongs in "for": { "text": "Saved" }');
+  assert.equal(step({ do: 'hold', ms: 100, text: 'x' }), 'steps[0].text: unknown field');
+  const { target, ...rest } = minimal() as { target: object };
+  assert.deepEqual(errorsOf({ ...rest, target: { ...target, theme: 'plain' } }), ['target.theme: belongs one level up, next to "target"']);
+  assert.deepEqual(errorsOf({ ...rest, target, viewport: [800, 600] }), ['viewport: belongs inside "target"']);
+  assert.equal(step({ do: 'click', target: { role: 'btn' } }), 'steps[0].target.role: there is no role "btn". The outline of the page names the role of everything on it');
 });
 
 test('any step can be given a length in ms; a type step takes cps or ms, not both', () => {

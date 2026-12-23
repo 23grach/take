@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { SoundLog } from '../drivers/web/sound.ts';
 import { ffmpegPath } from '../media-tools.ts';
+import { PlainError } from '../setup-error.ts';
 
 const RATE = 48000;
 const END_FADE = 0.05;
@@ -61,6 +62,6 @@ function ffmpeg(args: string[]): Promise<void> {
     let err = '';
     proc.stderr.on('data', (d) => (err += d));
     proc.on('error', reject);
-    proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg couldn't add the sound (${code}): ${err.trim()}`))));
+    proc.on('close', (code) => (code === 0 ? resolve() : reject(new PlainError(`ffmpeg couldn't add the sound (${code}): ${err.trim()}`))));
   });
 }

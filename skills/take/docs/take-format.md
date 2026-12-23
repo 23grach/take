@@ -120,7 +120,7 @@ A take with `"login": "boards.app"` in its target then starts every probe and re
 `take validate` reports every problem at once, each with where it is, and suggests a fix for likely typos:
 
 ```
-✗ takes/create-project.json: 3 problems
+✗ take validate: takes/create-project.json has 3 problems
   steps[1].taget: unknown field (did you mean "target"?)
   steps[1]: missing "target" (what to click)
   steps[3].do: unknown action "clik" (did you mean "click"?); use one of click, hover, drag, select, type, press, scroll, wait, hold, appearance

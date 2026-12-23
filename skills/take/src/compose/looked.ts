@@ -3,7 +3,7 @@ import { DEFAULTS, PAGE_LIMITS, pointsOutside } from '../take/format.ts';
 import { phonePage, plainPhonePage } from '../take/phone-geometry.ts';
 import { stageOf } from './stage-layout.ts';
 import { windowProblem } from './stage.ts';
-import { focusLook, loadTheme, themeProblem } from './themes.ts';
+import { focusLook, loadTheme } from './themes.ts';
 
 const CAPTURE_SCALES = [1.5, 2, 3, 4];
 const DRAFT_SCALE = 1;
@@ -11,7 +11,6 @@ const CLOSE_ENOUGH = 0.98;
 
 export function lookedAs(take: Take, name = take.theme): Take {
   const looked = { ...take, theme: name };
-  if (themeProblem(name)) return looked;
   const { theme } = loadTheme(name, take.resolution);
   const { frame } = theme;
   const { device, focus } = take.target;

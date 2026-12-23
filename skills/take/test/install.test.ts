@@ -137,7 +137,9 @@ test('signing in without a screen sends the person to a window they can see, and
 
 test('a command that needs ffmpeg names the problem and the command that fixes it, on one line', async () => {
   systemFfmpeg(FFMPEG.old);
-  const r = await take.run('bin/take', ['check', path.join(take.home, 'package.json')]);
+  const video = path.join(take.home, 'clip.mp4');
+  fs.writeFileSync(video, '');
+  const r = await take.run('bin/take', ['check', video]);
   assert.equal(r.status, 1);
   assert.equal(r.out, `✗ take check: the ffmpeg 4.4.2-0ubuntu0.22.04.1 on this computer is older than the 5.1 Take needs. To fix it, ${installFfmpeg()}\n`);
 });

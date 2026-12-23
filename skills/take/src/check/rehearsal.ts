@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { ProbeResult } from '../probe/probe.ts';
-import { ffmpegPath } from '../media-tools.ts';
+import { rawPictures } from '../media-tools.ts';
 import type { Filmed } from './inspect.ts';
 
 const SIZE = { w: 160, h: 100 };
@@ -70,7 +69,7 @@ function blockDifference(a: Buffer, b: Buffer, masked: Uint8Array): number {
 
 function greyFrame(file: string, crop?: Box): Buffer {
   const cut = crop ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},` : '';
-  return execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', `${cut}scale=${SIZE.w}:${SIZE.h},format=gray`, '-f', 'rawvideo', '-']);
+  return rawPictures(file, `${cut}scale=${SIZE.w}:${SIZE.h},format=gray`);
 }
 
 function videoMask(log: EventLog, frame: number, view: Box): Uint8Array {
