@@ -102,12 +102,17 @@ function phrasePoints(text: string, anyCase: boolean): Found {
 
 const phraseIn = withHelpers(({ text, anyCase }: { text: string; anyCase: boolean }) => phrasePoints(text, anyCase), phrasePoints, rootsIn);
 
+const isEmbedded = async (s: PerformState, text: string) => {
+  const found = s.page.frames().slice(1).map((frame) => frame.evaluate(phraseIn, { text, anyCase: true }).catch(() => null));
+  return (await Promise.all(found)).some(Boolean);
+};
+
 async function findPhrase(s: PerformState, text: string): Promise<Point[]> {
   const give = s.clock.frame + frames(PACING.find);
   for (;;) {
     const found = (await s.page.evaluate(phraseIn, { text, anyCase: false })) ?? (await s.page.evaluate(phraseIn, { text, anyCase: true }));
     if (found && 'points' in found) return found.points;
-    if (s.clock.frame >= give) throw new TakeError(s.current, found ? `${found.count} places show "${text}"; quote a longer piece that appears once` : `can't find the text "${text}" (looked for ${PACING.find / 1000} s)`);
+    if (s.clock.frame >= give) throw new TakeError(s.current, found ? `${found.count} places show "${text}"; quote a longer piece that appears once` : (await isEmbedded(s, text)) ? `"${text}" is inside a page embedded in this one, where Take can't find where words stand: drag across it instead, a "drag" step between two points` : `can't find the text "${text}" (looked for ${PACING.find / 1000} s)`);
     await idle(s);
   }
 }

@@ -63,6 +63,14 @@ test('scrolls the list that holds the target, down or sideways, with the pointer
   });
 });
 
+test('the cursor travels into a submenu that is open only while the pointer is on it', async () => {
+  const html = loggingPage(`<style>ul { list-style: none; margin: 0; padding: 0; width: 180px; background: #eee; } li { position: relative; height: 40px; } li ul { display: none; position: absolute; left: 182px; top: 0; } li:hover > ul { display: block; }</style>
+    <ul><li><span>Teams</span><ul>${rows(8, 'Team').replaceAll('<button', '<li><button').replaceAll('</button>', '</button></li>')}</ul></li>${'<li>Plans</li>'.repeat(6)}</ul>`);
+  const pick = (name: string) => [{ do: 'hover', target: { text: 'Teams', exact: true } }, { do: 'click', target: { role: 'button', name, exact: true } }];
+  assert.equal(await film(html, pick('Team 3'), (f) => f.text), 'Team 3;');
+  assert.equal(await film(html, pick('Team 8'), (f) => f.text), 'Team 8;');
+});
+
 test('a scroll stops with an error when nothing can bring the target on screen', async () => {
   const html = loggingPage('<div style="width: 300px; height: 100px; overflow: hidden"><p style="margin-top: 400px">Far below</p></div>');
   assert.equal(await failure(html, [{ do: 'scroll', target: { text: 'Far below' } }]), "step 1: text \"Far below\" can't be scrolled into view: nothing that holds it scrolls that far");
@@ -163,6 +171,7 @@ test('words are selected as they read: across line breaks, in capitals, in a web
     setTimeout(() => (late.textContent = 'Here at last'), 800);`);
   for (const text of ['kept going today', 'FREE FOR TEAMS', 'this week', 'Here at last'])
     assert.equal(await film(html, [{ do: 'select', text }], () => 'selected'), 'selected');
+  assert.match(await failure('<iframe srcdoc="<p>Refunds take five days</p>"></iframe>', [{ do: 'select', text: 'five days' }]), /inside a page embedded in this one.*a "drag" step/);
 });
 
 test('typing goes after the text already in a field, and replaces text the app selected', async () => {

@@ -96,6 +96,18 @@ const whatIsAt = (s: PerformState, point: Point) => s.page.evaluate(withHelpers(
 
 type Grip = [across: number, down: number];
 
+const keepsMenuOpen = withHelpers((el: Element, routes: Point[][]) => {
+  let opener = parentOf(el);
+  while (opener && !opener.matches(':hover')) opener = parentOf(opener);
+  const [target, own] = [el.getBoundingClientRect(), opener?.getBoundingClientRect()];
+  const [x, y] = [target.x + target.width / 2, target.y + target.height / 2];
+  if (window !== top || !own || (x > own.left && x < own.right && y > own.top && y < own.bottom)) return 0;
+  return Math.max(0, routes.findIndex((points) => points.every(([x, y]) => {
+    const hit = elementAt(x, y);
+    return hit && holds(opener!, hit);
+  })));
+}, parentOf, elementAt, holds);
+
 export async function travel(s: PerformState, loc: Locator, t: Target, grip?: Grip): Promise<Box> {
   const seen = await bringIntoView(s, loc, t);
   let box = await boxOf(s, loc, t);
@@ -106,7 +118,7 @@ export async function travel(s: PerformState, loc: Locator, t: Target, grip?: Gr
     if (grip) return [box.x + box.width * grip[0], box.y + box.height * grip[1]];
     const [left, top, right, bottom] = whole ? [0, 0, 0, 0] : cut;
     return pointIn([box.x + left, box.y + top, box.x + box.width - right, box.y + box.height - bottom], PACING.aim);
-  });
+  }, s.phone ? {} : { choose: (routes) => loc.evaluate(keepsMenuOpen, routes) });
   return box;
 }
 

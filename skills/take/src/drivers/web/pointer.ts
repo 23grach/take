@@ -4,19 +4,39 @@ import { PACING, clickGaps, dragMs, frames, spring, travelMs } from './pacing.ts
 import { tick, wait, type PerformState } from './perform-state.ts';
 import { onGlass } from './safari-window.ts';
 
-export async function moveTo(s: PerformState, to: () => Promise<Point>, { drag = false, atLeast = 0 } = {}): Promise<void> {
+type Route = (from: Point, to: Point, along: number) => Point;
+
+const bent = (arc: number): Route => ([ax, ay], [bx, by], p) => {
+  const bend = Math.sin(Math.PI * p) * arc;
+  return [ax + (bx - ax) * p - (by - ay) * bend, ay + (by - ay) * p + (bx - ax) * bend];
+};
+
+const cornering = (first: 'across' | 'down', sharp: number): Route => ([ax, ay], [bx, by], p) => {
+  const [early, late] = [1 - (1 - p) ** sharp, p ** sharp];
+  const [x, y] = first === 'across' ? [early, late] : [late, early];
+  return [ax + (bx - ax) * x, ay + (by - ay) * y];
+};
+
+const ROUTES: Route[] = [bent(PACING.arc), bent(0), cornering('across', 2), cornering('across', 4), cornering('down', 2), cornering('down', 4)];
+
+interface Moving {
+  drag?: boolean;
+  atLeast?: number;
+  choose?: (routes: Point[][]) => Promise<number>;
+}
+
+export async function moveTo(s: PerformState, to: () => Promise<Point>, { drag = false, atLeast = 0, choose }: Moving = {}): Promise<void> {
   const from = s.pointer;
   let dest = await to();
   const dist = Math.hypot(dest[0] - from[0], dest[1] - from[1]);
   const n = Math.max(atLeast, frames(s.quick ? PACING.quick.travel : drag ? dragMs(dist) : travelMs(dist)));
-  const arc = drag ? PACING.drag.arc : PACING.arc;
+  const along = (k: number) => spring(k / n);
+  const planned = choose && (await choose(ROUTES.map((route) => Array.from({ length: n }, (_, i) => route(from, dest, along(i + 1))))));
+  const route = drag ? bent(PACING.drag.arc) : ROUTES[planned ?? 0];
   const f0 = s.clock.frame;
   for (;;) {
     const k = Math.min(n, s.clock.frame - f0 + 1);
-    const p = spring(k / n);
-    const [dx, dy] = [dest[0] - from[0], dest[1] - from[1]];
-    const bend = Math.sin(Math.PI * p) * arc;
-    s.pointer = [from[0] + dx * p - dy * bend, from[1] + dy * p + dx * bend];
+    s.pointer = route(from, dest, along(k));
     await sendPointer(s);
     if (k === n) return;
     await tick(s);
