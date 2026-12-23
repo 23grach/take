@@ -42,3 +42,11 @@ export async function withShortFind<T>(fn: () => Promise<T>): Promise<T> {
     PACING.find = saved;
   }
 }
+
+export const loggingPage = (body: string, script = '') => `<!doctype html><meta charset="utf-8"><style>
+  body { margin: 0; font: 16px system-ui; } button { font: inherit; padding: 10px 16px; cursor: pointer; }
+  #toast { position: fixed; left: 0; right: 0; top: 0; height: 200px; background: #222; color: #fff; }
+</style>${body}<p id="log"></p><script>
+  const log = (t) => (document.getElementById('log').textContent += t + ';');
+  ${script}
+</script>`;
