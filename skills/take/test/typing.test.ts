@@ -88,7 +88,7 @@ const FIELDS: Record<string, string> = {
   'in an empty paragraph': '<div contenteditable style="width: 200px"><p>One</p><p><br></p></div>',
   'in empty rich text': '<div contenteditable style="width: 200px; padding: 12px"></div>',
   'in a web component': '<x-field></x-field>',
-  'in an embedded page': `<iframe style="border: 5px solid #ccc; width: 300px; height: 80px; margin: 7px; transform: scale(0.8)" srcdoc="<style>input { font: 20px Arial; caret-color: red }</style><input value='Hello'>"></iframe>`,
+  'in an embedded page': `<iframe style="border: 5px solid #ccc; width: 300px; height: 80px; margin: 7px; transform: scale(0.8)" srcdoc="<style>input { font: 20px Arial; caret-color: red; color: transparent }</style><input value='Hello'>"></iframe>`,
 };
 
 test('the caret is measured where the browser draws it, in every kind of field', async () => {
@@ -97,8 +97,8 @@ test('the caret is measured where the browser draws it, in every kind of field',
   const screen = await p.context().newCDPSession(p);
   const wrong: string[] = [];
   for (const [where, html] of Object.entries(FIELDS)) {
-    await p.setContent(`<!doctype html><meta charset="utf-8"><style>body { margin: 30px } input, textarea, [contenteditable] { caret-color: red; font: 16px system-ui; padding: 8px 12px; border: 1px solid #888; outline: none }</style>${html}
-      <script>document.querySelector('x-field')?.attachShadow({ mode: 'open' }).setHTMLUnsafe('<input style="caret-color: red; font: 18px Arial" value="Hello">')</script>`);
+    await p.setContent(`<!doctype html><meta charset="utf-8"><style>body { margin: 30px } input, textarea, [contenteditable] { caret-color: red; color: transparent; font: 16px system-ui; padding: 8px 12px; border: 1px solid #888; outline: none }</style>${html}
+      <script>document.querySelector('x-field')?.attachShadow({ mode: 'open' }).setHTMLUnsafe('<input style="caret-color: red; color: transparent; font: 18px Arial" value="Hello">')</script>`);
     const own = html.includes('iframe') ? p.frameLocator('iframe') : p;
     await own.locator('input, textarea, [contenteditable]').first().focus();
     await own.locator(':root').evaluate(() => {

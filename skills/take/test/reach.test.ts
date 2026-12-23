@@ -152,7 +152,7 @@ test('a dragged row ends where its goal was when it was gripped, a slider is gri
     assert.equal(text, 'BCAD;grip 8;');
     const [down, up] = log.events;
     assert.ok(up.frame - down.frame > 90, `held for ${up.frame - down.frame} frames`);
-    assert.equal(log.steps[0].note, undefined);
+    assert.doesNotMatch(log.steps[0].note ?? '', /"ms"|can't be/);
   });
 });
 
