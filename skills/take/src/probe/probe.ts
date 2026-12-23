@@ -27,6 +27,7 @@ export interface ProbeShot {
   at: number;
   file: string;
   outline: string;
+  shown?: string;
   pointer: [number, number];
   cursor: Cursor;
   target?: Box;
@@ -72,6 +73,19 @@ export function rehearsal(take: Take): Take {
   return { ...take, steps };
 }
 
+const messagesShowing = withHelpers(
+  () =>
+    rootsIn(document)
+      .flatMap((root) => [...root.querySelectorAll<HTMLElement>('[role=status], [role=alert], [aria-live=polite], [aria-live=assertive]')])
+      .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.offsetWidth > 40 && el.offsetHeight > 10 && el.getBoundingClientRect().top < innerHeight)
+      .map((el) => el.innerText.trim().split('\n')[0])
+      .filter(Boolean),
+  rootsIn,
+);
+
+const lastsIntoTheLoop = (message: string) =>
+  `"${message.slice(0, 60)}" came up during the video and still shows at the end, so the loop would fade it into the first picture. If it goes away by itself, put { "do": "wait", "for": { "hidden": { "text": ${JSON.stringify(message.slice(0, 60))} } } } before the closing hold`;
+
 async function standsAt(page: Page, target: Target): Promise<Box | undefined> {
   const { loc, total } = await matches(page, target);
   return total === 1 ? ((await loc.boundingBox()) ?? undefined) : undefined;
@@ -102,10 +116,11 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     const file = `${name}.png`;
     const outline = `${name}.outline.yml`;
     fs.writeFileSync(path.join(out, file), await photograph(page, { type: 'png' }));
-    fs.writeFileSync(path.join(out, outline), await pageOutline(page));
+    const { whole, shown } = await pageOutline(page);
+    fs.writeFileSync(path.join(out, outline), whole);
     stood.push({ frame: Math.max(0, clock.frame - 1), picture: file });
     const around = focus && { around: await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) };
-    shots.push({ step, label, at: +(clock.frame / clock.fps).toFixed(2), file, outline, pointer, cursor: await cursorAt(pointer), ...around, ...extra });
+    shots.push({ step, label, at: +(clock.frame / clock.fps).toFixed(2), file, outline, ...(shown ? { shown } : {}), pointer, cursor: await cursorAt(pointer), ...around, ...extra });
   };
   let error: string | undefined;
   let script: Script | undefined;
@@ -136,6 +151,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     }
     await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     const early = noteErrors(page, 0);
+    const messages = await page.evaluate(messagesShowing).catch((): string[] => []);
     let pointer: [number, number] = startPoint(filmed.target.viewport, focus?.region);
     if (!phone) await page.mouse.move(...pointer);
     await shoot(0, 'First screen', pointer, error ? { error } : {});
@@ -162,6 +178,8 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
         },
       });
       const loopFrames = take.loop === 'none' ? 0 : loadTheme(take.theme).theme.loop.frames;
+      const lasting = loopFrames ? (await page.evaluate(messagesShowing).catch((): string[] => [])).find((message) => !messages.includes(message)) : undefined;
+      if (lasting) watchOf(page).notes.push(lastsIntoTheLoop(lasting));
       script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, loopFrames });
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;

@@ -183,5 +183,5 @@ async function saveScreen(page: Page, folder: string) {
   fs.mkdirSync(folder, { recursive: true });
   const screen = await picture(page, photograph(page, { type: 'png' })).catch(() => null);
   if (screen) fs.writeFileSync(path.join(folder, FAILED_SCREEN), screen);
-  fs.writeFileSync(path.join(folder, FAILED_OUTLINE), await pageOutline(page));
+  fs.writeFileSync(path.join(folder, FAILED_OUTLINE), (await pageOutline(page)).whole);
 }

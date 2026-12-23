@@ -116,7 +116,7 @@ async function afterSetup(path: string, setup: unknown[]) {
   const { browser, page } = await openTake(t);
   try {
     const error = await withShortFind(() => performSetup(page, t, realtimeClock())).then(() => undefined, (e: Error) => e.message);
-    return { error, notes: pageNotes(page), frames: page.frames().length, outline: await pageOutline(page) };
+    return { error, notes: pageNotes(page), frames: page.frames().length, outline: (await pageOutline(page)).whole };
   } finally {
     await browser.close();
   }

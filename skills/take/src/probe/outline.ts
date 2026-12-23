@@ -4,7 +4,8 @@ import { FILMED_ALONE } from '../drivers/web/focus.ts';
 import { shownFrames } from '../drivers/web/targets.ts';
 
 const SHORT_LENGTH = 60;
-const LONG_OUTLINE = 20000;
+const LONG_OUTLINE = 5000;
+const LONGEST_EMBEDDED = 20000;
 const EMBEDDED_MS = 1000;
 
 const DISSOLVED_UNNAMED = new Set([
@@ -192,29 +193,31 @@ async function pageTree(page: Page): Promise<string> {
   return (await Promise.all((await alone.all()).map((part) => part.ariaSnapshot()))).filter(Boolean).join('\n');
 }
 
-export async function pageOutline(page: Page): Promise<string> {
+interface PageOutline {
+  whole: string;
+  shown?: string;
+}
+
+export async function pageOutline(page: Page): Promise<PageOutline> {
   let tree: string;
   try {
     tree = await pageTree(page);
   } catch (e) {
-    return `# outline unavailable: ${(e as Error).message}\n`;
+    return { whole: `# outline unavailable: ${(e as Error).message}\n` };
   }
-  let short = shortOutline(tree);
-  if (short.outline.length > LONG_OUTLINE) short = shortOutline(tree, await onScreen(page));
-  return (
-    (short.outline.includes('…') ? `# Names and text longer than ${SHORT_LENGTH} characters end in "…": target them by their start (names match part of the text).\n` : '') +
-    short.outline +
-    '\n' +
-    (short.leftOut ? `\n# Long page: only what is on screen is listed, plus every heading (${short.leftOut} more lines off screen). A step that scrolls lists what is on screen after it.\n` : '') +
-    (await targetHandles(page, tree)) +
-    (await embeddedOutlines(page))
-  );
+  const { outline } = shortOutline(tree);
+  const extras = (await targetHandles(page, tree)) + (await embeddedOutlines(page));
+  const written = (lines: string, note = '') => `${lines.includes('…') ? `# Names and text longer than ${SHORT_LENGTH} characters end in "…": target them by their start (names match part of the text).\n` : ''}${lines}\n${note}${extras}`;
+  const whole = written(outline);
+  if (outline.length <= LONG_OUTLINE) return { whole };
+  const { outline: near, leftOut } = shortOutline(tree, await onScreen(page));
+  return { whole, shown: written(near, `\n# Long page: only what is on screen is listed, plus every heading. ${leftOut} more lines are in the file: search it for a name that is missing here.\n`) };
 }
 
 async function embeddedOutlines(page: Page): Promise<string> {
   const outlines = (await shownFrames(page)).map(async (frame) => {
     const { outline } = shortOutline(await frame.locator('body').ariaSnapshot({ timeout: EMBEDDED_MS }).catch(() => ''));
-    if (!outline || outline.length > LONG_OUTLINE) return '';
+    if (!outline || outline.length > LONGEST_EMBEDDED) return '';
     return `\n# Inside a page embedded from ${new URL(frame.url(), page.url()).hostname || 'this site'} (target these the same way):\n${outline}\n`;
   });
   return (await Promise.all(outlines)).join('');

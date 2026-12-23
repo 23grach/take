@@ -51,7 +51,7 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
 
 Some pages need more:
 - **An intro animation on load**: `ready` on what the finished page shows, or `"setup": [{ "do": "hold", "ms": 2500 }]`, as long as the intro.
-- **A toast at the end** is good: it says what happened. If it still shows in the storyboard's last picture, the loop would fade it into the first screen: add `{ "do": "wait", "for": { "hidden": <the toast> } }` before the closing hold.
+- **A toast at the end** is good: it says what happened. If the loop would fade it into the first picture, the probe says so and gives the step to add.
 - **A video that plays an ad first** (YouTube): `{ "do": "wait", "for": { "visible": { "css": "#movie_player.playing-mode:not(.ad-showing)" } }, "timeout": 60000, "film": false }`: the ad plays off camera.
 - **A label on a canvas shape**: `click` the shape's edge, `press` `Enter`, `type` without a target, `press` `Escape`. Check the picture: a double-click often lands on a handle.
 - **A date picker**: choose days it shows without paging, and tell the user the take needs new dates once those have passed.

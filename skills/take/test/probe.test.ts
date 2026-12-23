@@ -345,3 +345,27 @@ test('elements that share a name get a CSS target each, with where they are', as
     await browser.close();
   }
 });
+
+test('a message that came up and still shows at the end is pointed out, unless the video plays once', async () => {
+  const site = await servePage('<!doctype html><p role="status">3 projects</p><button onclick="document.getElementById(\'toast\').textContent = \'Project created\'">Create</button><div id="toast" role="status" style="position: fixed; bottom: 10px"></div>');
+  const notes = async (loop: string) => (await probe(validTake({ version: 0, title: 'Toast', target: { kind: 'web', url: site.url, viewport: [800, 600] }, loop, steps: [{ do: 'click', target: { role: 'button', name: 'Create' } }, { do: 'hold', ms: 200 }] }), path.join(tmp, `toast-${loop}`))).notes;
+  try {
+    assert.match((await notes('crossfade-to-start'))!.join(), /^"Project created" came up during the video and still shows at the end.*"hidden": \{ "text": "Project created" \}/);
+    assert.equal(await notes('none'), undefined);
+  } finally {
+    await site.close();
+  }
+});
+
+test('on a long page the terminal gets what is on screen, and the file the whole page', async () => {
+  const site = await servePage(`<!doctype html><h1>Rows</h1>${Array.from({ length: 300 }, (_, i) => `<p><a href="#${i}">Row number ${i}</a></p>`).join('')}`);
+  try {
+    const out = path.join(tmp, 'long');
+    const { shots: [first] } = await probe(validTake({ version: 0, title: 'Long', target: { kind: 'web', url: site.url, viewport: [800, 600] }, steps: [{ do: 'hold', ms: 100 }] }), out);
+    assert.match(first.shown!, /Row number 3"[^]*# Long page: only what is on screen/);
+    assert.doesNotMatch(first.shown!, /Row number 200/);
+    assert.match(fs.readFileSync(path.join(out, first.outline), 'utf8'), /Row number 200/);
+  } finally {
+    await site.close();
+  }
+});

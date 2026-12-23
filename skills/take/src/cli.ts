@@ -83,7 +83,7 @@ try {
     },
   });
 } catch (e) {
-  process.stderr.write(`take: ${(e as Error).message}\n\n${usage}`);
+  process.stderr.write(`take: ${(e as Error).message.split('. ')[0]}; take --help lists what there is\n`);
   process.exit(1);
 }
 const { values: opts, positionals } = parsed;
@@ -273,11 +273,9 @@ function say(line: string) {
 async function runTake(takeFile: string, mode?: Mode): Promise<number> {
   const r = await run(takeFile, { mode, theme: themeFlag, out: outFlag, headed, keep: opts.keep, log: say });
   if (r.error) return fail(`✗ ${r.error}`);
-  const report = r.report!;
-  say('');
-  say(formatCheckReport({ ...report, file: path.relative(process.cwd(), report.file) }).trimEnd());
+  say(formatCheckReport(r.report!, { brief: true }).trimEnd());
+  say(`${r.ok ? 'Video' : "The video didn't pass, so it stays here"}: ${path.relative(process.cwd(), r.video!)}`);
   say(`Contact sheet: ${path.relative(process.cwd(), r.sheet!)}`);
-  if (!r.ok) say(`The video didn't pass, so it stays here: ${path.relative(process.cwd(), r.video!)}`);
   say(`Done in ${r.seconds} s.`);
   return r.ok ? 0 : 1;
 }
@@ -294,7 +292,7 @@ async function probeCommand(): Promise<number> {
   if (r.visibleWindow) process.stdout.write(`⚠ ${VISIBLE_NOTE}\n`);
   for (const note of r.notes ?? []) process.stdout.write(`⚠ ${note}\n`);
   if (!r.shots.length) return fail(`✗ ${r.error}`);
-  const outlineOf = (s: ProbeShot, intro: string) => `${intro} (${path.relative(process.cwd(), path.join(out, s.outline))}):\n${readFileSync(path.join(out, s.outline), 'utf8').trimEnd()}\n`;
+  const outlineOf = (s: ProbeShot, intro: string) => `${intro} (${path.relative(process.cwd(), path.join(out, s.outline))}):\n${(s.shown ?? readFileSync(path.join(out, s.outline), 'utf8')).trimEnd()}\n`;
   if (r.shots[0].error) process.stdout.write(`✗ before step 1: ${r.shots[0].error}\n${outlineOf(r.shots[0], 'What the page had')}`);
   for (const s of r.shots.slice(1)) {
     const time = r.script?.steps[s.step - 1];

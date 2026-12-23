@@ -126,13 +126,14 @@ export function check(file: string, { loop = true, pageVideos, exactFrames = fal
   return { file, width: s.width, height: s.height, fps, frames: n, seconds, findings, hitches, ok: findings.every((f) => f.status !== 'fail') };
 }
 
-export function formatCheckReport(r: Report): string {
+export function formatCheckReport(r: Report, { brief = false } = {}): string {
   const icon = { pass: '✓', warn: '⚠', fail: '✗', skip: '–' };
-  const lines = r.findings.map((f) => `${icon[f.status]} ${f.name.padEnd(12)} ${f.detail}`);
+  const told = brief ? r.findings.filter((f) => f.status === 'warn' || f.status === 'fail') : r.findings;
+  const lines = told.map((f) => `${icon[f.status]} ${f.name.padEnd(12)} ${f.detail}`);
   const fails = r.findings.filter((f) => f.status === 'fail').length;
   const warns = r.findings.filter((f) => f.status === 'warn').length;
   lines.push(fails ? `${fails} problem${fails > 1 ? 's' : ''} to fix.` : warns ? `Ready, with ${warns} thing${warns > 1 ? 's' : ''} to look at.` : 'Ready to share.');
-  return `${r.file}\n${lines.join('\n')}\n`;
+  return `${brief ? '' : `${r.file}\n`}${lines.join('\n')}\n`;
 }
 
 function fastStart(file: string): boolean {
