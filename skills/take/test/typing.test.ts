@@ -258,20 +258,27 @@ test('on a phone the caret stands on the end of the text however the site sets i
 });
 
 test('on a phone the caret waits for a fade to end, stays at full strength in a faint box, and goes with a field scrolled out of its list, as in Safari', async () => {
-  await onPhoneWith(`<style>#sheet { opacity: 0; transition: opacity 0.3s linear } #sheet.open { opacity: 1 }</style><button id="open" onclick="sheet.classList.add('open'); inner.focus()">Open</button><div id="sheet"><input id="inner" value="Hx"></div>
+  await onPhoneWith(`<style>#sheet { opacity: 0; transition: opacity 60s linear } #sheet.open { opacity: 1 }</style><button id="open" onclick="sheet.classList.add('open'); inner.focus()">Open</button><div id="sheet"><input id="inner" value="Hx"></div>
     <div style="opacity: 0.5"><input id="faint" value="Hx" style="opacity: 0.5"></div><div id="list" style="height: 60px; overflow: auto"><input id="row" value="Hx"><div style="height: 300px"></div></div>`, async (phone) => {
     await phone.locator('#faint').tap();
     assert.ok(await measurePhoneCaret(phone), 'a faint field has its caret');
     await phone.locator('#open').tap();
     const nextFrames = () => phone.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-    const seen: [number, boolean][] = [];
-    for (let i = 0; i < 40; i++) {
-      const caret = await measurePhoneCaret(phone);
-      seen.push([await phone.evaluate(() => Number(getComputedStyle(document.getElementById('sheet')!).opacity)), !!caret]);
-      await nextFrames();
+    const fadeTo = (share: number) => phone.evaluate((share) => {
+      const sheet = document.getElementById('sheet')!;
+      const [fade] = sheet.getAnimations();
+      fade.pause();
+      fade.currentTime = share * 60_000;
+      return Number(getComputedStyle(sheet).opacity);
+    }, share);
+    for (const share of [0, 0.1, 0.3, 0.5, 0.7, 0.9]) {
+      assert.ok(Math.abs((await fadeTo(share)) - share) < 0.01, 'the sheet is on its way');
+      assert.equal(await measurePhoneCaret(phone), null, `no caret while the sheet has faded in by ${share}`);
     }
-    assert.ok(seen.some(([opacity]) => opacity > 0 && opacity < 1) && seen.every(([opacity, shown]) => opacity === 1 || !shown), `no caret while the sheet fades in: ${JSON.stringify(seen)}`);
-    assert.ok(seen.at(-1)![1], 'it comes once the sheet has faded in');
+    await phone.evaluate(() => document.getElementById('sheet')!.getAnimations()[0].finish());
+    assert.equal(await measurePhoneCaret(phone), null, 'nor at the moment it has');
+    await phone.waitForTimeout(150);
+    assert.ok(await measurePhoneCaret(phone), 'it comes once the sheet has stood still');
     await phone.locator('#row').tap();
     assert.ok(await measurePhoneCaret(phone));
     await phone.evaluate(() => (document.getElementById('list')!.scrollTop = 60));
