@@ -10,8 +10,9 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `App: http://localhost:3000` | `target.url` |
 | `Address: boards.app` | `target.address`. Local app and no address: pick the product's real domain yourself and list it with the settings at **Record?**. |
 | `Size: desktop` (default) | `viewport: [1440, 900]`, `scale: 1.5` |
+| `Size: phone` | `"device": "phone"`, no `viewport` or `scale` |
 | `Loop: yes` (default) / `no` | `"loop": "crossfade-to-start"` / `"none"` |
-| `Cursor: yes` (default) / `no` | leave `cursor` out / `"cursor": false`. Clicks, hovers, drags, scrolls and typing stay; the cursor isn't drawn. On a phone, "no finger" is the same: taps and scrolls stay, and the finger isn't drawn. |
+| `Cursor: yes` (default) / `no` | leave `cursor` out / `"cursor": false` (on a phone, "no finger"). The steps stay; only the cursor isn't drawn. |
 | `Theme:` | `"theme"`; default `"default"` |
 
 ## Shape of every take
@@ -32,7 +33,7 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 
 | Scenario | Step |
 |---|---|
-| `Click "New project"` | `click` on its target |
+| `Click "New project"` / `Tap "New project"` | `click` on its target |
 | `Hover "Share"` | `hover` (only to show a hover state or tooltip; never before a click, the click already travels there) |
 | `Type "Moodboard" into Name` | `type` with `target` (it clicks the field itself; no separate click) |
 | `Press Enter`, `Cmd+K` | `press` with Playwright key names: `Enter`, `Escape`, `Meta+K`. A shortcut draws its keys at the bottom of the frame; `Enter` alone does not. |
@@ -42,8 +43,8 @@ Rules for writing `take.json` ([take-format.md](take-format.md)) from a scenario
 | `"Saved" appears`, `the new card appears` | `waitFor` on the step before it (preferred), or a `wait` step if nothing triggers it directly |
 | `Pause 1 s`, `show it for 2 s` | `hold` |
 | `Lock the middle colour` (an icon that only appears on hover, with no name) | `hover` the column, probe, read the icon's point off that step's picture, then `click` with `"target": [x, y]`. |
-| `Click the heart 12 times quickly` / `mash the like button` | one `click` with `"clicks": 12` (up to 20): about 8 clicks a second, the way a person mashes a button. Add `ms` to make them speed up (`"clicks": 16, "ms": 4000`: from about 0.4 s apart to 8 a second). Separate `click` steps can't be closer than about 0.5 s, so a site that reacts to fast clicking (a burst after 10 clicks in 2 s) won't see them as fast. |
-| `Only the heart` / `Just the date picker, no browser` | `target.focus`: `on` the element (one match), `room` for what it throws out. See [take-format.md](take-format.md). |
+| `Click the heart 12 times quickly` / `mash the like button` | one `click` with `"clicks": 12` (up to 20): about 8 clicks a second. Add `ms` to make them speed up. Separate `click` steps can't be closer than about 0.5 s, so a site that reacts to fast clicking won't see them as fast. |
+| `Only the heart` / `Just the date picker, no browser` | `target.focus`: see [references/component.md](../references/component.md). |
 | `Select the word "started"` (in text or a code editor) | `click` the word with `"clicks": 2`; then `type` replaces it. A triple-click (`3`) selects the whole line. |
 | `Change Name to "Moodboard"` (a field that already has text) | `click` the field, `press` `Meta+A` (select all), then `type` without a target: typing replaces the selection. A `type` with a target adds to what's there. A phone has no `Meta`: `press` `Backspace` once for each character. |
 | `slowly` / `quickly` on typing | `cps` 8 / 22 (normal 14). On a phone, typing is thumbs on glass: 5 / 11 (normal 7, the default when a phone's `type` step gives no `cps`) |
