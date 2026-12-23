@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { launch } from '../src/drivers/web/browser.ts';
 import type { Clock } from '../src/drivers/web/clock.ts';
 import { rehearsePage } from '../src/probe/rehearsal-clock.ts';

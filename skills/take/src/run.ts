@@ -6,7 +6,7 @@ import { commitCapture, discardRecording, FAILED_OUTLINE, FAILED_SCREEN, record,
 import { TakeError } from './drivers/web/take-error.ts';
 import { NeedsFrameLimit, type Mode } from './drivers/web/capture.ts';
 import { compose, following, type ComposeResult } from './compose/compose.ts';
-import { ffmpegProblem } from './compose/ffmpeg.ts';
+import { ffmpegProblem } from './media-tools.ts';
 import type { Report } from './check/check.ts';
 import { inspect } from './check/inspect.ts';
 import { clearWork, filesOf, moveVideo, openWork, videoAt } from './take-files.ts';

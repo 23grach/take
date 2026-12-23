@@ -192,7 +192,12 @@ export function phoneStageScript(phone: PhoneTheme, glass: GlassLook, box: Phone
     const [[a, ...from], [b, ...to]] = [stops[Math.max(0, next - 1)], stops[next]];
     return from.map((v, i) => lerp(v, to[i], b > a ? (depth - a) / (b - a) : 0));
   };
-  const lens = ({ el, pane, canvas }, view) => {
+  const same = (a, b) => {
+    const [before, now] = [a, b].map(({ data }) => new Uint32Array(data.buffer));
+    return before.length === now.length && now.every((v, i) => v === before[i]);
+  };
+  const lens = (glass, view) => {
+    const { el, pane, canvas } = glass;
     const box = el.getBoundingClientRect(), frame = screen.getBoundingClientRect(), style = getComputedStyle(el);
     if (!box.width || pane.style.opacity === '0' || style.visibility === 'hidden') return;
     const look = view.tone ? lensLook.dark : lensLook.light, { clear, shine, ring } = look, { rim } = lensLook;
@@ -208,6 +213,9 @@ export function phoneStageScript(phone: PhoneTheme, glass: GlassLook, box: Phone
     const [before, above] = [Math.min(reach, Math.floor(sx * s)), Math.min(reach, Math.floor(sy * s))];
     const [after, below] = [Math.min(reach, Math.floor((${sw} - sx) * s) - cw), Math.min(reach, Math.floor((${sh} - sy) * s) - ch)];
     const page = backdrop(sx - before / s, sy - above / s, before + cw + after, above + ch + below, s, view);
+    const shape = [w, h, r, x0, y0, sx, sy, look === lensLook.dark].join();
+    if (glass.shape === shape && same(glass.page, page)) return;
+    Object.assign(glass, { shape, page });
     const cell = Math.max(1, Math.round(${HAZE_CELL} * s)), mist = haze(page, cell, lensLook.haze.blur * s / cell, look.power);
     const rows = Array.from({ length: ch }, (_, j) => {
       const y = y0 + (j + 0.5) / s, [fromTop, fromBottom] = [shadeAt(look.top, Math.max(0, y)), shadeAt(look.bottom, Math.max(0, h - y))];

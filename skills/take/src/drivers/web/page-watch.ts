@@ -1,4 +1,4 @@
-import type { BrowserContext, CDPSession, Page, Request } from 'playwright';
+import type { BrowserContext, CDPSession, Page, Request } from 'playwright-core';
 import type { Step } from '../../take/format.ts';
 import { dialogShown, watchNativeControls, type Control, type Native } from './native-windows.ts';
 import { openInThisTab } from './new-tabs.ts';

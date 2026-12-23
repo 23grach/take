@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { record } from '../src/drivers/web/record.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage, validTake } from './fixtures.ts';
 
 const RGB = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
@@ -20,7 +20,7 @@ before(() => {
   const channel = (c: number) => RGB.map((color, n) => `${color[c]}*eq(N,${n})`).join('+');
   const source = `nullsrc=s=40x40:r=10:d=${COLORS / 10},format=gbrp,geq=r='${channel(0)}':g='${channel(1)}':b='${channel(2)}'`;
   const make = (file: string, extra: string[]) => {
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-f', 'lavfi', '-i', source, ...extra, path.join(tmp, file)]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', source, ...extra, path.join(tmp, file)]);
     return fs.readFileSync(path.join(tmp, file));
   };
   gif = make('colors.gif', ['-loop', '0']);
@@ -32,7 +32,7 @@ const SPOTS = { image: [20, 20], background: [70, 20], inline: [120, 20], once: 
 
 function colorsOf(file: string): Record<keyof typeof SPOTS, number> {
   const width = 300;
-  const rgb = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', `crop=${width}:40:0:0`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  const rgb = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', `crop=${width}:40:0:0`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
   const at = ([x, y]: readonly [number, number]) => RGB.findIndex((color) => color.every((v, c) => Math.abs(v - rgb[(y * width + x) * 3 + c]) < 60));
   return Object.fromEntries(Object.entries(SPOTS).map(([name, spot]) => [name, at(spot)])) as Record<keyof typeof SPOTS, number>;
 }

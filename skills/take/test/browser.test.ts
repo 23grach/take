@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 import { chromePaths, launchProblem } from '../src/browser-binary.ts';
 import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { servePage, validTake } from './fixtures.ts';
@@ -37,7 +37,7 @@ async function withoutChrome(chromiumBody: string | undefined, code: string): Pr
 }
 
 const LAUNCH = `import { launchBrowser } from ${src('browser-binary.ts')}; await launchBrowser().catch((e) => console.log(e.message))`;
-const DOWNLOAD = /cd ".*" && npx playwright install chromium --no-shell/;
+const DOWNLOAD = /cd ".*" && npx playwright-core install chromium --no-shell/;
 
 test('a browser that cannot start is named with its own reason and the step that fixes that reason', async () => {
   const none = await withoutChrome(undefined, LAUNCH);
@@ -46,7 +46,7 @@ test('a browser that cannot start is named with its own reason and the step that
 
   const libraries = await withoutChrome('echo "chrome: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory" >&2; exit 127', LAUNCH);
   assert.match(libraries, /^Google Chrome isn't installed, and Take's own Chromium can't start without system libraries this Linux doesn't have\. To fix it, /);
-  assert.match(libraries, fs.existsSync('/usr/bin/apt-get') ? /npx playwright install-deps chromium$/ : /install Google Chrome with your system's package manager/);
+  assert.match(libraries, fs.existsSync('/usr/bin/apt-get') ? /npx playwright-core install-deps chromium$/ : /install Google Chrome with your system's package manager/);
 
   const damaged = await withoutChrome('echo "Library not loaded: Framework" >&2; exit 134', LAUNCH);
   assert.match(damaged, /Take's own Chromium doesn't start \(Library not loaded: Framework\)\. To fix it, run this to download it again: /);

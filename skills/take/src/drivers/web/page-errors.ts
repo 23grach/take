@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 
 export function siteOf(host: string): string {
   const parts = host.toLowerCase().split('.').filter(Boolean);

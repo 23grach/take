@@ -1,4 +1,4 @@
-import type { Frame, Page, Request } from 'playwright';
+import type { Frame, Page, Request } from 'playwright-core';
 import { PACING } from './pacing.ts';
 import { TakeError } from './take-error.ts';
 

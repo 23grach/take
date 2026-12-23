@@ -1,4 +1,4 @@
-import type { Locator } from 'playwright';
+import type { Locator } from 'playwright-core';
 import { type Spot, type Target } from '../../take/format.ts';
 import { PHONE } from '../../take/phone-geometry.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';

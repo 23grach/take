@@ -6,7 +6,7 @@ import { packageVersion } from '../src/update.ts';
 
 const healthy: Probe = {
   nodeVersion: '26.8.2',
-  tool: () => '9.0.1',
+  ffmpeg: () => '9.0.1',
   browser: async () => 'Chromium 156.0.8078.4 (Playwright)',
 };
 
@@ -22,7 +22,7 @@ test('all checks pass on a healthy machine', async () => {
   const results = await runChecks(healthy);
   assert.deepEqual(
     results.map((r) => [r.name, r.ok]),
-    [['Node', true], ['Browser', true], ['ffmpeg', true], ['ffprobe', true]],
+    [['Node', true], ['Browser', true], ['ffmpeg', true]],
   );
   assert.match(formatDoctorReport(results), /All good/);
 });
@@ -30,8 +30,8 @@ test('all checks pass on a healthy machine', async () => {
 test('everything missing is listed at once, each with its fix', async () => {
   const results = await runChecks({
     nodeVersion: '20.11.0',
-    tool(tool) {
-      throw new SetupError(`${tool} isn't installed`, `get ${tool}`);
+    ffmpeg() {
+      throw new SetupError("ffmpeg isn't installed", 'get ffmpeg');
     },
     async browser() {
       throw new SetupError('there is no browser', 'get a browser');
@@ -45,10 +45,8 @@ test('everything missing is listed at once, each with its fix', async () => {
            to fix it, get a browser
 ✗ ffmpeg   ffmpeg isn't installed
            to fix it, get ffmpeg
-✗ ffprobe  ffprobe isn't installed
-           to fix it, get ffprobe
 
-4 problems to fix.
+3 problems to fix.
 `,
   );
 });

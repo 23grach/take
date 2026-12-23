@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import type { Browser, Page } from 'playwright';
+import type { Browser, Page } from 'playwright-core';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { perform } from '../src/drivers/web/driver.ts';

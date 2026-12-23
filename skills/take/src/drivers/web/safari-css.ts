@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright-core';
 import type { WindowShape } from '../../take/phone-geometry.ts';
 import { LENT_FAMILIES, lendFonts } from './apple-fonts.ts';
 

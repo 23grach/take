@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
 import { validateTake } from '../src/take/format.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage, validTake } from './fixtures.ts';
 
 let tmp: string;
@@ -102,7 +102,7 @@ test('a wait with "film": false runs on without filming: the ad is never in the 
     const { capture, events } = await record(take, { mode: 'studio', out });
     assert.ok(events.frames < 150, `${events.frames} frames: the 3 s ad was filmed`);
     const red = capture.frames.filter((f) => {
-      const rgb = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', path.join(out, f), '-vf', 'crop=2:2:700:500', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      const rgb = execFileSync(ffmpegPath(), ['-v', 'error', '-i', path.join(out, f), '-vf', 'crop=2:2:700:500', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       return rgb[0] > 200 && rgb[2] < 80;
     });
     assert.equal(red.length, 0, `${red.length} frames show the ad`);

@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import type { Box } from './events.ts';
 import { openedFrames } from './targets.ts';
 

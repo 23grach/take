@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 
 export function uniqueSelector(el: Element): string | null {
   const one = (sel: string) => {

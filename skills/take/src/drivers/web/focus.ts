@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page } from 'playwright-core';
 import { PAGE_LIMITS, type Focus, type Room, type Target } from '../../take/format.ts';
 import type { Box } from './events.ts';
 import { withHelpers } from './page-function.ts';

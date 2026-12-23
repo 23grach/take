@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page, Response } from 'playwright';
+import type { Browser, BrowserContext, Page, Response } from 'playwright-core';
 import { launchBrowser } from '../../browser-binary.ts';
 import { SetupError } from '../../setup-error.ts';
 import { isLocalUrl, shownUrl, sitePassword, type SitePassword } from '../../take/address.ts';
@@ -20,7 +20,8 @@ import { translateSheets } from './safari-css.ts';
 import { openSafariWindow, safariWindowArgs } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
-const QUIET_MS = 10_000;
+const QUIET_MS = 3000;
+const LOADED_MS = 7000;
 
 export interface LaunchOptions {
   viewport?: { width: number; height: number };
@@ -80,13 +81,13 @@ function launchHardened({ headed, extra }: { headed: boolean; extra: string[] })
 
 export async function openTake(
   take: Take,
-  { headed = false, prepare, args = [], quietMs = QUIET_MS }: { headed?: boolean; prepare?: (page: Page) => Promise<unknown>; args?: string[]; quietMs?: number } = {},
+  { headed = false, prepare, args = [] }: { headed?: boolean; prepare?: (page: Page) => Promise<unknown>; args?: string[] } = {},
 ): Promise<{ browser: Browser; page: Page; visible: boolean }> {
   try {
-    return { ...(await open(take, headed, prepare, args, quietMs)), visible: headed };
+    return { ...(await open(take, headed, prepare, args)), visible: headed };
   } catch (e) {
     if (headed || !(e instanceof RefusedHidden)) throw e;
-    return { ...(await open(take, true, prepare, args, quietMs).catch((failure) => noWindow(take, failure))), visible: true };
+    return { ...(await open(take, true, prepare, args).catch((failure) => noWindow(take, failure))), visible: true };
   }
 }
 
@@ -101,7 +102,7 @@ export const VISIBLE_NOTE = "the site refused Take's hidden browser (error 403),
 
 const ANSWERED = /net::ERR_(HTTP_RESPONSE_CODE_FAILURE|INVALID_AUTH_CREDENTIALS)/;
 
-async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[], quietMs: number): Promise<{ browser: Browser; page: Page }> {
+async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promise<unknown>) | undefined, args: string[]): Promise<{ browser: Browser; page: Page }> {
   const [width, height] = take.target.viewport;
   const login = savedLogin(take);
   const password = sitePassword(take.target.url);
@@ -126,8 +127,8 @@ async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promi
     if (response?.status() === 401 && response.headers()['www-authenticate']) throw new TakeError(-1, askedForPassword(response.url(), password));
     if (response?.status() === 403 && !headed) throw new RefusedHidden(-1, `${url} answered with error 403`);
     if (response && response.status() >= 400) throw new TakeError(-1, `${url} answered with error ${response.status()}; check the address and that the app is running`);
-    await page.waitForLoadState('networkidle', { timeout: quietMs }).catch(() => {});
-    if (quietMs < QUIET_MS) await page.waitForLoadState('load', { timeout: QUIET_MS - quietMs }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: QUIET_MS }).catch(() => {});
+    await page.waitForLoadState('load', { timeout: LOADED_MS }).catch(() => {});
     await noteUnfinishedLoad(page);
     await page.evaluate(() => document.fonts.ready).catch(() => {});
   } catch (e) {

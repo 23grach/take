@@ -1,10 +1,10 @@
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { compose, composeWorkers, following } from '../src/compose/compose.ts';
+import { compose, following } from '../src/compose/compose.ts';
 import { cursorArt } from '../src/compose/cursor-art.ts';
 import { pageAppearance } from '../src/compose/ffmpeg.ts';
 import { loadTheme } from '../src/compose/themes.ts';
@@ -14,17 +14,10 @@ import { frameFile, type CaptureInfo } from '../src/drivers/web/capture.ts';
 import { layout, themeFor } from '../src/compose/stage.ts';
 import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
 import { phoneCapture, WHITE, keyboardUp } from './phone-fixtures.ts';
-import { bundledPath, mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
+import { pictureTimes, videoInfo } from '../src/video-info.ts';
 
 const { theme } = loadTheme();
-const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'take-tools-'));
-before(() => {
-  const own = bundledPath('ffmpeg');
-  if (!own || !fs.existsSync(own)) return;
-  fs.symlinkSync(own, path.join(tools, 'ffmpeg'));
-  process.env.PATH = `${tools}${path.delimiter}${process.env.PATH}`;
-});
-after(() => fs.rmSync(tools, { recursive: true, force: true }));
 
 function log(frames: number): EventLog {
   return {
@@ -60,7 +53,7 @@ test('the opening frame decides whether the site is light or dark', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-appearance-'));
   const frame = (name: string, color: string) => {
     const file = path.join(dir, name);
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=320x200`, '-frames:v', '1', file]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=320x200`, '-frames:v', '1', file]);
     return file;
   };
   assert.equal(pageAppearance(frame('light.jpg', '0xf7f7f8')), 'light');
@@ -143,16 +136,15 @@ test('composes a capture into a 2560×1440, 60 fps H.264 MP4', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   try {
     fs.mkdirSync(path.join(dir, 'frames'));
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
     fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
     const out = path.join(dir, 'out.mp4');
     const r = await compose({ capture: dir, out });
     assert.equal(r.frames, 30 + theme.loop.frames);
-    const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=codec_name,width,height,pix_fmt,avg_frame_rate,nb_read_frames,color_range', '-of', 'json', out], { encoding: 'utf8' });
-    const { side_data_list: _, ...stream } = JSON.parse(probe).streams[0];
-    assert.deepEqual(stream, { codec_name: 'h264', width: 2560, height: 1440, pix_fmt: 'yuv420p', color_range: 'tv', avg_frame_rate: '60/1', nb_read_frames: String(30 + theme.loop.frames) });
+    assert.deepEqual(videoInfo(out), { codec: 'h264', profile: 'High', width: 2560, height: 1440, pixels: 'yuv420p', range: 'tv', fps: 60 });
+    assert.equal(pictureTimes(out).times.length, 30 + theme.loop.frames);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -162,16 +154,16 @@ test('the plain theme is just the page: a 1920×1080 page fills the 1920×1080 v
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   try {
     fs.mkdirSync(path.join(dir, 'frames'));
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x303030:size=1920x1080:rate=60', '-frames:v', '10', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x303030:size=1920x1080:rate=60', '-frames:v', '10', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 10 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
     fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1920, 1080], frames, renderSeconds: 0, images: 10 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(10), viewport: [1920, 1080], loop: 'none', events: [], pointer: Array(10).fill([960, 540]) }));
     const out = path.join(dir, 'out.mp4');
     await compose({ capture: dir, out, theme: 'plain' });
-    const probe = JSON.parse(execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', out], { encoding: 'utf8' }));
-    assert.deepEqual([probe.streams[0].width, probe.streams[0].height], [1920, 1080]);
+    const { width, height } = videoInfo(out);
+    assert.deepEqual([width, height], [1920, 1080]);
     for (const crop of ['1920:8:0:0', '1920:8:0:1072', '8:1080:0:0', '8:1080:1912:0']) {
-      const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-frames:v', '1', '-vf', `crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
+      const stats = execFileSync(ffmpegPath(), ['-v', 'error', '-i', out, '-frames:v', '1', '-vf', `crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-`, '-f', 'null', '-'], { encoding: 'utf8' });
       const max = Number(/YMAX=([\d.]+)/.exec(stats)![1]);
       assert.ok(max < 70, `edge ${crop} has something lighter than the page (brightest ${max})`);
     }
@@ -180,17 +172,17 @@ test('the plain theme is just the page: a 1920×1080 page fills the 1920×1080 v
   }
 });
 
-test('several browsers share the frames, and the video keeps them in order', async () => {
+test('the video keeps the frames in order', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   try {
     fs.mkdirSync(path.join(dir, 'frames'));
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
     fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
     fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify({ ...log(30), loop: 'none', pointer: Array(30).fill([20, 20]) }));
     const out = path.join(dir, 'out.mp4');
-    await compose({ capture: dir, out, workers: 3 });
-    const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-vf', 'crop=400:400:1080:520,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    await compose({ capture: dir, out });
+    const stats = execFileSync(ffmpegPath(), ['-v', 'error', '-i', out, '-vf', 'crop=400:400:1080:520,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const shades = [...stats.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
     assert.equal(shades.length, 30);
     for (let i = 1; i < shades.length; i++) assert.ok(shades[i] > shades[i - 1], `frame ${i} is out of order: ${shades.join(', ')}`);
@@ -203,7 +195,7 @@ test('compose follows a recording as it happens: same frames, in order, and noth
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   try {
     fs.mkdirSync(path.join(dir, 'frames'));
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-start_number', '0', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', "color=c=black:size=1440x900:rate=60,format=gray,geq=lum='16+N*6'", '-frames:v', '30', '-start_number', '0', '-q:v', '2', path.join(dir, 'frames/f%05d.jpg')]);
     const done: EventLog = { ...log(30), loop: 'none', pointer: Array(30).fill([20, 20]) };
     const live: EventLog = { ...done, frames: 0, pointer: [], events: [] };
     const out = path.join(dir, 'out.mp4');
@@ -219,7 +211,7 @@ test('compose follows a recording as it happens: same frames, in order, and noth
     recording.end(live);
     const r = await composing;
     assert.equal(r.frames, 30);
-    const stats = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-vf', 'crop=400:400:1080:520,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const stats = execFileSync(ffmpegPath(), ['-v', 'error', '-i', out, '-vf', 'crop=400:400:1080:520,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const shades = [...stats.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
     assert.equal(shades.length, 30);
     for (let i = 1; i < shades.length; i++) assert.ok(shades[i] > shades[i - 1], `frame ${i} is out of order: ${shades.join(', ')}`);
@@ -242,7 +234,7 @@ test('a picture the page repeats is drawn once and shown as often as it was film
     const [LIGHT, DARK] = [200, 60];
     const filmed = [...Array(9).fill(LIGHT), DARK, DARK, LIGHT, ...Array(24).fill(DARK)];
     fs.mkdirSync(path.join(dir, 'frames'));
-    for (const shade of [LIGHT, DARK]) execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${shade.toString(16).repeat(3)}:size=1440x900`, '-frames:v', '1', path.join(dir, `${shade}.jpg`)]);
+    for (const shade of [LIGHT, DARK]) execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${shade.toString(16).repeat(3)}:size=1440x900`, '-frames:v', '1', path.join(dir, `${shade}.jpg`)]);
     filmed.forEach((shade, i) => fs.copyFileSync(path.join(dir, `${shade}.jpg`), path.join(dir, frameFile(i))));
     const still: EventLog = { ...log(filmed.length), loop: 'none', pointer: Array(filmed.length).fill([720, 450]), cursors: [[0, 'wait']], events: [] };
     fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames: filmed.map((_, i) => frameFile(i)), renderSeconds: 0, images: filmed.length }));
@@ -251,7 +243,7 @@ test('a picture the page repeats is drawn once and shown as often as it was film
     assert.equal((await compose({ capture: dir, out, theme: 'default' })).frames, filmed.length);
     const area = (crop: string) => {
       const [w, h] = crop.split(':').map(Number);
-      const grey = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', out, '-vf', `crop=${crop},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+      const grey = execFileSync(ffmpegPath(), ['-v', 'error', '-i', out, '-vf', `crop=${crop},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
       return filmed.map((_, i) => grey.subarray(i * w * h, (i + 1) * w * h));
     };
     const shown = area('100:100:1700:900').map((frame) => (frame[5000] > 130 ? LIGHT : DARK));
@@ -277,7 +269,7 @@ test('a keyboard that slides in before its first letter is recorded is already i
     const [whole, followed] = [path.join(dir, 'whole.mp4'), path.join(dir, 'followed.mp4')];
     assert.equal((await compose({ capture: dir, out: followed, follow: { wait: recording } })).frames, 90);
     await compose({ capture: dir, out: whole });
-    const keys = (file: string) => execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', "select='eq(n,40)',format=gray", '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+    const keys = (file: string) => execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', "select='eq(n,40)',format=gray", '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
     const [seen, wanted] = [keys(followed), keys(whole)];
     const wrong = wanted.filter((v, i) => Math.abs(v - seen[i]) > 60).length;
     assert.equal(wrong, 0, `${wrong} pixels of the keyboard differ`);
@@ -295,7 +287,7 @@ test('a colour that cannot be measured while an earlier picture is still being d
     const crashes: unknown[] = [];
     const crash = (e: unknown) => crashes.push(e);
     process.on('unhandledRejection', crash);
-    await assert.rejects(compose({ capture: dir, out: path.join(dir, 'out.mp4'), workers: 1 }));
+    await assert.rejects(compose({ capture: dir, out: path.join(dir, 'out.mp4') }));
     process.off('unhandledRejection', crash);
     assert.deepEqual(crashes, []);
   } finally {
@@ -303,54 +295,26 @@ test('a colour that cannot be measured while an earlier picture is still being d
   }
 });
 
-test('up to 4 browsers compose at once, fewer on small machines and short videos', () => {
-  const GB = 2 ** 30;
-  assert.equal(composeWorkers(600, 10, 16 * GB), 4);
-  assert.equal(composeWorkers(600, 16, 64 * GB), 4);
-  assert.equal(composeWorkers(600, 10, 8 * GB), 2);
-  assert.equal(composeWorkers(600, 4, 16 * GB), 2);
-  assert.equal(composeWorkers(600, 2, 4 * GB), 1);
-  assert.equal(composeWorkers(200, 10, 16 * GB), 2, 'one browser per 2 s of video');
-  assert.equal(composeWorkers(70, 10, 16 * GB), 1);
-});
-
 function testCapture(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-compose-'));
   fs.mkdirSync(path.join(dir, 'frames'));
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1440x900:rate=60', '-frames:v', '30', path.join(dir, 'frames/f%05d.jpg')]);
   const frames = Array.from({ length: 30 }, (_, i) => `frames/f${String(i + 1).padStart(5, '0')}.jpg`);
   fs.writeFileSync(path.join(dir, 'capture.json'), JSON.stringify({ version: CAPTURE_FORMAT, mode: 'studio', fps: 60, size: [1440, 900], frames, renderSeconds: 0, images: 30 }));
   fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(log(30)));
   return dir;
 }
 
-async function withPath<T>(bin: string, fn: () => Promise<T>): Promise<T> {
-  const saved = process.env.PATH;
-  process.env.PATH = bin;
-  try {
-    return await fn();
-  } finally {
-    process.env.PATH = saved;
-  }
-}
-
-test('compose says plainly when ffmpeg is missing', async () => {
-  const dir = testCapture();
-  try {
-    const empty = fs.mkdtempSync(path.join(dir, 'bin-'));
-    await assert.rejects(withPath(empty, () => compose({ capture: dir, out: path.join(dir, 'out.mp4') })), /ffmpeg isn't installed .*take doctor/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('compose stops with ffmpeg\'s reason when ffmpeg dies mid-video, instead of hanging', async () => {
   const dir = testCapture();
   try {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'ffmpeg'), '#!/bin/sh\nhead -c 100000 > /dev/null\necho "disk full" >&2\nexit 1\n', { mode: 0o755 });
-    await assert.rejects(withPath(`${bin}:/usr/bin:/bin`, () => compose({ capture: dir, out: path.join(dir, 'out.mp4') })), /ffmpeg failed \(1\): disk full/);
+    fs.writeFileSync(path.join(bin, 'ffmpeg'), '#!/bin/sh\ncase "$*" in *-encoders) echo libx264; exit;; esac\nhead -c 100000 > /dev/null\necho "disk full" >&2\nexit 1\n', { mode: 0o755 });
+    const options = JSON.stringify({ capture: dir, out: path.join(dir, 'out.mp4'), appearance: 'light' });
+    const script = `const { compose } = await import(${JSON.stringify(new URL('../src/compose/compose.ts', import.meta.url).href)}); await compose(${options}).catch((e) => console.log(e.message));`;
+    const said = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } });
+    assert.equal(said, 'ffmpeg failed (1): disk full\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

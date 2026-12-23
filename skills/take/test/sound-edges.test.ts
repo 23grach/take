@@ -14,12 +14,12 @@ test('a sound that ends while the page is busy still lands on its frames', async
 
 test('"sound": false leaves the video silent, and catches nothing', async () => {
   const { video, capture } = await runTake('no-sound', [{ do: 'hold', ms: 200 }, click('Chime'), { do: 'hold', ms: 300 }], { sound: false });
-  assert.deepEqual(streams(video).map((x) => x.codec_type), ['video']);
+  assert.deepEqual(streams(video).map((x) => x.type), ['video']);
   assert.ok(!fs.existsSync(path.join(capture, 'sound.json')));
 });
 
 test('a page that makes no sound gets no sound track', async () => {
   const { video, capture } = await runTake('silent', [{ do: 'hold', ms: 300 }]);
-  assert.deepEqual(streams(video).map((x) => x.codec_type), ['video']);
+  assert.deepEqual(streams(video).map((x) => x.type), ['video']);
   assert.ok(!fs.existsSync(path.join(capture, 'sound.json')) && !fs.existsSync(path.join(capture, 'sound')));
 });

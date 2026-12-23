@@ -15,7 +15,8 @@ import { fingerAt } from '../src/compose/phone-finger.ts';
 import { validateTake } from '../src/take/format.ts';
 import { PHONE } from '../src/take/phone-geometry.ts';
 import type { Event, EventLog } from '../src/drivers/web/events.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
+import { videoInfo } from '../src/video-info.ts';
 import { servePage } from './fixtures.ts';
 import { phoneTake } from './phone-fixtures.ts';
 
@@ -176,8 +177,8 @@ test('a phone take swipes, taps and types like a finger, and composes into the p
   const video = path.join(tmp, 'phone.mp4');
   const c = await compose({ capture: out, out: video, range: [0, 5] });
   assert.deepEqual(c.size, [2560, 1440]);
-  const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
-  assert.match(probe, /^2560,1440/);
+  const { width, height } = videoInfo(video);
+  assert.deepEqual([width, height], [2560, 1440]);
 });
 
 test('the Safari bar in the video shows what the recording knows: the host the app runs on, history for the back button, a public site on plain http', async () => {
@@ -189,7 +190,7 @@ test('the Safari bar in the video shows what the recording knows: the host the a
   const bar = async (more: Partial<EventLog> = {}, address?: string) => {
     fs.writeFileSync(path.join(out, 'events.json'), JSON.stringify({ ...events, ...more }));
     await compose({ capture: out, out: still, address, range: [0, 1] });
-    const [pill, back] = [[106, 190], [49, 14]].map(([x, width]) => execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', still,
+    const [pill, back] = [[106, 190], [49, 14]].map(([x, width]) => execFileSync(ffmpegPath(), ['-v', 'error', '-i', still,
       '-vf', `format=gray,crop=${[width * k, 24 * k, screenLeft + x * k, screenTop + 804 * k].map((at) => Math.round(at * scale)).join(':')}`, '-frames:v', '1', '-f', 'rawvideo', '-']));
     return { pill, back };
   };
@@ -215,8 +216,8 @@ test('a plain phone take records the whole screen with no Safari parts and compo
   const video = path.join(tmp, 'plain.mp4');
   const c = await compose({ capture: out, out: video, theme: 'plain', range: [0, 5] });
   assert.deepEqual(c.size, [1206, 2622]);
-  const probe = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' });
-  assert.match(probe, /^1206,2622/);
+  const { width, height } = videoInfo(video);
+  assert.deepEqual([width, height], [1206, 2622]);
   await assert.rejects(compose({ capture: out, out: path.join(tmp, 'safari.mp4'), range: [0, 5] }), /recorded for the plain phone look/);
 });
 

@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright-core';
 import { PHONE } from '../../take/phone-geometry.ts';
 import { edgesDue, readEdge, type EdgeColor, type EdgePoints, type EdgeSide, type PageEdges } from './page-edges.ts';
 

@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import type { CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog } from '../drivers/web/events.ts';
 import { blendStrips, stripAt, type Strip } from './phone-edges.ts';
@@ -17,10 +17,9 @@ export function barColors(log: EventLog, info: CaptureInfo, measure: Page) {
       changes.push([frame, color]);
     }
   };
-  let reading = Promise.resolve();
   return async (f: number, loop: number): Promise<Strip | null> => {
     const g = Math.min(f, log.frames - 1);
-    await (reading = reading.then(() => readUpTo(g)));
+    await readUpTo(g);
     return blendStrips(stripAt(changes, g), stripAt(changes, 0), loop);
   };
 }

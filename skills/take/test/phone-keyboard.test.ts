@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { record } from '../src/drivers/web/record.ts';
@@ -19,7 +19,7 @@ import { fieldInFocus } from '../src/drivers/web/phone-field.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import type { Clock } from '../src/drivers/web/clock.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { fastClock, servePage } from './fixtures.ts';
 import { keyboardShown, keyboardUp, phoneTake, rows } from './phone-fixtures.ts';
 
@@ -399,7 +399,7 @@ test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page,
       }, { viewport, color, tone, x, y, keyboard: keyboardShown() });
       const file = path.join(tmp, 'keyboard-tint.png');
       fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: 1, height: 1 }, type: 'png' }));
-      return { grey: execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])[0], fill: at.fill };
+      return { grey: execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])[0], fill: at.fill };
     };
     const back: [number, number] = [200, 812];
     const key: [number, number] = [33, 636];
@@ -451,7 +451,7 @@ test('Safari greys an accessory arrow with nowhere to go to a third of its ink i
       }, { viewport, color, tone, left, top: PHONE.keyboard.accessory + 12, keyboard: keyboardShown({ previous: false }) });
       const file = path.join(tmp, 'accessory-arrow.png');
       fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.w), height: Math.round(at.h) }, type: 'png' }));
-      const greys = [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+      const greys = [...execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
       return tone ? [Math.min(...greys), Math.max(...greys)] : [Math.max(...greys), Math.min(...greys)];
     };
     for (const [color, tone, want] of [['#ffffff', 0, 0.33], ['#000000', 1, 0.24]] as const) {
@@ -649,7 +649,7 @@ test('the halo rounds the corners of a square field as Safari does, and leaves a
       const box = (await page.locator('#' + id).boundingBox())!;
       const file = path.join(tmp, 'halo.png');
       fs.writeFileSync(file, await page.screenshot({ clip: { x: box.x - 3, y: box.y - 3, width: 10, height: 10 }, scale: 'css', type: 'png' }));
-      const grey = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+      const grey = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
       return (x: number, y: number) => grey[y * 10 + x];
     };
     await tap(page, '#square');
@@ -772,7 +772,7 @@ test('under a lifted page the accessory glass stays as light as over the page, a
       }, PHONE.keyboard.accessory);
       const file = path.join(tmp, 'lifted.png');
       fs.writeFileSync(file, await page.screenshot({ clip, type: 'png' }));
-      const column = [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+      const column = [...execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
       return { glass, column };
     };
     for (const [color, tone] of [['#ffffff', 0], ['#808080', 1]] as const) {

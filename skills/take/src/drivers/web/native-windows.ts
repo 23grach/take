@@ -1,4 +1,4 @@
-import type { Dialog } from 'playwright';
+import type { Dialog } from 'playwright-core';
 import type { Device, Step } from '../../take/format.ts';
 import { describe } from './targets.ts';
 

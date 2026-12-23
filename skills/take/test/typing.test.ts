@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import type { Browser, Page } from 'playwright';
+import type { Browser, Page } from 'playwright-core';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { launch } from '../src/drivers/web/browser.ts';
 import { caretReader, hideCaret, measureCaret } from '../src/drivers/web/caret.ts';
@@ -9,7 +9,7 @@ import { typingSchedule } from '../src/drivers/web/pacing.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 import { caretOnFrame, phoneCaretAt, totalFrames } from '../src/compose/timeline.ts';
 import { CAPTURE_FORMAT, type EventLog } from '../src/drivers/web/events.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage } from './fixtures.ts';
 
 test('typing is uneven like a person, the same every retake, and as long as cps says', () => {
@@ -112,7 +112,7 @@ test('the caret is measured where the browser draws it, in every kind of field',
     await own.locator(':root').evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
     const picture = Buffer.from((await screen.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
     const measured = await measureCaret(p, 'desktop');
-    const rgb = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: picture, maxBuffer: 2 ** 26 });
+    const rgb = execFileSync(ffmpegPath(), ['-v', 'error', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: picture, maxBuffer: 2 ** 26 });
     const wide = picture.readUInt32BE(16);
     const red = Array.from({ length: rgb.length / 3 }, (_, i) => i).filter((i) => rgb[i * 3] - Math.max(rgb[i * 3 + 1], rgb[i * 3 + 2]) > 60);
     const drawn = red.length && { x: Math.min(...red.map((i) => i % wide)) / (wide / 600), top: Math.floor(red[0] / wide) / (wide / 600), bottom: Math.floor(red.at(-1)! / wide + 1) / (wide / 600) };

@@ -10,7 +10,7 @@ import { record, stagingDir } from '../src/drivers/web/record.ts';
 import { run } from '../src/run.ts';
 import { filesOf } from '../src/take-files.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage, validTake, withShortFind } from './fixtures.ts';
 import { boxLeft } from './record-fixtures.ts';
 
@@ -90,7 +90,7 @@ test('the browser\'s own caret is never filmed, and the drawn one keeps the page
     const carets = events.carets.filter(([, c]) => c);
     assert.ok(carets.length > 0 && carets.every(([, c]) => c!.color === 'rgb(255, 0, 0)'), JSON.stringify(events.carets));
     const from = carets[0][0];
-    const rgb = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-start_number', String(from), '-i', path.join(out, 'frames/f%05d.jpg'), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 30 });
+    const rgb = execFileSync(ffmpegPath(), ['-v', 'error', '-start_number', String(from), '-i', path.join(out, 'frames/f%05d.jpg'), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 30 });
     const [w, h] = capture.size;
     assert.equal(rgb.length, (capture.frames.length - from) * w * h * 3);
     for (let i = 0; i < rgb.length; i += 3)
@@ -211,7 +211,7 @@ test('the frozen clock runs a chain of page timers without the 4 ms clamp', asyn
 
 test('filming starts once the pictures on screen have loaded, without being asked', async () => {
   const blue = path.join(tmp, 'blue.png');
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x3366ff:s=80x80', '-frames:v', '1', blue]);
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x3366ff:s=80x80', '-frames:v', '1', blue]);
   const server = await servePage((req, res) => {
     if (req.url === '/slow.png') return void setTimeout(() => res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(blue)), 2500);
     const slowly = 'setTimeout(() => (image.src = "/slow.png"), 600)';

@@ -1,4 +1,4 @@
-import type { Frame, Locator, Page } from 'playwright';
+import type { Frame, Locator, Page } from 'playwright-core';
 import type { Condition, Target } from '../../take/format.ts';
 import { installCssHandles } from './css-handle.ts';
 import { acrossReload } from './new-document.ts';

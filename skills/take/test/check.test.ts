@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { check, formatCheckReport } from '../src/check/check.ts';
+import { check, formatCheckReport, type Report } from '../src/check/check.ts';
 import { contactSheet } from '../src/check/contact.ts';
 import { CAPTURE_FORMAT } from '../src/drivers/web/events.ts';
 import { checkOpening } from '../src/check/opening.ts';
@@ -12,7 +12,7 @@ import { filmedFor } from '../src/check/inspect.ts';
 import { checkPhone, momentsOf, phoneSheet } from '../src/check/phone.ts';
 import { compose } from '../src/compose/compose.ts';
 import { phoneCapture, WHITE } from './phone-fixtures.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 
 let dir: string;
 before(() => (dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-check-'))));
@@ -20,57 +20,57 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function video(name: string, { filter = '', rate = 60, extra = [] as string[], faststart = true } = {}): string {
   const out = path.join(dir, `${name}.mp4`);
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=640x360:rate=${rate}:duration=2`,
+  execFileSync(ffmpegPath(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=640x360:rate=${rate}:duration=2`,
     '-vf', `${filter ? `${filter},` : ''}format=yuv420p`, '-c:v', 'libx264', '-crf', '18', '-color_range', 'tv',
     ...(faststart ? ['-movflags', '+faststart'] : []), ...extra, out]);
   return out;
 }
-const status = (r: ReturnType<typeof check>, name: string) => r.findings.find((f) => f.name === name)?.status;
+const status = (r: Report, name: string) => r.findings.find((f) => f.name === name)?.status;
 
-test('a clean video passes', () => {
+test('a clean video passes', async () => {
   const file = video('clean');
-  const r = check(file, { loop: false });
+  const r = await check(file, { loop: false });
   assert.equal(r.ok, true, formatCheckReport(r));
   assert.deepEqual([r.width, r.height, r.fps, r.frames], [640, 360, 60, 120]);
 });
 
-test('a loop that jumps back is caught; one that returns smoothly passes', () => {
+test('a loop that jumps back is caught; one that returns smoothly passes', async () => {
   const pan = video('pan', { filter: 'scroll=horizontal=0.002' });
-  assert.equal(status(check(pan), 'loop seam'), 'fail');
+  assert.equal(status(await check(pan), 'loop seam'), 'fail');
   const back = path.join(dir, 'back.mp4');
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-i', pan, '-filter_complex', '[0]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '18', back]);
-  assert.equal(status(check(back), 'loop seam'), 'pass');
+  execFileSync(ffmpegPath(), ['-v', 'error', '-y', '-i', pan, '-filter_complex', '[0]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '18', back]);
+  assert.equal(status(await check(back), 'loop seam'), 'pass');
 });
 
-test('a doubled frame mid-motion is caught, with its time', () => {
-  const r = check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false });
+test('a doubled frame mid-motion is caught, with its time', async () => {
+  const r = await check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false });
   assert.equal(r.ok, false);
   assert.deepEqual(r.hitches, [30]);
   assert.match(formatCheckReport(r), /✗ smoothness +1 doubled frame: motion stalls for one frame at 0\.50 s \(frame 30\)/);
 });
 
-test('motion at half the frame rate is caught; things that only pop in and out, like keys while typing, are not motion', () => {
-  const halved = check(video('halved', { filter: 'fps=30,fps=60' }), { loop: false });
+test('motion at half the frame rate is caught; things that only pop in and out, like keys while typing, are not motion', async () => {
+  const halved = await check(video('halved', { filter: 'fps=30,fps=60' }), { loop: false });
   assert.ok(halved.hitches.length > 40, `${halved.hitches.length} doubled frames`);
   const pops = video('pops', { filter: "loop=loop=119:size=1,trim=end_frame=120,setpts=N/60/TB,drawbox=x=80:y=80:w=160:h=160:c=white:t=fill:enable='between(n,30,36)+between(n,38,44)'" });
-  assert.deepEqual(check(pops, { loop: false }).hitches, []);
+  assert.deepEqual((await check(pops, { loop: false })).hitches, []);
 });
 
-test('a doubled frame in a studio recording is the page standing still: a warning, not a failure', () => {
-  const r = check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false, exactFrames: true });
+test('a doubled frame in a studio recording is the page standing still: a warning, not a failure', async () => {
+  const r = await check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false, exactFrames: true });
   assert.equal(r.ok, true);
   assert.equal(status(r, 'smoothness'), 'warn');
   assert.match(formatCheckReport(r), /⚠ smoothness +1 doubled frame: .*the page itself stood still there/);
 });
 
-test('one part of a studio picture holding for a frame while the rest moves on is no stall, as when the space between scrolled lines passes', () => {
+test('one part of a studio picture holding for a frame while the rest moves on is no stall, as when the space between scrolled lines passes', async () => {
   const file = video('part', { filter: 'split[a][b];[a]loop=loop=1:size=1:start=30,setpts=N/60/TB[held];[b]crop=640:90:0:0,scroll=horizontal=0.02[strip];[held][strip]overlay=0:270:shortest=1' });
-  assert.ok(check(file, { loop: false }).hitches.includes(30));
-  assert.deepEqual(check(file, { loop: false, exactFrames: true }).hitches, []);
+  assert.ok((await check(file, { loop: false })).hitches.includes(30));
+  assert.deepEqual((await check(file, { loop: false, exactFrames: true })).hitches, []);
 });
 
-test('wrong frame rate, pixel format and missing fast start are flagged', () => {
-  const r = check(video('off', { rate: 30, extra: ['-pix_fmt', 'yuv444p'], faststart: false }), { loop: false });
+test('wrong frame rate, pixel format and missing fast start are flagged', async () => {
+  const r = await check(video('off', { rate: 30, extra: ['-pix_fmt', 'yuv444p'], faststart: false }), { loop: false });
   assert.equal(status(r, 'frame rate'), 'warn');
   assert.equal(status(r, 'pixel format'), 'warn');
   assert.equal(status(r, 'fast start'), 'warn');
@@ -78,7 +78,7 @@ test('wrong frame rate, pixel format and missing fast start are flagged', () => 
 
 test('the contact sheet is written', async () => {
   const file = video('sheet', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' });
-  const r = check(file, { loop: false });
+  const r = await check(file, { loop: false });
   const out = path.join(dir, 'sheet.jpg');
   await contactSheet(r, out, { loop: false });
   assert.ok(fs.statSync(out).size > 50_000);
@@ -92,7 +92,7 @@ test('a phone video whose strips or clock are not what the page gave is caught; 
     edges: [[0, { page: DARK, top: BLUE, bottom: null }], [10, { page: DARK, top: BLUE, bottom: { sampled: DARK } }], [20, { page: DARK, top: null, bottom: WHITE }]],
   });
   await compose({ capture, out: video });
-  const report = check(video, { loop: false });
+  const report = await check(video, { loop: false });
   const beside = { video, ...filmedFor(capture, report)! };
   const verdict = (more: Partial<Parameters<typeof checkPhone>[0]> = {}) => Object.fromEntries(checkPhone({ ...beside, ...more }).map((f) => [f.name, f]));
   assert.deepEqual(momentsOf(log), [0, 13, 16, 23, 26, 39]);
@@ -119,7 +119,7 @@ test('a phone video whose strips or clock are not what the page gave is caught; 
   assert.ok(Math.abs(screen.width / screen.height - 402 / 874) < 0.003 && device.x < screen.x && device.x + device.width > screen.x + screen.width);
   const painted = (name: string, box: string) => {
     const file = path.join(dir, name);
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-i', video, '-vf', `drawbox=${box}:t=fill`, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', file]);
+    execFileSync(ffmpegPath(), ['-v', 'error', '-y', '-i', video, '-vf', `drawbox=${box}:t=fill`, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', file]);
     return verdict({ video: file });
   };
   assert.equal(painted('blank-clock.mp4', `x=${screen.x}:y=${screen.y + 20}:w=180:h=50:c=0x1f6feb`).clock.status, 'fail');
@@ -141,7 +141,7 @@ test('a step that looks different from its rehearsal is caught; one that matches
     fs.mkdirSync(probe);
     fs.mkdirSync(path.join(capture, 'frames'), { recursive: true });
     const img = (file: string, panel: boolean) =>
-      execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=white:s=320x200', ...(panel ? ['-vf', 'drawbox=x=0:y=0:w=320:h=100:color=black:t=fill'] : []), '-frames:v', '1', '-y', file]);
+      execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=white:s=320x200', ...(panel ? ['-vf', 'drawbox=x=0:y=0:w=320:h=100:color=black:t=fill'] : []), '-frames:v', '1', '-y', file]);
     img(path.join(probe, 'step-00.png'), false);
     img(path.join(probe, 'step-01.png'), false);
     img(path.join(probe, 'step-02.png'), true);
@@ -159,11 +159,11 @@ test('a step that looks different from its rehearsal is caught; one that matches
   }
 });
 
-test('a video that opens on empty blocks which fill in by themselves is flagged; a changing photo, a video in the page and a click are not', () => {
+test('a video that opens on empty blocks which fill in by themselves is flagged; a changing photo, a video in the page and a click are not', async () => {
   const pictures = (name: string, first: string) => {
     const folder = path.join(dir, name);
     fs.mkdirSync(folder);
-    const draw = (file: string, source: string) => execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', `${source}`, '-frames:v', '1', '-y', path.join(folder, file)]);
+    const draw = (file: string, source: string) => execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', `${source}`, '-frames:v', '1', '-y', path.join(folder, file)]);
     draw('before.jpg', `${first},pad=800:600:200:100:white`);
     draw('after.jpg', 'testsrc=s=400x300,pad=800:600:200:100:white');
     return (f: number) => path.join(folder, f < 30 ? 'before.jpg' : 'after.jpg');

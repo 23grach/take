@@ -17,6 +17,7 @@ const PAGES: Record<string, string> = {
   '/sealed': page('<sealed-app style="display:block;height:200px"></sealed-app>', `document.getElementById('log').remove();
     document.querySelector('sealed-app').attachShadow({ mode: 'closed' }).innerHTML = '<h1>Orders</h1>'; setTimeout(() => null.x, 100);`),
   '/endless': page('<p>Readable</p><img src="/never.png">'),
+  '/chatty': page('<p>Readable</p>', "fetch('/never.png')"),
 };
 
 let noHiddenHits = 0;
@@ -128,10 +129,21 @@ test('an app that shows nothing after an error while loading is not filmed, one 
 
 test('a page whose load event never comes still opens once it is readable', async () => {
   const started = Date.now();
-  const { browser, page } = await openTake(take('/endless', [{ do: 'hold', ms: 100 }]), { quietMs: 1000 });
+  const { browser, page } = await openTake(take('/endless', [{ do: 'hold', ms: 100 }]));
   try {
     assert.equal(await page.getByText('Readable').count(), 1);
     assert.ok(Date.now() - started < 15_000, `opened after ${Date.now() - started} ms`);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a page that keeps a request to its server open is filmed after a few seconds', async () => {
+  const started = Date.now();
+  const { browser, page } = await openTake(take('/chatty', [{ do: 'hold', ms: 100 }]));
+  try {
+    assert.equal(await page.getByText('Readable').count(), 1);
+    assert.ok(Date.now() - started < 8000, `opened after ${Date.now() - started} ms`);
   } finally {
     await browser.close();
   }

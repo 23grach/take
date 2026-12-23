@@ -6,7 +6,7 @@ import { launchBrowser } from '../browser-binary.ts';
 import type { Report } from './check.ts';
 import type { PhoneSheet } from './phone.ts';
 import type { StepMatch } from './rehearsal.ts';
-import { mediaTool } from '../media-tools.ts';
+import { ffmpegPath } from '../media-tools.ts';
 import { escapeHtml } from '../escape-html.ts';
 
 const COLS = 6;
@@ -27,7 +27,7 @@ export async function contactSheet(report: Report, out: string, { loop = true, r
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-contact-'));
   try {
-    execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', report.file, '-vf', `select='${wanted.map((f) => `eq(n\\,${f})`).join('+')}'${phone ? `,crop=${phone.device.width}:${phone.device.height}:${phone.device.x}:${phone.device.y}` : `,scale=${TILE * 2}:-2`}`,
+    execFileSync(ffmpegPath(), ['-v', 'error', '-i', report.file, '-vf', `select='${wanted.map((f) => `eq(n\\,${f})`).join('+')}'${phone ? `,crop=${phone.device.width}:${phone.device.height}:${phone.device.x}:${phone.device.y}` : `,scale=${TILE * 2}:-2`}`,
       '-fps_mode', 'passthrough', '-q:v', '3', path.join(tmp, 'p%04d.jpg')]);
     const img = new Map(wanted.map((f, i) => [f, `data:image/jpeg;base64,${fs.readFileSync(path.join(tmp, `p${String(i + 1).padStart(4, '0')}.jpg`)).toString('base64')}`]));
     const time = (f: number) => `${(f / report.fps).toFixed(2)} s`;

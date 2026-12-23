@@ -9,7 +9,7 @@ import { loadTheme } from '../src/compose/themes.ts';
 import { phoneLayout, plainPhoneLayout } from '../src/compose/phone.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { keyboardAt } from '../src/compose/phone-keyboard.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { keyboardShown } from './phone-fixtures.ts';
@@ -76,7 +76,7 @@ async function onPhone(run: (phone: { draw: (state?: object, page?: string) => P
     const shot = async () => {
       const file = path.join(tmp, 'phone.png');
       fs.writeFileSync(file, await page.screenshot());
-      const px = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 26 });
+      const px = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 26 });
       return (x: number, y: number) => [...px.subarray(3 * (y * width * PHONE.density + x), 3 * (y * width * PHONE.density + x) + 3)];
     };
     await run({ draw, shot });
@@ -396,7 +396,7 @@ test('Safari leaves the page sharp under its bar: no fade or blur at the bottom,
       }, { viewport, bar, keyboard: KEYS_DOWN });
       const file = path.join(tmp, 'bottom-strip.png');
       fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(strip.x), y: Math.round(strip.y), width: Math.round(strip.width), height: 1 }, type: 'png' }));
-      const row = [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+      const row = [...execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
       assert.ok(Math.min(...row) < 10 && Math.max(...row) > 245, `bar ${bar ? 'folded' : 'open'}: the stripes at the bottom are softened to ${Math.min(...row)}–${Math.max(...row)}`);
     }
   } finally {

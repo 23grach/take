@@ -46,7 +46,7 @@ export function filmedFor(capture: string, video: VideoShape): Filmed | undefine
 export async function inspect({ video, sheet, loop, mode, takeFile, files }: Inspection): Promise<Report> {
   const studio = mode === 'studio';
   let filmed: Filmed | undefined;
-  const report = check(video, {
+  const report = await check(video, {
     loop,
     exactFrames: studio,
     draft: !studio,

@@ -1,10 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import type { Frame, Page } from 'playwright';
+import type { Frame, Page } from 'playwright-core';
 import type { Played } from './media.ts';
 import { openedFrames } from './targets.ts';
-import { mediaTool } from '../../media-tools.ts';
+import { firstMoment } from '../../video-info.ts';
 import { webAudio, type PageSound, type Rendered } from './sound-page-script.ts';
 
 export interface SoundLog {
@@ -125,7 +124,7 @@ export async function catchSound(page: Page): Promise<SoundCatcher> {
 
       fs.mkdirSync(path.join(dir, 'sound'), { recursive: true });
       for (const [file, bytes] of files) fs.writeFileSync(path.join(dir, file), bytes);
-      const offsets = new Map([...fileOf.values()].map(({ file, stream }) => [file, stream ? 0 : startTime(path.join(dir, file))]));
+      const offsets = new Map([...fileOf.values()].map(({ file, stream }) => [file, stream ? 0 : firstMoment(path.join(dir, file))]));
       for (const r of heard) {
         const where = fileOf.get(r.src);
         if (where) clips.push({ file: where.file, at: seconds(r.at), from: r.from + offsets.get(where.file)!, duration: r.to - r.from, rate: r.rate, volume: r.volume });
@@ -161,12 +160,6 @@ export async function catchSound(page: Page): Promise<SoundCatcher> {
 }
 
 const wavSeconds = (wav: Buffer) => wav.readUInt32LE(40) / wav.readUInt32LE(28);
-
-function startTime(file: string): number {
-  const r = spawnSync(mediaTool('ffprobe'), ['-v', 'error', '-show_entries', 'format=start_time', '-of', 'csv=p=0', file], { encoding: 'utf8' });
-  const t = parseFloat(r.stdout);
-  return Number.isFinite(t) ? t : 0;
-}
 
 const EXTENSIONS: Record<string, string> = { mpeg: 'mp3', mp3: 'mp3', wav: 'wav', 'x-wav': 'wav', wave: 'wav', ogg: 'ogg', webm: 'webm', mp4: 'mp4', aac: 'aac', flac: 'flac' };
 

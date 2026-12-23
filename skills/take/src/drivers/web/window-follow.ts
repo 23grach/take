@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright-core';
 import { pageSession } from './capture.ts';
 import { keptTop, pageEdges } from './edge-reader.ts';
 import type { Event, PageHistory } from './events.ts';

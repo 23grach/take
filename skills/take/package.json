@@ -19,19 +19,14 @@
     "postinstall": "node src/install.ts"
   },
   "dependencies": {
-    "@ffprobe-installer/ffprobe": "^2.1.2",
     "ffmpeg-static": "^5.3.0",
-    "playwright": "^1.65.2"
+    "playwright-core": "^1.65.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   },
   "allowScripts": {
-    "ffmpeg-static": false,
-    "@ffprobe-installer/darwin-arm64": false,
-    "@ffprobe-installer/darwin-x64": false,
-    "@ffprobe-installer/linux-arm64": false,
-    "@ffprobe-installer/linux-x64": false
+    "ffmpeg-static": false
   }
 }

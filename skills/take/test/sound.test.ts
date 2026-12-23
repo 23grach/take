@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { click, runTake, soundStarts, streams } from './sound-fixtures.ts';
+import { click, runTake, soundStarts, soundSeconds, streams } from './sound-fixtures.ts';
 
 test('the page\'s own sounds land on the frames they were made on, under the video', async () => {
   const { video, capture, events } = await runTake('three-ways', [
@@ -17,8 +17,9 @@ test('the page\'s own sounds land on the frames they were made on, under the vid
   starts.forEach((t, i) => assert.ok(Math.abs(t - expected[i]) <= 1 / 60, `sound ${i + 1} starts at ${t} s, expected ${expected[i].toFixed(3)} s`));
 
   const s = streams(video);
-  assert.deepEqual(s.map((x) => [x.codec_type, x.codec_name]), [['video', 'h264'], ['audio', 'aac']]);
-  assert.ok(Math.abs(+s[1].duration - length) <= 1 / 60, `sound lasts ${s[1].duration} s, the video ${length} s`);
+  assert.deepEqual(s.map((x) => [x.type, x.codec]), [['video', 'h264'], ['audio', 'aac']]);
+  const lasts = soundSeconds(video);
+  assert.ok(Math.abs(lasts - length) <= 1 / 60, `sound lasts ${lasts} s, the video ${length} s`);
   assert.ok(fs.existsSync(path.join(capture, 'sound.json')));
 });
 

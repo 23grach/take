@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { frameInFocus } from './embedded-frames.ts';
 import { focusedElement, holds, parentOf, withHelpers } from './page-function.ts';
 import { addPageStyle, styleFocusedComponent, type StyledWindow } from './page-style.ts';

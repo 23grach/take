@@ -1,6 +1,8 @@
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { mediaTool } from '../media-tools.ts';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { ffmpegPath } from '../media-tools.ts';
+import { pictureTimes, videoInfo } from '../video-info.ts';
 
 type Status = 'pass' | 'warn' | 'fail' | 'skip';
 export interface Finding {
@@ -38,46 +40,34 @@ const IN_MOTION = 4;
 const LONGEST_STILL_S = 4;
 const FPS = 60;
 
-export function check(file: string, { loop = true, pageVideos, exactFrames = false, draft = false }: CheckOptions = {}): Report {
+export async function check(file: string, { loop = true, pageVideos, exactFrames = false, draft = false }: CheckOptions = {}): Promise<Report> {
   const findings: Finding[] = [];
   const add = (name: string, status: Status, detail: string) => findings.push({ name, status, detail });
 
-  const probe = JSON.parse(
-    execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,profile,width,height,pix_fmt,color_range,r_frame_rate,avg_frame_rate:format=duration,bit_rate',
-      '-of', 'json', file], { encoding: 'utf8' }),
-  );
-  const s = probe.streams[0];
-  if (!s) throw new Error(`${file} has no video`);
-  const rate = (r: string) => {
-    const [a, b] = r.split('/').map(Number);
-    return b ? a / b : a;
-  };
-  const fps = rate(s.r_frame_rate);
+  const { codec, profile, pixels, range, width, height, fps: said } = videoInfo(file);
+  const { times, perSecond } = pictureTimes(file);
+  const steps = new Set(times.slice(1).map((t, i) => t - times[i]));
+  const constant = steps.size <= 1;
+  const fps = steps.size === 1 ? perSecond / [...steps][0] : said;
 
-  add('codec', s.codec_name === 'h264' ? 'pass' : 'fail', `${s.codec_name}${s.profile ? ` (${s.profile})` : ''}${s.codec_name === 'h264' ? '' : '; expected H.264, which plays everywhere'}`);
-  const evenSize = s.width % 2 === 0 && s.height % 2 === 0;
-  add('size', evenSize ? 'pass' : 'fail', `${s.width}×${s.height}${evenSize ? '' : '; width and height must be even for H.264 players'}`);
-  add('pixel format', s.pix_fmt === 'yuv420p' && s.color_range === 'tv' ? 'pass' : 'warn',
-    `${s.pix_fmt}, ${s.color_range === 'tv' ? 'limited' : s.color_range ?? 'unknown'} range${s.pix_fmt === 'yuv420p' && s.color_range === 'tv' ? '' : '; expected yuv420p limited range, or some players shift the contrast'}`);
-
-  const durations = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts', '-of', 'csv=p=0', file], { encoding: 'utf8' })
-    .trim().split('\n').map(Number).sort((a, b) => a - b);
-  const steps = new Set(durations.slice(1).map((p, i) => p - durations[i]));
-  const constant = steps.size <= 1 && Math.abs(rate(s.avg_frame_rate) - fps) < 0.01;
+  add('codec', codec === 'h264' ? 'pass' : 'fail', `${codec}${profile ? ` (${profile})` : ''}${codec === 'h264' ? '' : '; expected H.264, which plays everywhere'}`);
+  const evenSize = width % 2 === 0 && height % 2 === 0;
+  add('size', evenSize ? 'pass' : 'fail', `${width}×${height}${evenSize ? '' : '; width and height must be even for H.264 players'}`);
+  const usual = pixels === 'yuv420p' && range === 'tv';
+  add('pixel format', usual ? 'pass' : 'warn', `${pixels}, ${range === 'tv' ? 'limited' : range === 'pc' ? 'full' : 'unknown'} range${usual ? '' : '; expected yuv420p limited range, or some players shift the contrast'}`);
   add('frame rate', !constant ? 'fail' : Math.abs(fps - FPS) > 0.01 ? 'warn' : 'pass',
     `${+fps.toFixed(3)} fps, ${constant ? 'constant' : 'variable (frames of different lengths: playback will judder)'}${constant && Math.abs(fps - FPS) > 0.01 ? `; expected ${FPS}` : ''}`);
 
   const fast = fastStart(file);
   add('fast start', fast ? 'pass' : 'warn', fast ? 'plays before it has fully downloaded' : 'the index is at the end, so browsers must download the whole file before playing; re-encode with +faststart');
 
-  const change = tileChanges(file);
+  const { change, seam: back } = await tileChanges(file);
   const n = change.length + 1;
   const seconds = n / fps;
-  add('length', 'pass', `${n} frames, ${seconds.toFixed(2)} s, ${Math.round(Number(probe.format.bit_rate) / 1000)} kbit/s`);
+  add('length', 'pass', `${n} frames, ${seconds.toFixed(2)} s, ${Math.round((fs.statSync(file).size * 8) / seconds / 1000)} kbit/s`);
 
-  const areasAt = pageVideos?.({ width: s.width, height: s.height, frames: n });
-  const pairs = loop ? [...change, tileDiff(file, n - 1, 0)] : change;
+  const areasAt = pageVideos?.({ width, height, frames: n });
+  const pairs = loop ? [...change, back] : change;
   const inMotion = (i: number, t: number) => AROUND.filter((by) => ((loop ? pairs.at((i + by) % pairs.length) : pairs[i + by])?.[t] ?? 0) > STILL).length >= IN_MOTION;
   const hitches: number[] = [];
   let videoRepeats = 0;
@@ -90,7 +80,7 @@ export function check(file: string, { loop = true, pageVideos, exactFrames = fal
     if (!stalled.some(Boolean)) continue;
     const areas = areasAt?.(f) ?? [];
     const inVideo = (t: number) => {
-      const [tw, th] = [s.width / GRID.cols, s.height / GRID.rows];
+      const [tw, th] = [width / GRID.cols, height / GRID.rows];
       const [tx, ty] = [(t % GRID.cols) * tw, Math.floor(t / GRID.cols) * th];
       return areas.some(([x, y, w, h]) => x < tx + tw && x + w > tx && y < ty + th && y + h > ty);
     };
@@ -123,7 +113,7 @@ export function check(file: string, { loop = true, pageVideos, exactFrames = fal
       : `jumps when it loops: the last frame differs from the first by ${seam.toFixed(1)} grey levels in one area, the frames around it by at most ${Math.max(...near).toFixed(1)}`);
   }
 
-  return { file, width: s.width, height: s.height, fps, frames: n, seconds, findings, hitches, ok: findings.every((f) => f.status !== 'fail') };
+  return { file, width, height, fps, frames: n, seconds, findings, hitches, ok: findings.every((f) => f.status !== 'fail') };
 }
 
 export function formatCheckReport(r: Report, { brief = false } = {}): string {
@@ -159,25 +149,46 @@ function fastStart(file: string): boolean {
   }
 }
 
-function greyFrames(file: string): Buffer {
-  return execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', `scale=${GRID.w}:${GRID.h},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 31 });
+const PICTURE = GRID.w * GRID.h;
+
+async function* greyPictures(file: string): AsyncGenerator<Buffer> {
+  const ffmpeg = spawn(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', `scale=${GRID.w}:${GRID.h},format=gray`, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = once(ffmpeg, 'close');
+  let said = '';
+  ffmpeg.stderr.on('data', (text) => (said += text));
+  let picture = Buffer.alloc(PICTURE);
+  let filled = 0;
+  for await (const chunk of ffmpeg.stdout as AsyncIterable<Buffer>)
+    for (let read = 0; read < chunk.length; ) {
+      const copied = chunk.copy(picture, filled, read);
+      read += copied;
+      filled += copied;
+      if (filled < PICTURE) continue;
+      yield picture;
+      picture = Buffer.alloc(PICTURE);
+      filled = 0;
+    }
+  if ((await closed)[0] !== 0) throw new Error(`ffmpeg couldn't read ${file}: ${said.trim()}`);
 }
 
-let cache: { file: string; grey: Buffer } | undefined;
-const cachedGreyFrames = (file: string) => (cache?.file === file ? cache.grey : (cache = { file, grey: greyFrames(file) }).grey);
-
-function tileDiff(file: string, a: number, b: number): Float32Array {
-  const g = cachedGreyFrames(file);
-  const S = GRID.w * GRID.h;
+function tileDiff(a: Buffer, b: Buffer): Float32Array {
   const [tw, th] = [GRID.w / GRID.cols, GRID.h / GRID.rows];
   const out = new Float32Array(GRID.cols * GRID.rows);
   for (let y = 0; y < GRID.h; y++)
-    for (let x = 0; x < GRID.w; x++) out[Math.floor(y / th) * GRID.cols + Math.floor(x / tw)] += Math.abs(g[a * S + y * GRID.w + x] - g[b * S + y * GRID.w + x]);
+    for (let x = 0; x < GRID.w; x++) out[Math.floor(y / th) * GRID.cols + Math.floor(x / tw)] += Math.abs(a[y * GRID.w + x] - b[y * GRID.w + x]);
   for (let t = 0; t < out.length; t++) out[t] /= tw * th;
   return out;
 }
 
-function tileChanges(file: string): Float32Array[] {
-  const n = cachedGreyFrames(file).length / (GRID.w * GRID.h);
-  return Array.from({ length: n - 1 }, (_, i) => tileDiff(file, i, i + 1));
+async function tileChanges(file: string): Promise<{ change: Float32Array[]; seam: Float32Array }> {
+  const change: Float32Array[] = [];
+  let first: Buffer | undefined;
+  let last: Buffer | undefined;
+  for await (const picture of greyPictures(file)) {
+    if (last) change.push(tileDiff(last, picture));
+    first ??= picture;
+    last = picture;
+  }
+  if (!first || !last) throw new Error(`${file} has no pictures`);
+  return { change, seam: tileDiff(last, first) };
 }

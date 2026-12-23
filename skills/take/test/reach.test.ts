@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Browser, Page } from 'playwright';
+import type { Browser, Page } from 'playwright-core';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';

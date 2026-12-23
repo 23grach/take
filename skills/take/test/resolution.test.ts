@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +8,7 @@ import { lookedAs, pageProblem } from '../src/compose/looked.ts';
 import { stageOf } from '../src/compose/stage-layout.ts';
 import { loadTheme } from '../src/compose/themes.ts';
 import { record } from '../src/drivers/web/record.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { videoInfo } from '../src/video-info.ts';
 import { validateTake } from '../src/take/format.ts';
 import { servePage, validTake } from './fixtures.ts';
 
@@ -85,16 +84,16 @@ test('a component is framed the same at 2560×1440 as at 1920×1080, with more p
     const { capture, events } = await record(take, { mode: 'studio', out });
     const video = path.join(tmp, `${name}.mp4`);
     await compose({ capture: out, out: video });
-    const shape = execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], { encoding: 'utf8' }).trim();
-    return { shape, captured: capture.size, focus: events.focus };
+    const { width, height } = videoInfo(video);
+    return { shape: [width, height], captured: capture.size, focus: events.focus };
   };
   try {
     const usual = await film('usual', undefined);
     const sharper = await film('sharper', [2560, 1440]);
-    assert.deepEqual([usual.shape, sharper.shape], ['1920,1080', '2560,1440']);
+    assert.deepEqual([usual.shape, sharper.shape], [[1920, 1080], [2560, 1440]]);
     assert.deepEqual(sharper.captured, [2560, 1440]);
     assert.deepEqual(sharper.focus, usual.focus);
-    assert.equal((await film('odd', [1366, 768])).shape, '1366,768');
+    assert.deepEqual((await film('odd', [1366, 768])).shape, [1366, 768]);
   } finally {
     await site.close();
     fs.rmSync(tmp, { recursive: true, force: true });

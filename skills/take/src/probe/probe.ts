@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { onPage, showsNoCursor, type Take, type Target } from '../take/format.ts';
 import { openTake, untilReady } from '../drivers/web/browser.ts';
 import { rehearsePage, type Rehearsal } from './rehearsal-clock.ts';
@@ -63,7 +63,6 @@ async function settle(page: Page, frames: number, advance: () => Promise<void>) 
 }
 
 const REHEARSAL_SPEED = 2;
-const REHEARSAL_QUIET_MS = 3000;
 
 const REHEARSAL_HOLD_MS = 500;
 const SETTLE_AFTER_GROWTH_MS = 600;
@@ -98,7 +97,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   let opened;
   let rehearsed: Rehearsal | undefined;
   try {
-    opened = await openTake({ ...take, target: { ...take.target, scale: 1 } }, { headed, quietMs: REHEARSAL_QUIET_MS, prepare: async (p) => (rehearsed = await rehearsePage(p, speed)) });
+    opened = await openTake({ ...take, target: { ...take.target, scale: 1 } }, { headed, prepare: async (p) => (rehearsed = await rehearsePage(p, speed)) });
   } catch (e) {
     if (!(e instanceof TakeError)) throw e;
     const result: ProbeResult = { ok: false, title: take.title, viewport: take.target.viewport, shots: [], error: e.message, seconds: +((performance.now() - t0) / 1000).toFixed(1) };

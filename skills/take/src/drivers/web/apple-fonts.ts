@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CDPSession } from 'playwright';
+import type { CDPSession } from 'playwright-core';
 
 const MAC_FONTS = '/System/Library/Fonts';
 

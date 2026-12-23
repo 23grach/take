@@ -58,7 +58,8 @@ test('an ffmpeg download cut short is reported, fails the install, and the sugge
   } finally {
     cut.close();
   }
-  fs.writeFileSync(take.ownFfmpeg, FFMPEG.own.slice(0, 40), { mode: 0o644 });
+  assert.deepEqual(fs.readdirSync(path.dirname(path.dirname(take.ownFfmpeg))), [], 'nothing is left of it');
+  ownFfmpeg(FFMPEG.broken);
   assert.deepEqual(await doctorOn('ffmpeg'), { line: "✗ ffmpeg   Take's own ffmpeg doesn't start", fix: installFfmpeg() });
   const site = await downloads(whole);
   try {
@@ -75,9 +76,8 @@ test('an ffmpeg download cut short is reported, fails the install, and the sugge
 });
 
 test('a missing package is fixed by installing the packages, not by a download that cannot run', async () => {
-  systemFfmpeg(FFMPEG.good);
-  fs.rmSync(path.join(take.home, 'node_modules/@ffprobe-installer'), { recursive: true });
-  assert.deepEqual(await doctorOn('ffprobe'), { line: "✗ ffprobe  ffprobe isn't installed", fix: `run: cd "${take.home}" && npm ci --omit=dev` });
+  fs.rmSync(path.join(take.home, 'node_modules/ffmpeg-static'));
+  assert.deepEqual(await doctorOn('ffmpeg'), { line: "✗ ffmpeg   ffmpeg isn't installed", fix: `run: cd "${take.home}" && npm ci --omit=dev` });
 });
 
 test('npm ci gets ffmpeg even when the browser download fails, says which one is missing, and fails', async () => {
@@ -86,7 +86,7 @@ test('npm ci gets ffmpeg even when the browser download fails, says which one is
     const { scripts } = JSON.parse(fs.readFileSync(path.join(take.home, 'package.json'), 'utf8')) as { scripts: { postinstall: string } };
     const r = await take.run(scripts.postinstall.replace(/^node /, ''), [], site.env);
     assert.equal(r.status, 1);
-    assert.match(r.out, /✗ Chromium didn't download\. Install Google Chrome, or check the internet connection and run: cd ".*" && npx playwright install chromium --no-shell\n/);
+    assert.match(r.out, /✗ Chromium didn't download\. Install Google Chrome, or check the internet connection and run: cd ".*" && npx playwright-core install chromium --no-shell\n/);
     assert.match(r.out, /✓ Take makes videos with ffmpeg 6\.0/);
   } finally {
     site.close();
@@ -116,7 +116,7 @@ test('every command that opens a browser says in one line that there is none, an
     for (const [command, given] of [['probe', file], ['run', file], ['login', site.url]]) {
       const r = await take.run('bin/take', [command, given]);
       assert.equal(r.status, 1);
-      assert.equal(r.out.slice(r.out.indexOf('✗')), `✗ take ${command}: Google Chrome isn't installed, and Take's own Chromium isn't downloaded. To fix it, install Google Chrome, or run: cd "${take.home}" && npx playwright install chromium --no-shell\n`);
+      assert.equal(r.out.slice(r.out.indexOf('✗')), `✗ take ${command}: Google Chrome isn't installed, and Take's own Chromium isn't downloaded. To fix it, install Google Chrome, or run: cd "${take.home}" && npx playwright-core install chromium --no-shell\n`);
     }
   } finally {
     await site.close();

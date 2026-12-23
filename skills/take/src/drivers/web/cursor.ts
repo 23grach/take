@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { frameAt, pointIn } from './embedded-frames.ts';
 import { elementAt, withHelpers } from './page-function.ts';
 

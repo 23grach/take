@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { installCssHandles } from '../drivers/web/css-handle.ts';
 import { FILMED_ALONE } from '../drivers/web/focus.ts';
 import { shownFrames } from '../drivers/web/targets.ts';

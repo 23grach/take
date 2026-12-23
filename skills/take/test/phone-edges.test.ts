@@ -13,7 +13,7 @@ import { phonePage } from '../src/take/phone-geometry.ts';
 import { freezePage, pageSession, stepAnimations, studio } from '../src/drivers/web/capture.ts';
 import { pageEdges } from '../src/drivers/web/edge-reader.ts';
 import { perform } from '../src/drivers/web/driver.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { validTake } from './fixtures.ts';
 import { keyboardShown } from './phone-fixtures.ts';
 
@@ -156,7 +156,7 @@ test('both strips meet the page on a whole pixel of the video, where Safari puts
       const file = path.join(tmp, 'strip-rows.png');
       fs.writeFileSync(file, await page.screenshot({ type: 'png' }));
       const x = Math.round((box.screenLeft + 14 * box.k) * scale);
-      const column = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', `format=rgb24,crop=1:ih:${x}:0`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      const column = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', `format=rgb24,crop=1:ih:${x}:0`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       const row = (y: number) => [...column.subarray(y * 3, y * 3 + 3)].join(' ');
       const changes: [number, string][] = [];
       for (let y = Math.ceil(down(50)); y < down(840); y++) if (row(y) !== changes.at(-1)?.[1]) changes.push([y, row(y)]);
@@ -180,7 +180,7 @@ test('the phone stage paints the bottom strip from the bottom of Safari\'s windo
     const pixel = async (at: { x: number; y: number }) => {
       const file = path.join(tmp, 'chin-pixel.png');
       fs.writeFileSync(file, await page.screenshot({ clip: { x: Math.round(at.x), y: Math.round(at.y), width: 2, height: 2 }, type: 'png' }));
-      const raw = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      const raw = execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       return [raw[0], raw[1], raw[2]];
     };
     const sample = async (color: string | null, bar = 0, ys = [800, 777, 773], opacity = 1) => {

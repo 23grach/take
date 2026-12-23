@@ -1,5 +1,5 @@
 import { browserLabel } from './browser-binary.ts';
-import { toolLabel, type MediaTool } from './media-tools.ts';
+import { ffmpegLabel } from './media-tools.ts';
 import { SetupError } from './setup-error.ts';
 import { packageVersion, publishedVersion, versionDetail } from './update.ts';
 
@@ -12,13 +12,13 @@ interface CheckResult {
 
 export interface Probe {
   nodeVersion: string;
-  tool(tool: MediaTool): string;
+  ffmpeg(): string;
   browser(): Promise<string>;
 }
 
 const MIN_NODE_MAJOR = 24;
 
-const realProbe: Probe = { nodeVersion: process.versions.node, tool: toolLabel, browser: browserLabel };
+const realProbe: Probe = { nodeVersion: process.versions.node, ffmpeg: ffmpegLabel, browser: browserLabel };
 
 function nodeCheck(version: string): CheckResult {
   if (Number(version.split('.')[0]) >= MIN_NODE_MAJOR) return { name: 'Node', ok: true, detail: `v${version}` };
@@ -38,8 +38,7 @@ export async function runChecks(probe: Probe = realProbe): Promise<CheckResult[]
   return [
     nodeCheck(probe.nodeVersion),
     await setupCheck('Browser', probe.browser),
-    await setupCheck('ffmpeg', () => probe.tool('ffmpeg')),
-    await setupCheck('ffprobe', () => probe.tool('ffprobe')),
+    await setupCheck('ffmpeg', probe.ffmpeg),
   ];
 }
 

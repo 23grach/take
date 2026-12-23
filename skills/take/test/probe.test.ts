@@ -13,7 +13,7 @@ import { describeStep } from '../src/probe/script.ts';
 import { shortOutline } from '../src/probe/outline.ts';
 import { storyboard, storyboardHtml } from '../src/probe/storyboard.ts';
 import type { Take } from '../src/take/format.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage, validTake, withShortFind } from './fixtures.ts';
 import { phoneTake } from './phone-fixtures.ts';
 
@@ -258,7 +258,7 @@ test('a phone rehearsal opens the keyboard and draws every step in the phone, ba
     const [first, , typed] = r.shots;
     const { width, height, left, top, k } = first.phone!;
     assert.ok(Math.abs((width - 2 * left) / k - 402) < 1, 'the page fills the width of the screen');
-    const seen = (s: typeof first, x: number, y: number) => [...execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', path.join(out, s.phone!.file), '-vf', `scale=${Math.round(width)}:${Math.round(height)},crop=1:1:${Math.round(left + x * k)}:${Math.round(top + y * k)}:exact=1,format=rgb24`, '-f', 'rawvideo', '-'])];
+    const seen = (s: typeof first, x: number, y: number) => [...execFileSync(ffmpegPath(), ['-v', 'error', '-i', path.join(out, s.phone!.file), '-vf', `scale=${Math.round(width)}:${Math.round(height)},crop=1:1:${Math.round(left + x * k)}:${Math.round(top + y * k)}:exact=1,format=rgb24`, '-f', 'rawvideo', '-'])];
     const near = (got: number[], want: number[]) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 12), `${got} is not ${want}`);
     near(seen(first, 30, -30), [31, 111, 235]);
     near(seen(first, 200, 500), [255, 255, 255]);

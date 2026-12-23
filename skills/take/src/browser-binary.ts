@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, type Browser, type LaunchOptions } from 'playwright';
+import { chromium, type Browser, type LaunchOptions } from 'playwright-core';
 import { inTakeFolder, SetupError } from './setup-error.ts';
 
 const APT = '/usr/bin/apt-get';
@@ -22,7 +22,7 @@ export function hasChrome(): boolean {
 
 export const UNTHROTTLED = ['--disable-gpu-vsync', '--disable-frame-rate-limit'];
 
-export const DOWNLOAD_CHROMIUM = 'npx playwright install chromium --no-shell';
+export const DOWNLOAD_CHROMIUM = 'npx playwright-core install chromium --no-shell';
 
 export class NoScreen extends SetupError {}
 
@@ -40,7 +40,7 @@ export function launchProblem(chromiumError: unknown, chromeError?: unknown): Se
   if (/missing dependencies|cannot open shared object file/i.test(messages))
     return new SetupError(
       `${chrome}, and Take's own Chromium can't start without system libraries this Linux doesn't have`,
-      fs.existsSync(APT) ? `run (it asks for your password): ${inTakeFolder('npx playwright install-deps chromium')}` : "install Google Chrome with your system's package manager: it brings the libraries along",
+      fs.existsSync(APT) ? `run (it asks for your password): ${inTakeFolder('npx playwright-core install-deps chromium')}` : "install Google Chrome with your system's package manager: it brings the libraries along",
     );
   return new SetupError(`${chrome}, and Take's own Chromium doesn't start (${reason(chromium)})`, `run this to download it again: ${inTakeFolder(`${DOWNLOAD_CHROMIUM} --force`)}`);
 }

@@ -1,8 +1,7 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import type { Browser, Page } from 'playwright';
-import { launchBrowser } from '../browser-binary.ts';
+import type { Browser, Page } from 'playwright-core';
+import { launchBrowser, UNTHROTTLED } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
 import { clipToViewport } from '../drivers/web/focus.ts';
@@ -36,7 +35,6 @@ interface ComposeOptions {
   address?: string;
   range?: [number, number];
   follow?: Follow;
-  workers?: number;
 }
 
 interface Progress {
@@ -106,11 +104,6 @@ function repeats(capture: string, frames: string[]) {
   };
 }
 
-function heldUntilUsed<T>(work: Promise<T>): Promise<T> {
-  work.catch(() => {});
-  return work;
-}
-
 function awaitsKey(log: EventLog, f: number): boolean {
   const since = log.keyboard?.findLast(([at]) => at <= f);
   if (!since?.[1]) return false;
@@ -118,26 +111,17 @@ function awaitsKey(log: EventLog, f: number): boolean {
   return !known.some((at) => at > f);
 }
 
-export function composeWorkers(frames: number, cpus = os.availableParallelism(), memory = os.totalmem()): number {
-  return Math.max(1, Math.min(4, Math.floor(cpus / 2), Math.floor(memory / 3 / 2 ** 30), Math.ceil(frames / 120)));
-}
-
 export async function compose(options: ComposeOptions): Promise<ComposeResult> {
-  const { follow, workers = follow && Math.min(2, composeWorkers(Infinity)) } = options;
-  const browsers: Promise<Browser>[] = [];
-  const open = (n: number) => {
-    for (let i = 0; i < n; i++) browsers.push(heldUntilUsed(launchBrowser({ args: ARGS })));
-    return browsers;
-  };
-  if (follow) open(workers!);
+  const launching = launchBrowser({ args: ARGS });
+  launching.catch(() => {});
   try {
-    return await composeIn((frames) => (follow ? browsers : open(workers ?? composeWorkers(frames))), options);
+    return await composeIn(launching, options);
   } finally {
-    await Promise.allSettled(browsers.map((b) => b.then((b) => b.close())));
+    await launching.then((browser) => browser.close(), () => {});
   }
 }
 
-async function composeIn(browsersFor: (frames: number) => Promise<Browser>[], { capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow }: ComposeOptions): Promise<ComposeResult> {
+async function composeIn(launching: Promise<Browser>, { capture, out, theme: themeName = DEFAULTS.theme, appearance, address, range, follow }: ComposeOptions): Promise<ComposeResult> {
   const t0 = performance.now();
   const source = await readCapture(capture, follow);
   const start = appearance ?? pageAppearance(path.join(capture, source.info.frames[0] ?? frameFile(0)));
@@ -170,46 +154,19 @@ async function composeIn(browsersFor: (frames: number) => Promise<Browser>[], { 
   const ffmpeg = encoder(part, info.fps, stage.output);
   let frames = 0;
   try {
-    const pages = await openStagePages(browsersFor(range ? range[1] - range[0] + 1 : totalFrames(log, theme)), { html, size: stage.size, scale: stage.scale, themeDir, capture });
-    const queues: Promise<unknown>[] = pages.map(() => Promise.resolve());
-    const onEvery = (fn: (page: Page) => Promise<unknown>) => pages.forEach((page, i) => (queues[i] = heldUntilUsed(queues[i].then(() => fn(page)))));
+    const { page, picture } = await openStage(await launching, { html, size: stage.size, scale: stage.scale, themeDir, capture });
     const frame = { log, theme, info: info as CaptureInfo, shown };
-    const stateAt = !stage.phone ? desktopStates(frame, base, start, art, onEvery, pages[0]) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, pages[0]) : plainPhoneStates(frame, stage.phone, appearance);
-    let turn = 0;
-    const paint = (state: unknown): Promise<Buffer> => {
-      const i = turn++ % pages.length;
-      const jpeg = queues[i].then(async () => {
-        await pages[i].evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), state);
-        return pages[i].screenshot({ type: 'jpeg', quality: 95 });
-      });
-      queues[i] = jpeg.catch(() => {});
-      return jpeg;
-    };
-    let last: Promise<{ look: string; jpeg: Promise<Buffer> } | undefined> = Promise.resolve(undefined);
-    const draw = (f: number): Promise<Buffer> => {
-      const [before, now] = [last, heldUntilUsed(Promise.resolve(stateAt(f)))];
-      const drawn = heldUntilUsed((async () => {
-        const [painted, state] = [await before, await now];
-        const look = JSON.stringify(state);
-        return painted?.look === look ? painted : { look, jpeg: heldUntilUsed(paint(state)) };
-      })());
-      last = drawn;
-      return heldUntilUsed(drawn.then(({ jpeg }) => jpeg));
-    };
-    const ahead: Promise<Buffer>[] = [];
-    const send = async (): Promise<boolean> => {
-      const jpeg = await ahead.shift()!;
-      if (ffmpeg.failed()) return false;
-      if (!ffmpeg.stdin.write(jpeg)) await Promise.race([new Promise((r) => ffmpeg.stdin.once('drain', r)), ffmpeg.done]);
+    const stateAt = !stage.phone ? desktopStates(frame, base, start, art, page) : stage.frame === 'safari' ? phoneStates(frame, stage.phone, appearance, page) : plainPhoneStates(frame, stage.phone, appearance);
+    let drawn: { look: string; jpeg: Buffer } | undefined;
+    let taken: Promise<unknown> = Promise.resolve();
+    for (let f = first; !ffmpeg.failed() && (await ready(f)); f++) {
+      const state = await stateAt(f);
+      const look = JSON.stringify(state);
+      if (drawn?.look !== look) drawn = { look, jpeg: await picture(state) };
+      await Promise.race([taken, ffmpeg.done]);
+      if (!ffmpeg.stdin.write(drawn.jpeg)) taken = new Promise((r) => ffmpeg.stdin.once('drain', r));
       frames++;
-      return true;
-    };
-    let going = true;
-    for (let f = first; going && (await ready(f)); f++) {
-      ahead.push(draw(f));
-      if (ahead.length >= 2 * pages.length) going = await send();
     }
-    while (going && ahead.length) going = await send();
     ffmpeg.stdin.end();
     await ffmpeg.done;
     const sound = readSound(capture);
@@ -257,7 +214,7 @@ export async function phoneStills({ log, dir, pictures, at, themeName, appearanc
   const html = phoneStageHtml(theme, phone, stage.glass, themeDir, box, log.viewport, log.address, safari);
   const browser = await launchBrowser({ args: ARGS });
   try {
-    const [page] = await openStagePages([Promise.resolve(browser)], { html, size, scale, themeDir, capture: dir });
+    const { page } = await openStage(browser, { html, size, scale, themeDir, capture: dir });
     const source: FrameSource = { log, theme, info: { frames: pictures } as CaptureInfo, shown: log.address };
     const stateAt = safari ? phoneStates(source, phone, appearance, page) : plainPhoneStates(source, phone, appearance);
     const stills: { jpeg: Buffer; lift: number }[] = [];
@@ -288,28 +245,27 @@ async function readCapture(capture: string, follow?: Follow): Promise<Source> {
   return { log, info, recorded: 0, ended: true };
 }
 
-async function openStagePages(launches: Promise<Browser>[], { html, size: [W, H], scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }): Promise<Page[]> {
-  const started = await Promise.allSettled(
-    launches.map(async (launch) => {
-      const browser = await launch;
-      const page = await browser.newPage({ viewport: { width: Math.ceil(W), height: Math.ceil(H) }, deviceScaleFactor: scale });
-      await page.route(`${HOST}**`, (route) => {
-        const url = new URL(route.request().url());
-        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
-        const [root, rel] = url.pathname.startsWith('/theme/') ? [themeDir, url.pathname.slice(7)] : [capture, url.pathname.slice(1)];
-        const file = path.join(root, decodeURIComponent(rel));
-        if (!file.startsWith(root) || !fs.existsSync(file)) return route.fulfill({ status: 404 });
-        return route.fulfill({ path: file });
-      });
-      await page.goto(HOST);
-      await page.evaluate(() => Promise.all([document.fonts.ready, ...[...document.querySelectorAll('img.cursor')].map((i) => (i as HTMLImageElement).decode())]));
-      await page.evaluate(() => (window as unknown as { setup: () => void }).setup());
-      return page;
-    }),
-  );
-  const failed = started.find((r) => r.status === 'rejected');
-  if (failed) throw failed.reason;
-  return started.map((r) => (r as PromiseFulfilledResult<Page>).value);
+async function openStage(browser: Browser, { html, size, scale, themeDir, capture }: { html: string; size: [number, number]; scale: number; themeDir: string; capture: string }) {
+  const [width, height] = size.map(Math.ceil);
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+  await page.route(`${HOST}**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    const [root, rel] = url.pathname.startsWith('/theme/') ? [themeDir, url.pathname.slice(7)] : [capture, url.pathname.slice(1)];
+    const file = path.join(root, decodeURIComponent(rel));
+    if (!file.startsWith(root) || !fs.existsSync(file)) return route.fulfill({ status: 404 });
+    return route.fulfill({ path: file });
+  });
+  await page.goto(HOST);
+  await page.evaluate(() => Promise.all([document.fonts.ready, ...[...document.querySelectorAll('img.cursor')].map((i) => (i as HTMLImageElement).decode())]));
+  await page.evaluate(() => (window as unknown as { setup: () => void }).setup());
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+  const picture = async (state: unknown): Promise<Buffer> => {
+    await page.evaluate((s) => (window as unknown as { render: (s: unknown) => Promise<void> }).render(s), state);
+    return Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95 })).data, 'base64');
+  };
+  return { page, picture };
 }
 
 interface FrameSource {
@@ -319,11 +275,11 @@ interface FrameSource {
   shown: string;
 }
 
-function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, start: Appearance, art: ReturnType<typeof cursorArt>, onEvery: (fn: (page: Page) => Promise<unknown>) => void, measure: Page) {
+function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, start: Appearance, art: ReturnType<typeof cursorArt>, page: Page) {
   const { cursors: arts, keyOf } = stageCursors(log, art);
   const staged = new Set(Object.keys(art));
   const scenes: Appearance[] = !theme.window || log.focus ? [] : log.appearances && base.dark ? ['light', 'dark'] : [start];
-  const colorOf = barColors(log, info, measure);
+  const colorOf = barColors(log, info, page);
   return async (f: number) => {
     const { shapes, ...overlay } = overlayAt(log, theme, f);
     const cursors = new Map<string, number>();
@@ -335,13 +291,13 @@ function desktopStates({ log, theme, info, shown }: FrameSource, base: Theme, st
       if (!staged.has(key)) {
         staged.add(key);
         const { src, hotspot } = arts[key];
-        onEvery((page) => page.evaluate((c) => (window as unknown as { addCursor: (c: unknown) => Promise<void> }).addCursor(c), { key, src, hotspot }));
+        await page.evaluate((c) => (window as unknown as { addCursor: (c: unknown) => Promise<void> }).addCursor(c), { key, src, hotspot });
       }
-    const page = scenes.length ? await colorOf(f, loopProgress(log, theme, f)) : null;
+    const color = scenes.length ? await colorOf(f, loopProgress(log, theme, f)) : null;
     return {
       footage: footageAt(info, log, theme, f),
       overlay: { ...overlay, cursors: [...cursors] },
-      bars: scenes.map((seen) => barLook(base, seen, page)),
+      bars: scenes.map((seen) => barLook(base, seen, color)),
       address: addressAt(log, theme, shown, f),
       history: historyAt(log, theme, f),
       dark: darknessAt(log, theme, start, f),
@@ -379,15 +335,15 @@ function phoneStates({ log, theme, info, shown }: FrameSource, look: PhoneTheme,
     }
   };
   const inks: Ink[] = [];
-  let measured = Promise.resolve();
-  const inkUpTo = (g: number) => (measured = measured.then(async () => {
-    while (inks.length <= g) {
-      const n = inks.length;
+  let behind = { look: '', luma: 0 };
+  const inkUpTo = async (g: number) => {
+    for (let n = inks.length; n <= g; n++) {
       await stripsUpTo(n);
-      const luma = await measure.evaluate(([band, cap]) => (window as unknown as { luma: (band: unknown, cap: unknown) => Promise<number> }).luma(band, cap), [bandOf(n), stripAt(strips.top, n)] as const);
-      inks.push(nextInk(inks.at(-1), luma, look.ink));
+      const seen = [bandOf(n), stripAt(strips.top, n)] as const, now = JSON.stringify(seen);
+      if (behind.look !== now) behind = { look: now, luma: await measure.evaluate(([band, cap]) => (window as unknown as { luma: (band: unknown, cap: unknown) => Promise<number> }).luma(band, cap), seen) };
+      inks.push(nextInk(inks.at(-1), behind.luma, look.ink));
     }
-  }));
+  };
   return async (f: number) => {
     const g = Math.min(f, log.frames - 1);
     await inkUpTo(g);
@@ -437,4 +393,5 @@ function plainPhoneStates({ log, theme, info }: FrameSource, look: PhoneTheme, a
 
 const SAMPLED_FROM_EDGE = 5;
 
-const ARGS = ['--force-color-profile=srgb', '--hide-scrollbars'];
+const SMALL_CACHES = ['--enable-low-end-device-mode', '--disable-rgba-4444-textures', '--force-gpu-mem-available-mb=64'];
+const ARGS = ['--force-color-profile=srgb', '--hide-scrollbars', ...UNTHROTTLED, ...SMALL_CACHES];

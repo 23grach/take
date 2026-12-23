@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 import { chromePaths } from '../src/browser-binary.ts';
 import { belongsTo, chromeEndpoint, loginFromChrome } from '../src/drivers/web/chrome-login.ts';
 

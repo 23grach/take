@@ -1,4 +1,4 @@
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext } from 'playwright-core';
 
 function drawDraggedCard(): void {
   const LIMIT = 600;

@@ -5,7 +5,7 @@ import { loadTheme } from '../compose/themes.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
 import { frames, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
-import { mediaTool } from '../media-tools.ts';
+import { ffmpegPath } from '../media-tools.ts';
 import { PHONE, phonePage } from '../take/phone-geometry.ts';
 import type { Report } from './check.ts';
 import type { Filmed } from './inspect.ts';
@@ -76,7 +76,7 @@ function screens(video: string, log: EventLog, themeName: string, wanted: number
 }
 
 function pixels(input: string[], width: number): Picture {
-  const rgb = execFileSync(mediaTool('ffmpeg'), ['-v', 'error', ...input, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 31 });
+  const rgb = execFileSync(ffmpegPath(), ['-v', 'error', ...input, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 31 });
   return (x, y) => {
     const i = (y * width + x) * 3;
     return [rgb[i], rgb[i + 1], rgb[i + 2]];

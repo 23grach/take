@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Browser, Page } from 'playwright';
+import type { Browser, Page } from 'playwright-core';
 import { launch } from '../src/drivers/web/browser.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import type { CaptureInfo } from '../src/drivers/web/capture.ts';

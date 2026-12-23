@@ -1,4 +1,4 @@
-import type { CDPSession, Frame, JSHandle, Page } from 'playwright';
+import type { CDPSession, Frame, JSHandle, Page } from 'playwright-core';
 import type { Point } from './geometry.ts';
 import { onUnanswered } from './new-document.ts';
 import { PACING } from './pacing.ts';

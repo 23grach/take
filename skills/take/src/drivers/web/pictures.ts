@@ -1,4 +1,4 @@
-import type { CDPSession, Page, Response } from 'playwright';
+import type { CDPSession, Page, Response } from 'playwright-core';
 import type { Box } from './events.ts';
 import { acrossReload } from './new-document.ts';
 import { watchOf } from './page-watch.ts';

@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright-core';
 import { frameInFocus } from './embedded-frames.ts';
 import type { KeyboardField } from './events.ts';
 import type { Span } from './geometry.ts';

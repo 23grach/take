@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CDPSession, Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright-core';
 import { serve } from '../examples/demo-app/serve.mjs';
 import { launch, openTake } from '../src/drivers/web/browser.ts';
 import { safariAt, safariHistoryAt, safariUnfolds } from '../src/compose/phone-safari.ts';

@@ -9,7 +9,7 @@ import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
 import { probe } from '../src/probe/probe.ts';
 import { run } from '../src/run.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
 import { servePage, validTake, type TestSite } from './fixtures.ts';
 
@@ -101,7 +101,7 @@ test('the framed area is 16:9, centred on the element with the same room on oppo
 });
 
 function pixels(file: string, w = 192, h = 108): Buffer {
-  return execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h},format=rgb24`, '-f', 'rawvideo', '-']);
+  return execFileSync(ffmpegPath(), ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h},format=rgb24`, '-f', 'rawvideo', '-']);
 }
 const reds = (px: Buffer) => {
   let n = 0;

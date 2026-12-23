@@ -1,4 +1,4 @@
-import type { BrowserContext, LaunchOptions as PwLaunchOptions } from 'playwright';
+import type { BrowserContext, LaunchOptions as PwLaunchOptions } from 'playwright-core';
 import { SAFARI_WINDOW } from '../../take/phone-geometry.ts';
 import { nameSystemFont, SYSTEM_FONT_NAMES } from './apple-fonts.ts';
 import { addPageStyle } from './page-style.ts';

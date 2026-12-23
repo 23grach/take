@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import type { Appearance, Take, Target } from '../../take/format.ts';
 import { measureCaret, type Caret, type caretReader } from './caret.ts';
 import type { Clock } from './clock.ts';

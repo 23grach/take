@@ -10,6 +10,7 @@ import { gzipSync } from 'node:zlib';
 
 const tool = fileURLToPath(new URL('..', import.meta.url));
 const modules = path.join(tool, 'node_modules');
+const RELEASE = JSON.parse(fs.readFileSync(path.join(modules, 'ffmpeg-static', 'package.json'), 'utf8'))['ffmpeg-static']['binary-release-tag'] as string;
 
 const script = (...lines: string[]) => ['#!/bin/sh', ...lines, ''].join('\n');
 
@@ -20,7 +21,6 @@ export const FFMPEG = {
   noH264: script('echo "ffmpeg version 7.0 Copyright (c) the FFmpeg developers" >&2', 'echo " V....D libopenh264  OpenH264"'),
   broken: script('echo "dyld: Library not loaded: libx264.dylib" >&2', 'exit 134'),
 };
-const FFPROBE = script('echo "ffprobe version 4.4.1 Copyright (c) the FFmpeg developers"');
 
 interface Ran {
   status: number;
@@ -40,7 +40,7 @@ export function node(args: string[], env: NodeJS.ProcessEnv = process.env, stand
 }
 
 export async function fakeChromium(env: NodeJS.ProcessEnv, body: string) {
-  const { out } = await node(['--input-type=module', '-e', `import { chromium } from ${JSON.stringify(pathToFileURL(path.join(modules, 'playwright', 'index.mjs')))}; console.log(chromium.executablePath())`], env);
+  const { out } = await node(['--input-type=module', '-e', `import { chromium } from ${JSON.stringify(pathToFileURL(path.join(modules, 'playwright-core', 'index.mjs')))}; console.log(chromium.executablePath())`], env);
   fakeTool(path.dirname(out.trim()), path.basename(out.trim()), script(body));
 }
 
@@ -55,11 +55,7 @@ export function takeInstall() {
   const packages = path.join(home, 'node_modules');
   for (const f of ['bin', 'src', 'themes', 'package.json']) fs.cpSync(path.join(tool, f), path.join(home, f), { recursive: true });
   fs.mkdirSync(packages);
-  for (const name of fs.readdirSync(modules)) if (!['ffmpeg-static', '@ffprobe-installer'].includes(name)) fs.symlinkSync(path.join(fs.realpathSync(modules), name), path.join(packages, name));
-  for (const f of ['index.js', 'install.js', 'package.json']) fs.cpSync(path.join(modules, 'ffmpeg-static', f), path.join(packages, 'ffmpeg-static', f));
-  const ffprobe = path.join(packages, '@ffprobe-installer', 'ffprobe');
-  fakeTool(ffprobe, 'ffprobe', FFPROBE);
-  fs.writeFileSync(path.join(ffprobe, 'index.js'), "module.exports = { path: require('node:path').join(__dirname, 'ffprobe') };\n");
+  for (const name of fs.readdirSync(modules)) fs.symlinkSync(path.join(fs.realpathSync(modules), name), path.join(packages, name));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   const env: NodeJS.ProcessEnv = { PATH: bin, HOME: path.join(dir, 'home'), PLAYWRIGHT_BROWSERS_PATH: path.join(dir, 'browsers'), CI: '1' };
@@ -67,7 +63,7 @@ export function takeInstall() {
     home,
     bin,
     env,
-    ownFfmpeg: path.join(packages, 'ffmpeg-static', 'ffmpeg'),
+    ownFfmpeg: path.join(env.HOME!, '.take', 'ffmpeg', RELEASE, 'ffmpeg'),
     run: (file: string, args: string[] = [], more: NodeJS.ProcessEnv = {}) => node([path.join(home, file), ...args], { ...env, ...more }, 'noChrome'),
     remove: () => fs.rmSync(dir, { recursive: true, force: true }),
   };

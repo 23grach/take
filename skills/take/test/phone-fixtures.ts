@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import { openTake } from '../src/drivers/web/browser.ts';
 import { frameFile } from '../src/drivers/web/capture.ts';
 import { CAPTURE_FORMAT, type EventLog, type KeyboardField, type KeyboardUp, type PageTop } from '../src/drivers/web/events.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import type { Take } from '../src/take/format.ts';
 import { servePage, validTake } from './fixtures.ts';
 
@@ -54,7 +54,7 @@ export const keyboardUp = (since: number, more: Partial<KeyboardUp> = {}): Keybo
 
 export function phoneCapture(dir: string, frames: number, page: string, more: Partial<EventLog> = {}): EventLog {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', page.replace(/^color=/, 'color=size=402x812:rate=60:'), '-frames:v', String(frames), '-start_number', '0', '-q:v', '1', path.join(dir, 'frames/f%05d.jpg')]);
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', page.replace(/^color=/, 'color=size=402x812:rate=60:'), '-frames:v', String(frames), '-start_number', '0', '-q:v', '1', path.join(dir, 'frames/f%05d.jpg')]);
   const log: EventLog = {
     version: CAPTURE_FORMAT, title: 't', url: 'http://127.0.0.1:4300/', address: 'shop.example', fps: 60, device: 'phone', frame: 'safari', viewport: [402, 812], scale: 1, frames,
     pointer: Array(frames).fill([200, 400]), cursors: [[0, 'default']], carets: [[0, null]], events: [], steps: [{ index: 0, do: 'hold', start: 0, end: frames - 1 }], marks: {}, loop: 'none',

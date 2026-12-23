@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page } from 'playwright-core';
 import type { Clock } from '../drivers/web/clock.ts';
 import { freezePage, runClock, stepAnimations } from '../drivers/web/capture.ts';
 

@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright-core';
 import { PHONE, phonePage, SAFARI_WINDOW, type WindowShape } from '../../take/phone-geometry.ts';
 import type { Point } from './geometry.ts';
 import { addPageStyle, type StyledWindow } from './page-style.ts';

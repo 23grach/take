@@ -8,7 +8,7 @@ import { readCaptureFiles } from './drivers/web/record.ts';
 import { TakeError } from './drivers/web/take-error.ts';
 import type { CaptureInfo, Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
-import { ffmpegProblem } from './compose/ffmpeg.ts';
+import { ffmpegProblem } from './media-tools.ts';
 import { lookedAs, pageProblem, videoSize } from './compose/looked.ts';
 import { themeProblem } from './compose/themes.ts';
 import { formatCheckReport } from './check/check.ts';

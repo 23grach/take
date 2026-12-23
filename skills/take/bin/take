@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const home = fileURLToPath(new URL('..', import.meta.url));
 let installed = true;
 try {
-  createRequire(import.meta.url).resolve('playwright/package.json');
+  createRequire(import.meta.url).resolve('playwright-core/package.json');
 } catch {
   installed = false;
 }

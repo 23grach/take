@@ -1,4 +1,4 @@
-import type { CDPSession, Page, Request } from 'playwright';
+import type { CDPSession, Page, Request } from 'playwright-core';
 import { shownAddress, shownUrl } from '../../take/address.ts';
 import { showsNoCursor, type SetupStep, type Step, type Take, type Target } from '../../take/format.ts';
 import { pageSession } from './capture.ts';

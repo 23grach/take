@@ -1,4 +1,4 @@
-import type { CDPSession, Page, Request } from 'playwright';
+import type { CDPSession, Page, Request } from 'playwright-core';
 import { keyboardAt, keyboardRise, PHONE } from '../../take/phone-geometry.ts';
 import { keyboardOpening, type Box, type KeyboardField, type KeyboardUp, type PageTop } from './events.ts';
 import { type Span } from './geometry.ts';

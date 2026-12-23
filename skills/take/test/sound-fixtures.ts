@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { run } from '../src/run.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
-import { mediaTool } from '../src/media-tools.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { servePage, type TestSite } from './fixtures.ts';
 
 const page = `<!doctype html><body style="font:24px sans-serif">
@@ -49,8 +49,8 @@ let server: TestSite;
 let url: string;
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'take-sound-'));
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=1000:d=0.2', '-ar', '48000', path.join(tmp, 'chime.wav')]);
-  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=600:d=0.3', '-c:a', 'libopus', '-output_ts_offset', '10', path.join(tmp, 'stream.webm')]);
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=1000:d=0.2', '-ar', '48000', path.join(tmp, 'chime.wav')]);
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=600:d=0.3', '-c:a', 'libopus', '-output_ts_offset', '10', path.join(tmp, 'stream.webm')]);
   const files: Record<string, string> = { '/chime.wav': 'audio/wav', '/stream.webm': 'audio/webm' };
   server = await servePage((req, res) => {
     const type = files[req.url ?? ''];
@@ -77,11 +77,17 @@ export async function runTake(name: string, steps: unknown[], extra: Record<stri
   return { video, capture, events: JSON.parse(fs.readFileSync(path.join(capture, 'events.json'), 'utf8')) as EventLog };
 }
 
-export function streams(video: string): { codec_type: string; codec_name: string; duration: string }[] {
-  return JSON.parse(execFileSync(mediaTool('ffprobe'), ['-v', 'error', '-show_streams', '-of', 'json', video], { encoding: 'utf8' })).streams;
+export function streams(video: string): { type: string; codec: string }[] {
+  const { stderr } = spawnSync(ffmpegPath(), ['-hide_banner', '-i', video], { encoding: 'utf8' });
+  return [...stderr.matchAll(/Stream #\S+: (\w+): (\w+)/g)].map(([, type, codec]) => ({ type: type.toLowerCase(), codec }));
+}
+
+export function soundSeconds(video: string): number {
+  const raw = execFileSync(ffmpegPath(), ['-v', 'error', '-i', video, '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', '-'], { maxBuffer: 2 ** 30 });
+  return raw.length / 2 / 48000;
 }
 
 export function soundStarts(video: string, length: number): number[] {
-  const r = spawnSync(mediaTool('ffmpeg'), ['-hide_banner', '-i', video, '-af', 'silencedetect=n=-40dB:d=0.05', '-f', 'null', '-'], { encoding: 'utf8' });
+  const r = spawnSync(ffmpegPath(), ['-hide_banner', '-i', video, '-af', 'silencedetect=n=-40dB:d=0.05', '-f', 'null', '-'], { encoding: 'utf8' });
   return [...r.stderr.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]).filter((t) => t < length - 0.01);
 }

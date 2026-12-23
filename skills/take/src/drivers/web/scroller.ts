@@ -1,4 +1,4 @@
-import type { JSHandle } from 'playwright';
+import type { JSHandle } from 'playwright-core';
 import { insideOf, pointIn, wholePage, type Within } from './embedded-frames.ts';
 import type { Edges, Point } from './geometry.ts';
 import { ease, frames } from './pacing.ts';

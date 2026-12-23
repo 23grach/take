@@ -1,4 +1,4 @@
-import type { ElementHandle, Frame, Locator } from 'playwright';
+import type { ElementHandle, Frame, Locator } from 'playwright-core';
 import type { Edges, Point } from './geometry.ts';
 import { PACING } from './pacing.ts';
 import { elementAt, holds, parentOf, withHelpers } from './page-function.ts';
