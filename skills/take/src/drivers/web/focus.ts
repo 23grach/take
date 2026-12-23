@@ -1,8 +1,11 @@
-import type { Page } from 'playwright';
-import { PAGE_LIMITS, type Focus, type Room } from '../../take/format.ts';
+import type { Locator, Page } from 'playwright';
+import { PAGE_LIMITS, type Focus, type Room, type Target } from '../../take/format.ts';
 import type { Box } from './events.ts';
-import { addPageStyle } from './page-style.ts';
-import { describe, locate } from './targets.ts';
+import { withHelpers } from './page-function.ts';
+import { addPageStyle, type StyledWindow } from './page-style.ts';
+import { rootsIn } from './roots.ts';
+import { SCROLL_HELPERS, takesScroll } from './scroll-owner.ts';
+import { describe, locate, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 export interface FocusTokens {
@@ -15,14 +18,13 @@ export interface FocusLook extends FocusTokens {
   output: [number, number];
 }
 
-export function focusRegion(element: Box, [top, right, bottom, left]: Room, [vw, vh]: [number, number], [W, H]: [number, number], maxZoom: number): Box {
+export function focusRegion(element: Box, [top, right, bottom, left]: Room, [W, H]: [number, number], maxZoom: number): Box {
   const aspect = W / H;
   const across = element.width + 2 * Math.max(left, right);
   const down = element.height + 2 * Math.max(top, bottom);
-  const width = Math.min(Math.max(across, down * aspect, W / maxZoom), vw, vh * aspect);
-  const height = width / aspect;
+  const width = Math.max(across, down * aspect, W / maxZoom);
   const r = (n: number) => Math.round(n * 100) / 100;
-  return { x: r(element.x + element.width / 2 - width / 2), y: r(element.y + element.height / 2 - height / 2), width: r(width), height: r(height) };
+  return { x: r(element.x + element.width / 2 - width / 2), y: r(element.y + element.height / 2 - width / aspect / 2), width: r(width), height: r(width / aspect) };
 }
 
 export function clipToViewport(region: Box, [vw, vh]: [number, number]): Box {
@@ -31,11 +33,13 @@ export function clipToViewport(region: Box, [vw, vh]: [number, number]): Box {
   return { x, y, width: Math.min(vw, region.x + region.width) - x, height: Math.min(vh, region.y + region.height) - y };
 }
 
+const ALONE = 'take-focus';
+
 const aloneOn = (light: string, dark: string) => `[data-take-off] { visibility: hidden !important; } :where([data-take-on]) { visibility: visible; }
 :where(html) { color-scheme: light dark; }
-html { background: light-dark(${light}, ${dark}) !important; padding-bottom: 100vh !important; }`;
+html { background: light-dark(${light}, ${dark}) !important; box-sizing: content-box !important; width: 100% !important; padding: 100vh 100vw !important; }`;
 
-function hideAllBut(element: Element): void {
+function hideAllBut(element: Element, id: string): void {
   const opensLater = (el: Element) => {
     const { position } = getComputedStyle(el);
     if (position !== 'absolute' && position !== 'fixed') return false;
@@ -43,18 +47,28 @@ function hideAllBut(element: Element): void {
     const { top, right, bottom, left, width, height } = el.getBoundingClientRect();
     return position === 'fixed' && (bottom <= 0 || right <= 0 || top >= innerHeight || left >= innerWidth || (!el.childElementCount && !(width * height)));
   };
-  const others = [...document.body.querySelectorAll('*')].filter((el) => !element.contains(el));
-  const waiting = others.filter(opensLater);
+  const hideIn = (part: HTMLElement | ShadowRoot) => {
+    const others = [...part.querySelectorAll('*')].filter((el) => !element.contains(el));
+    const waiting = others.filter(opensLater);
+    for (const el of waiting) el.setAttribute('data-take-on', '');
+    for (const el of others) if (!waiting.some((w) => w.contains(el))) el.setAttribute('data-take-off', '');
+    new MutationObserver((changes) => {
+      for (const change of changes)
+        for (const added of change.addedNodes)
+          if (added instanceof Element && !element.contains(added) && !added.hasAttribute('data-take-off')) added.setAttribute('data-take-on', '');
+    }).observe(part, { childList: true, subtree: true });
+  };
+  for (let root = element.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, (window as StyledWindow).__takeStyles!.get(id)!];
+    hideIn(root);
+  }
   document.body.setAttribute('data-take-off', '');
-  for (const el of waiting) el.setAttribute('data-take-on', '');
-  for (const el of others) if (!waiting.some((w) => w.contains(el))) el.setAttribute('data-take-off', '');
+  hideIn(document.body);
   element.setAttribute('data-take-on', '');
-  new MutationObserver((changes) => {
-    for (const change of changes)
-      for (const added of change.addedNodes)
-        if (added instanceof Element && !element.contains(added) && !added.hasAttribute('data-take-off')) added.setAttribute('data-take-on', '');
-  }).observe(document.body, { childList: true, subtree: true });
+  addEventListener('wheel', (e) => takesScroll({ at: [e.clientX, e.clientY], by: [e.deltaX, e.deltaY], finger: false }).el ?? e.preventDefault(), { passive: false });
 }
+
+const filmAlone = withHelpers(hideAllBut, takesScroll, ...SCROLL_HELPERS);
 
 export const FILMED_ALONE = '[data-take-on]';
 
@@ -64,26 +78,88 @@ export async function stopIfLeft(page: Page, step: number): Promise<void> {
 }
 
 const MOST = PAGE_LIMITS[1];
+const FITS = 1;
 
-function tooLarge(element: Box, focus: Focus, [vw, vh]: [number, number]): string | undefined {
-  if (element.width <= vw + 1 && element.height <= vh + 1) return undefined;
-  const [top, right, bottom, left] = focus.room;
-  const needed = [Math.max(vw, Math.ceil(element.width + left + right)), Math.max(vh, Math.ceil(element.height + top + bottom))];
-  const sizes = `the component to film, ${describe(focus.on)}, is ${Math.round(element.width)}×${Math.round(element.height)}, larger than the ${vw}×${vh} page, so part of it would be cut off`;
-  return `${sizes}: ${Math.max(...needed) > MOST ? 'film a smaller part of it' : `set target.viewport to [${needed.join(', ')}]`}`;
+export interface Framing {
+  region: Box;
+  element: Box;
+  viewport: [number, number];
 }
 
-export async function isolate(page: Page, focus: Focus, viewport: [number, number], look: { light: FocusLook; dark: FocusLook }): Promise<Box> {
-  const found = locate(page, focus.on).filter({ visible: true });
+async function theOne(page: Page, on: Target): Promise<Locator> {
+  const found = locate(page, on).filter({ visible: true });
   const n = await found.count();
-  if (n !== 1)
-    throw new TakeError(-1, n ? `${n} elements match the component to film, ${describe(focus.on)}; give target.focus.on a target that matches one` : `the component to film, ${describe(focus.on)}, isn't on the page`);
-  await page.evaluate(addPageStyle, ['take-focus', aloneOn(look.light.background, look.dark.background)] as [string, string]);
-  await found.evaluate(hideAllBut);
-  await found.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
-  const box = await found.boundingBox();
-  if (!box) throw new TakeError(-1, `the component to film, ${describe(focus.on)}, has no size on the page`);
-  const problem = tooLarge(box, focus, viewport);
-  if (problem) throw new TakeError(-1, problem);
-  return focusRegion(box, focus.room, viewport, look.light.size, look.light.maxZoom);
+  if (n === 1) return found;
+  const what = `the component to film, ${describe(on)},`;
+  if (n) throw new TakeError(-1, `${n} elements match ${what.slice(0, -1)}; give target.focus.on a target that matches one`);
+  const embedded = await matches(page, on);
+  if (!embedded.total) throw new TakeError(-1, `${what} isn't on the page`);
+  const address = await embedded.loc.first().evaluate(() => location.href);
+  throw new TakeError(-1, `${what} is inside a page embedded in this one: ${/^https?:/.test(address) ? `film that page itself, set target.url to ${address}` : 'film the whole page, leave target.focus out'}`);
+}
+
+export async function isolate(page: Page, focus: Focus, viewport: [number, number], look: { light: FocusLook; dark: FocusLook }, grow: (viewport: [number, number]) => Promise<unknown>): Promise<Framing> {
+  const found = await theOne(page, focus.on);
+  await page.evaluate(addPageStyle, [ALONE, aloneOn(look.light.background, look.dark.background)] as [string, string]);
+  await found.evaluate(filmAlone, ALONE);
+  const placed = async () => {
+    await found.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+    const box = await found.boundingBox();
+    if (!box) throw new TakeError(-1, `the component to film, ${describe(focus.on)}, has no size on the page`);
+    return box;
+  };
+  const [top, right, bottom, left] = focus.room;
+  const pageFor = ({ width, height }: Box, [vw, vh]: [number, number]): [number, number] => [width > vw + FITS ? Math.ceil(width + left + right) : vw, height > vh + FITS ? Math.ceil(height + top + bottom) : vh];
+  const fits = ([w, h]: [number, number], [vw, vh]: [number, number]) => w === vw && h === vh;
+  let element = await placed();
+  const wanted = pageFor(element, viewport);
+  const grown = !fits(wanted, viewport) && Math.max(...wanted) <= MOST;
+  if (grown) {
+    await grow(wanted);
+    element = await placed();
+  }
+  const now = grown ? wanted : viewport;
+  if (!fits(pageFor(element, now), now)) throw new TakeError(-1, `the component to film, ${describe(focus.on)}, is ${Math.round(element.width)}×${Math.round(element.height)}, larger than any page Take can film it on: film a smaller part of it`);
+  return { region: focusRegion(element, focus.room, look.light.size, look.light.maxZoom), element, viewport: now };
+}
+
+type Edge = [top: number, right: number, bottom: number, left: number];
+
+function reachOfFilmed(): Edge | null {
+  const reach: Edge[] = [];
+  const everything: Edge = [-Infinity, Infinity, Infinity, -Infinity];
+  const within = (a: Edge, b: Edge): Edge => [Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])];
+  const paints = (el: Element, style: CSSStyleDeclaration) =>
+    /^(img|svg|canvas|video|input|textarea|select|button|iframe)$/.test(el.localName) ||
+    style.backgroundImage !== 'none' ||
+    !/^rgba\(.*, 0\)$/.test(style.backgroundColor) ||
+    (parseFloat(style.borderTopWidth) > 0 && !/^rgba\(.*, 0\)$/.test(style.borderTopColor)) ||
+    [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim());
+  const visit = (el: Element, clip: Edge) => {
+    if (!el.checkVisibility({ opacityProperty: true })) return;
+    const { top, right, bottom, left, width, height } = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const seen = within([top, right, bottom, left], clip);
+    const backdrop = width >= innerWidth && height >= innerHeight;
+    const away = right <= 0 || left >= innerWidth || bottom <= 0;
+    if (style.visibility === 'visible' && !backdrop && !away && seen[1] - seen[3] > 1 && seen[2] - seen[0] > 1 && paints(el, style)) reach.push(seen);
+    const inside = style.overflow === 'visible' ? clip : seen;
+    for (const child of [...(el.shadowRoot?.children ?? []), ...el.children]) visit(child, inside);
+  };
+  for (const root of rootsIn(document)) for (const el of root.querySelectorAll('[data-take-on]')) visit(el, everything);
+  return reach.length ? reach.reduce(([t, r, b, l], e) => [Math.min(t, e[0]), Math.max(r, e[1]), Math.max(b, e[2]), Math.min(l, e[3])]) : null;
+}
+
+const measureReach = withHelpers(reachOfFilmed, rootsIn);
+const CUT = 2;
+const AIR = 24;
+
+export async function cutOff(page: Page, { region, element }: Framing, room: Room): Promise<string | undefined> {
+  const reach = await page.evaluate(measureReach).catch(() => null);
+  if (!reach) return undefined;
+  const [top, right, bottom, left] = reach;
+  const out = [region.y - top, right - region.x - region.width, bottom - region.y - region.height, region.x - left];
+  if (Math.max(...out) <= CUT) return undefined;
+  const needed = [element.y - top, right - element.x - element.width, bottom - element.y - element.height, element.x - left];
+  return `part of what it shows is outside the picture: set target.focus.room to [${needed.map((n, i) => Math.max(room[i], out[i] > CUT ? Math.ceil(n) + AIR : 0)).join(', ')}]`;
 }

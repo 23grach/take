@@ -1,12 +1,11 @@
 import type { Page } from 'playwright';
 import type { Appearance, Take, Target } from '../../take/format.ts';
-import type { Caret, caretReader } from './caret.ts';
+import { measureCaret, type Caret, type caretReader } from './caret.ts';
 import type { Clock } from './clock.ts';
 import { sameCursor, type Cursor, type cursorReader } from './cursor.ts';
 import type { Event, EventLog, StepLog } from './events.ts';
 import { round, type Point, type Span } from './geometry.ts';
 import { PACING, frames } from './pacing.ts';
-import { measurePhoneCaret } from './phone-caret.ts';
 import { fieldInFocus, type Silent } from './phone-field.ts';
 import { followEdges, followFold, followHistory, followKeyboard, followTop, keyboardSettled, phoneShown, type PhoneTrack } from './phone-follow.ts';
 import { coversThePage, outsideThePage } from './native-windows.ts';
@@ -55,7 +54,7 @@ export async function tick(s: PerformState, waiting = false) {
       await followKeyboard(phone, page, clock.frame, swiping);
       await followFold(phone, page, clock.frame, { touching: s.touching, swiping });
     }
-    const caret = phone ? await measurePhoneCaret(page).catch(() => null) : typing;
+    const caret = phone ? await measureCaret(page, 'phone').catch(() => null) : typing;
     if (!carets.length || JSON.stringify(carets.at(-1)![1]) !== JSON.stringify(caret)) carets.push([clock.frame, caret]);
   }
   await clock.tick(waiting);

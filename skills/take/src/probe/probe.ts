@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { showsNoCursor, type Take } from '../take/format.ts';
+import { onPage, showsNoCursor, type Take, type Target } from '../take/format.ts';
 import { openTake, untilReady } from '../drivers/web/browser.ts';
 import { rehearsePage, type Rehearsal } from './rehearsal-clock.ts';
 import { perform, performSetup } from '../drivers/web/driver.ts';
@@ -11,7 +11,7 @@ import { cursorReader, type Cursor } from '../drivers/web/cursor.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import { matches } from '../drivers/web/targets.ts';
 import { startPoint } from '../drivers/web/pacing.ts';
-import { isolate } from '../drivers/web/focus.ts';
+import { isolate, type Framing } from '../drivers/web/focus.ts';
 import { withHelpers } from '../drivers/web/page-function.ts';
 import { rootsIn } from '../drivers/web/roots.ts';
 import { hideCaret } from '../drivers/web/caret.ts';
@@ -33,6 +33,7 @@ export interface ProbeShot {
   waitedFor?: Box;
   error?: string;
   note?: string;
+  around?: string;
   phone?: PhoneStill;
 }
 
@@ -64,10 +65,16 @@ const REHEARSAL_SPEED = 2;
 const REHEARSAL_QUIET_MS = 3000;
 
 const REHEARSAL_HOLD_MS = 500;
+const SETTLE_AFTER_GROWTH_MS = 600;
 
 export function rehearsal(take: Take): Take {
   const steps = take.steps.map((s, i) => (s.do === 'hold' && i === 0 && s.ms > REHEARSAL_HOLD_MS ? { ...s, ms: REHEARSAL_HOLD_MS } : s));
   return { ...take, steps };
+}
+
+async function standsAt(page: Page, target: Target): Promise<Box | undefined> {
+  const { loc, total } = await matches(page, target);
+  return total === 1 ? ((await loc.boundingBox()) ?? undefined) : undefined;
 }
 
 export async function probe(take: Take, out: string, { headed = false, speed = REHEARSAL_SPEED } = {}): Promise<ProbeResult> {
@@ -97,11 +104,13 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     fs.writeFileSync(path.join(out, file), await photograph(page, { type: 'png' }));
     fs.writeFileSync(path.join(out, outline), await pageOutline(page));
     stood.push({ frame: Math.max(0, clock.frame - 1), picture: file });
-    shots.push({ step, label, at: +(clock.frame / clock.fps).toFixed(2), file, outline, pointer, cursor: await cursorAt(pointer), ...extra });
+    const around = focus && { around: await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) };
+    shots.push({ step, label, at: +(clock.frame / clock.fps).toFixed(2), file, outline, pointer, cursor: await cursorAt(pointer), ...around, ...extra });
   };
   let error: string | undefined;
   let script: Script | undefined;
-  let focus: Box | undefined;
+  let focus: Framing | undefined;
+  let filmed = take;
   let notes: string[] = [];
   let events: EventLog | undefined;
   const phone = take.target.device === 'phone';
@@ -116,19 +125,23 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     }
     const look = take.target.focus && !error ? focusLook(take.theme, take.resolution) : undefined;
     if (look) try {
-      focus = await isolate(page, take.target.focus!, take.target.viewport, look);
+      focus = await isolate(page, take.target.focus!, take.target.viewport, look, async ([width, height]) => {
+        await page.setViewportSize({ width, height });
+        await timing.pause(SETTLE_AFTER_GROWTH_MS);
+      });
+      filmed = onPage(take, focus.viewport);
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;
       error = e.message;
     }
     await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     const early = noteErrors(page, 0);
-    let pointer: [number, number] = startPoint(take.target.viewport, focus);
+    let pointer: [number, number] = startPoint(filmed.target.viewport, focus?.region);
     if (!phone) await page.mouse.move(...pointer);
     await shoot(0, 'First screen', pointer, error ? { error } : {});
     if (!error) try {
       let beyond = 0;
-      const log = await perform(page, rehearsal(take), clock, {
+      const log = await perform(page, rehearsal(filmed), clock, {
         unfilmed: timing.clock(),
         ...(focus ? { focus } : {}),
         watch: phone,
@@ -142,12 +155,10 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
           if (last) await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
           if (last) beyond = Math.max(0, clock.frame - from - room);
           const s = take.steps[log.index];
-          let target: Box | undefined;
-          if ('target' in s && s.target && !Array.isArray(s.target)) {
-            const { loc, total } = await matches(page, s.target);
-            if (total === 1) target = (await loc.boundingBox()) ?? undefined;
-          }
-          await shoot(log.index + 1, describeStep(s), p, { target, waitedFor: log.waitedFor, ...(log.note ? { note: log.note } : {}) });
+          const target = 'target' in s && s.target && !Array.isArray(s.target) ? await standsAt(page, s.target) : undefined;
+          const awaited = s.do !== 'wait' ? s.waitFor : s.film === false ? undefined : s.for;
+          const waitedFor = awaited && 'visible' in awaited ? await standsAt(page, awaited.visible) : undefined;
+          await shoot(log.index + 1, describeStep(s), p, { target, waitedFor, ...(log.note ? { note: log.note } : {}) });
         },
       });
       const loopFrames = take.loop === 'none' ? 0 : loadTheme(take.theme).theme.loop.frames;
@@ -162,7 +173,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     await browser.close();
   }
   if (events && phone) await drawPhones({ take, log: events, dir: out, stood }, shots);
-  const result: ProbeResult = { ok: !error, title: take.title, viewport: take.target.viewport, shots, ...(notes.length ? { notes } : {}), error, ...(focus ? { focus } : {}), ...(script ? { script } : {}), ...(phone ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
+  const result: ProbeResult = { ok: !error, title: take.title, viewport: filmed.target.viewport, shots, ...(notes.length ? { notes } : {}), error, ...(focus ? { focus: focus.region } : {}), ...(script ? { script } : {}), ...(phone ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
   fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify(result, null, 1));
   return result;
 }

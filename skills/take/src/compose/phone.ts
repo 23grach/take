@@ -73,8 +73,7 @@ export function phoneLayout(theme: Theme, phone: PhoneTheme, page: [number, numb
   };
 }
 
-export function plainPhoneLayout(stage: Stage): PhoneLayout {
-  const [width, height] = PHONE.screen;
+export function plainPhoneLayout(stage: Stage, [width, height]: [number, number]): PhoneLayout {
   const [left, top] = [onGrid(stage, (stage.size[0] - width) / 2), onGrid(stage, (stage.size[1] - height) / 2)];
   return {
     left, top, width, height,

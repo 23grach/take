@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Page } from 'playwright';
+import { launch } from '../src/drivers/web/browser.ts';
+import type { Clock } from '../src/drivers/web/clock.ts';
+import { rehearsePage } from '../src/probe/rehearsal-clock.ts';
+
+type Watched = { shown: Record<string, number[]>; scrollEnds: number };
+
+async function filmed(speed: number, site: http.Server, use: (page: Page, clock: Clock) => Promise<void>) {
+  await new Promise<void>((done) => site.listen(0, done));
+  const { browser, context } = await launch({ viewport: { width: 600, height: 300 } });
+  try {
+    const page = await context.newPage();
+    const rehearsal = await rehearsePage(page, speed);
+    await page.goto(`http://localhost:${(site.address() as AddressInfo).port}/`);
+    await use(page, rehearsal.clock());
+  } finally {
+    await browser.close();
+    site.closeAllConnections();
+    site.close();
+  }
+}
+
+const SCROLLS = `<!doctype html><style>html { scroll-behavior: smooth } body { margin: 0; height: 4000px } #row { display: flex; overflow: auto; width: 300px; scroll-snap-type: x mandatory } #row div { flex: none; width: 300px; height: 100px; scroll-snap-align: start } #far { position: absolute; top: 1000px }</style>
+  <a href="#far">Pricing</a><div id="row"><div>1</div><div>2</div><div>3</div></div><h2 id="far">Pricing</h2><script>scrollEnds = 0; addEventListener('scrollend', () => scrollEnds++, true)</script>`;
+
+test('smooth scrolling takes as long as in Chrome and follows its curve, however slowly the page is filmed', async () => {
+  const site = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(SCROLLS));
+  await filmed(5, site, async (page, clock) => {
+    const at = () => page.evaluate(() => [scrollX, scrollY, document.getElementById('row')!.scrollLeft].map(Math.round));
+    const frames = async (what: string, act: () => void) => {
+      await page.evaluate(() => (Object.assign(window, { scrollEnds: 0 })));
+      await page.evaluate(act);
+      const seen: number[][] = [];
+      for (let f = 0; f < 45; f++) {
+        seen.push(await at());
+        await clock.tick();
+      }
+      assert.equal(await page.evaluate(() => (window as unknown as Watched).scrollEnds), 1, `${what}: the page hears once that the scroll has ended`);
+      return seen;
+    };
+    const near = (what: string, seen: number[], want: Record<number, number>) => {
+      for (const [f, y] of Object.entries(want)) assert.ok(Math.abs(seen[Number(f)] - y) <= 25, `${what}, frame ${f}: ${seen[Number(f)]} instead of ${y}`);
+    };
+    const down = { 1: 0, 5: 53, 9: 419, 13: 732, 21: 940, 33: 1000 };
+    const travels = async (what: string, act: () => void, axis: 1 | 2, want: Record<number, number>, from = 0) => {
+      const seen = await frames(what, act);
+      near(what, seen.map((at) => Math.abs(at[axis] - from)), want);
+    };
+    await travels('a link in the page', () => document.querySelector('a')!.click(), 1, down);
+    assert.equal(await page.evaluate(() => location.hash), '#far');
+    await travels('back to the top', () => { document.documentElement.scrollTop = 0; }, 1, down, 1000);
+    await travels('scrollTo with the style on the page', () => window.scrollTo(0, 1000), 1, down);
+    await travels('an instant one', () => window.scrollTo({ top: 0, behavior: 'instant' }), 1, { 0: 0, 1: 0 });
+    await travels('a carousel', () => document.getElementById('row')!.scrollBy({ left: 260, behavior: 'smooth' }), 2, { 1: 0, 6: 165, 10: 263, 19: 300 });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('row')!).scrollSnapType), 'x mandatory');
+    await page.evaluate(() => document.getElementById('row')!.scrollBy({ left: 260, behavior: 'smooth' }));
+    for (let f = 0; f < 4; f++) await clock.tick();
+    await page.evaluate(() => document.getElementById('row')!.scrollTo({ left: 0, behavior: 'instant' }));
+    for (let f = 0; f < 30; f++) await clock.tick();
+    assert.equal((await at())[2], 0, 'another scroll takes over');
+  });
+});
+
+const WORDS = 8;
+const GAP = 100;
+
+function wordByWord(): http.Server {
+  const every = (send: (i: number) => void, end: () => void) => {
+    let i = 0;
+    const timer = setInterval(() => {
+      if (i < WORDS) return send(i++);
+      clearInterval(timer);
+      end();
+    }, GAP);
+  };
+  const site = http.createServer((req, res) => {
+    if (req.url === '/') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><p>Ask anything</p>');
+    const events = req.url === '/events';
+    res.writeHead(200, { 'content-type': events ? 'text/event-stream' : 'text/plain' });
+    every((i) => res.write(events ? `data: ${i}\n\n` : `${i} `), () => res.end());
+  });
+  site.on('upgrade', (req, socket) => {
+    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    every((i) => socket.write(Buffer.from([0x81, 1, 0x30 + i])), () => socket.end(Buffer.from([0x88, 0])));
+  });
+  return site;
+}
+
+test('an answer that comes word by word is shown at the speed it came, not at the speed of filming', async () => {
+  await filmed(0.4, wordByWord(), async (page, clock) => {
+    await page.evaluate(() => {
+      const shown: Record<string, number[]> = { reader: [], piped: [], events: [], socket: [], whole: [] };
+      Object.assign(window, { shown });
+      const add = (to: string) => shown[to].push(performance.now());
+      void fetch('/words').then(async ({ body }) => {
+        const reader = body!.getReader();
+        while (!(await reader.read()).done) add('reader');
+      });
+      void fetch('/words').then(async ({ body }) => {
+        const text = body!.pipeThrough(new TextDecoderStream()).getReader();
+        while (!(await text.read()).done) add('piped');
+      });
+      void fetch('/words').then(async (res) => shown.whole.push(res.body ? (await res.text()).length : 0));
+      const events = new EventSource('/events');
+      events.onmessage = () => add('events');
+      events.onerror = () => events.close();
+      const socket = new WebSocket(location.origin.replace('http', 'ws'));
+      const heard = () => add('socket');
+      socket.addEventListener('message', heard);
+      socket.addEventListener('close', () => socket.removeEventListener('message', heard));
+    });
+    for (let f = 0; f < 80; f++) await clock.tick();
+    const { whole, ...streams } = await page.evaluate(() => (window as unknown as Watched).shown);
+    assert.deepEqual(whole, [WORDS * 2], 'an answer read whole is left alone');
+    for (const [how, times] of Object.entries(streams)) {
+      assert.equal(times.length, WORDS, how);
+      const took = times.at(-1)! - times[0];
+      assert.ok(Math.abs(took - (WORDS - 1) * GAP) <= 60, `${how}: ${WORDS} words came over ${took} ms instead of ${(WORDS - 1) * GAP}`);
+    }
+  });
+});

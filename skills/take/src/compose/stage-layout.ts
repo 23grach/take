@@ -3,7 +3,7 @@ import type { EventLog } from '../drivers/web/events.ts';
 import type { Frame } from '../take/format.ts';
 import type { GlassLook } from './glass.ts';
 import { phoneLayout, plainPhoneLayout, type PhoneLayout, type PhoneTheme } from './phone.ts';
-import { PHONE, PLAIN_PHONE_SCALE } from '../take/phone-geometry.ts';
+import { PLAIN_PHONE_SCALE } from '../take/phone-geometry.ts';
 import { scaleOf, wholeInside, type Stage } from './video-size.ts';
 import { focusLayout, layout, windowProblem, type Layout, type Theme } from './stage.ts';
 import { focusLook, phoneLook } from './themes.ts';
@@ -36,9 +36,9 @@ export function stageOf(log: Filmed, theme: Theme, themeName: string): StageLayo
     const { phone, glass, dir: phoneDir, frame } = phoneLook(themeName);
     if (frame !== log.frame) throw new Error(`this capture was recorded for the ${log.frame === 'plain' ? 'plain' : 'Safari'} phone look; record it again with the "${themeName}" theme`);
     if (frame === 'plain') {
-      const [width, height] = PHONE.screen;
-      const stage = wholeInside({ size: PHONE.screen, output: [width * PLAIN_PHONE_SCALE, height * PLAIN_PHONE_SCALE] }, log.resolution);
-      return { ...stage, scale: scaleOf(stage), phone, glass, phoneDir, frame, box: plainPhoneLayout(stage) };
+      const [width, height] = log.viewport;
+      const stage = wholeInside({ size: log.viewport, output: [width * PLAIN_PHONE_SCALE, height * PLAIN_PHONE_SCALE] }, log.resolution);
+      return { ...stage, scale: scaleOf(stage), phone, glass, phoneDir, frame, box: plainPhoneLayout(stage, log.viewport) };
     }
     const { size, output } = theme.stage;
     return { size, output, scale: scaleOf(theme.stage), phone, glass, phoneDir, frame, box: phoneLayout(theme, phone, log.viewport) };

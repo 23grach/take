@@ -1,6 +1,6 @@
 import { closest } from './closest.ts';
 import { Checks, isObj, show, type Obj } from './checks.ts';
-import { phonePage } from './phone-geometry.ts';
+import { phonePage, plainPhonePage } from './phone-geometry.ts';
 import { keyProblem, phoneKeyProblem } from './keys.ts';
 
 const TAKE_VERSION = 0;
@@ -51,6 +51,8 @@ export type Frame = 'safari' | 'plain';
 
 const APPEARANCES = ['light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];
+
+export const onPage = (take: Take, viewport: [number, number]): Take => ({ ...take, target: { ...take.target, viewport } });
 
 export type Room = [top: number, right: number, bottom: number, left: number];
 
@@ -237,7 +239,7 @@ function checkTarget(c: Checks, t: unknown): WebTarget | undefined {
     c.fail('target.device', `must be ${DEVICES.map((d) => `"${d}"`).join(' or ')}, got ${show(device)}${near ? ` (did you mean "${near}"?)` : ''}`);
   }
   const phone = device === 'phone';
-  if (phone && 'viewport' in t) c.fail('target.viewport', `a phone's page size comes from the look (${phonePage().join('×')} below Safari's status band, ${phonePage(false).join('×')} in the plain look); leave "viewport" out`);
+  if (phone && 'viewport' in t) c.fail('target.viewport', `a phone's page size comes from the look (${phonePage().join('×')} below Safari's status band, ${plainPhonePage().join('×')} or the video's shape in the plain look); leave "viewport" out`);
   if (t.kind !== 'web') c.fail('target.kind', `must be "web", got ${show(t.kind)}`);
   const url = c.text(t, 'url', 'target');
   if (url && !/^https?:\/\//.test(url)) c.fail('target.url', `must start with http:// or https://, got ${show(url)}`);
@@ -287,8 +289,6 @@ function checkStepRules(c: Checks, web: WebTarget | undefined, setup: Step[], st
         if (noKey) c.fail(`${name}[${i}].key`, noKey);
         if (s.do === 'appearance' && name === 'steps') c.fail(`${name}[${i}].do`, 'switching light and dark mid-video works on desktop only for now; on a phone, set target.appearance for the whole video');
       });
-  if (web?.focus)
-    steps.forEach((s, i) => s.do === 'scroll' && c.fail(`steps[${i}].do`, 'a component video keeps the camera still on the component, and scrolling would move it out of the picture; leave the scroll out (Take scrolls the component into view before filming)'));
   setup.forEach((s, i) => s.do === 'appearance' && c.fail(`setup[${i}].do`, 'setup isn\'t filmed, so a switch there only changes how the video starts: set target.appearance instead'));
 
   const marks = steps.map((s) => s.mark).filter((m): m is string => !!m);

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
 import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
 import { probe } from '../src/probe/probe.ts';
+import { run } from '../src/run.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { mediaTool } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
@@ -68,9 +69,7 @@ test('target.focus takes one element and the room around it', () => {
   assert.equal(room(-5), undefined);
 });
 
-test('a component video can\'t scroll, and is desktop only', () => {
-  const scroll = validateTake(base({}, [{ do: 'scroll', by: [0, 300] }]));
-  assert.ok(!scroll.ok && scroll.errors.some((e) => e.startsWith('steps[0].do') && /camera still/.test(e)));
+test('a component video is desktop only and names its element', () => {
   const phone = validateTake(base({ device: 'phone' }));
   assert.ok(!phone.ok && phone.errors.some((e) => e.startsWith('target.focus')));
   const empty = validateTake(base({ focus: {} }));
@@ -88,20 +87,21 @@ test('a click can repeat quickly up to 20 times', () => {
 
 test('the framed area is 16:9, centred on the element with the same room on opposite sides', () => {
   const size: [number, number] = [1920, 1080];
-  const r = focusRegion({ x: 700, y: 400, width: 20, height: 20 }, [100, 50, 20, 50], [1440, 900], size, 5);
+  const r = focusRegion({ x: 700, y: 400, width: 20, height: 20 }, [100, 50, 20, 50], size, 5);
   assert.ok(Math.abs(r.width / r.height - 16 / 9) < 0.01);
   assert.ok(Math.abs(r.x + r.width / 2 - 710) < 0.01 && Math.abs(r.y + r.height / 2 - 410) < 0.01, 'centred on the element');
   assert.ok(r.y <= 300 && r.y + r.height >= 520, 'the largest of top and bottom room on both sides');
-  const tiny = focusRegion({ x: 700, y: 400, width: 10, height: 10 }, [0, 0, 0, 0], [1440, 900], size, 5);
+  const tiny = focusRegion({ x: 700, y: 400, width: 10, height: 10 }, [0, 0, 0, 0], size, 5);
   assert.equal(tiny.width, 384);
-  const huge = focusRegion({ x: 0, y: 0, width: 1400, height: 880 }, [48, 48, 48, 48], [1440, 900], size, 5);
-  assert.ok(huge.width <= 1440 && huge.height <= 900);
-  const corner = focusRegion({ x: 1420, y: 880, width: 20, height: 20 }, [48, 48, 48, 48], [1440, 900], size, 5);
+  const tall = focusRegion({ x: 500, y: 25, width: 400, height: 850 }, [48, 48, 48, 48], size, 5);
+  assert.equal(tall.height, 946);
+  assert.equal(tall.y, -23, 'a part nearly as tall as the page keeps its room above and below');
+  const corner = focusRegion({ x: 1420, y: 880, width: 20, height: 20 }, [48, 48, 48, 48], size, 5);
   assert.deepEqual(clipToViewport(corner, [1440, 900]), { x: corner.x, y: corner.y, width: 1440 - corner.x, height: 900 - corner.y });
 });
 
 function pixels(file: string, w = 192, h = 108): Buffer {
-  return execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-vf', `scale=${w}:${h},format=rgb24`, '-f', 'rawvideo', '-']);
+  return execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h},format=rgb24`, '-f', 'rawvideo', '-']);
 }
 const reds = (px: Buffer) => {
   let n = 0;
@@ -136,7 +136,7 @@ test('studio films only the component on white, enlarged to 1920×1080, with wha
 const MENU = `<!doctype html><meta charset="utf-8"><style>
   #menu { position: absolute; left: 20px; top: 60px; margin: 0; }
   #reveal { opacity: 0; }
-  #tall { height: 1500px; width: 300px; }
+  #tall { height: 1500px; width: 300px; background: #36c; }
 </style>
 <button id="open">Options</button>
 <div id="menu" role="menu" hidden><div role="menuitem">Duplicate</div></div>
@@ -171,13 +171,93 @@ test('a menu that waits hidden in the page shows when the component opens it, th
   }
 });
 
-test('a component larger than the page, or a step that leaves its page, stops the rehearsal and says what to do', async () => {
+test('the page grows for a component larger than it, and a step that leaves the page stops the rehearsal', async () => {
   const site = await servePage(MENU);
   try {
     const tall = await rehearse(site, 'tall', { css: '#tall' }, [{ do: 'hold', ms: 100 }]);
-    assert.match(tall.error ?? '', /is 300×1500, larger than the 1440×900 page.*set target\.viewport to \[1440, 1596\]/);
+    assert.ok(tall.ok, tall.error);
+    assert.deepEqual(tall.viewport, [1440, 1596]);
+    assert.ok(tall.focus!.height >= 1596 && tall.focus!.y <= 0, 'the whole component and its room are in the picture');
+    const file = path.join(tmp, 'grown.json');
+    fs.writeFileSync(file, JSON.stringify(base({ url: site.url, focus: { on: { css: '#tall' } } })));
+    const lines: string[] = [];
+    const { video, error } = await run(file, { log: (line) => lines.push(line) });
+    assert.ok(video, error);
+    assert.deepEqual(lines.filter((line) => line.startsWith('⚠')), []);
+    const seen = pixels(video);
+    const blue = [...seen.keys()].filter((i) => i % 3 === 2 && seen[i] > 150 && seen[i - 2] < 120).map((i) => [((i - 2) / 3) % 192, Math.floor(i / 3 / 192)]);
+    const spread = (axis: 0 | 1) => Math.max(...blue.map((at) => at[axis])) - Math.min(...blue.map((at) => at[axis])) + 1;
+    assert.ok(Math.abs(spread(1) - 101) <= 2 && Math.abs(spread(0) - 20) <= 2, `the whole component in its own shape: ${spread(0)}×${spread(1)} of 192×108`);
     const left = await rehearse(site, 'left', { css: '#card' }, [{ do: 'click', target: { role: 'link', name: 'More' } }, { do: 'hold', ms: 500 }]);
     assert.match(left.error ?? '', /^step [12]: this step opened another page \(.*\/next\)/);
+  } finally {
+    await site.close();
+  }
+});
+
+const PARTS = `<!doctype html><meta charset="utf-8"><style>
+  * { box-sizing: border-box; } html, body { height: 100%; margin: 0; }
+  #high { height: 100%; width: 60px; background: #36c; }
+  #list { width: 200px; height: 120px; overflow: auto; } #list p { margin: 0; height: 40px; }
+  #wide { width: 1700px; height: 80px; border: 6px solid #c33; }
+</style>
+<div id="high"></div>
+<button id="ask" onclick="sure.showModal()">Ask</button>
+<dialog id="sure"><p style="width: 500px">Delete this board?</p></dialog>
+<div id="list" role="log">${'<p>Line</p>'.repeat(9)}</div>
+<div id="wide"></div>
+<iframe src="/part" width="300" height="100"></iframe>
+<shadow-card></shadow-card>
+<script>
+  customElements.define('shadow-card', class extends HTMLElement {
+    connectedCallback() {
+      this.attachShadow({ mode: 'open' }).innerHTML = '<p>Not filmed</p><button style="background: red; border: 0; width: 200px; height: 90px">Inside</button>';
+    }
+  });
+</script>`;
+
+test('a component is filmed from inside a web component, one inside an embedded page says which page to film, and a list in a component scrolls', async () => {
+  const site = await servePage((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/part' ? '<button>Embedded</button>' : PARTS));
+  try {
+    const [shadow, embedded, list, page] = await Promise.all([
+      rehearse(site, 'shadow', { role: 'button', name: 'Inside' }, [{ do: 'hold', ms: 100 }]),
+      rehearse(site, 'embedded', { role: 'button', name: 'Embedded' }, [{ do: 'hold', ms: 100 }]),
+      rehearse(site, 'list', { role: 'log' }, [{ do: 'scroll', by: [0, 100] }]),
+      rehearse(site, 'page', { role: 'button', name: 'Ask' }, [{ do: 'scroll', by: [0, 100] }]),
+    ]);
+    assert.ok(shadow.ok, shadow.error);
+    const shown = pixels(path.join(tmp, 'shadow', shadow.shots[0].file), 720, 450);
+    const red = reds(shown);
+    assert.ok(red > 3700 && red < 4700, `the button is drawn (${red} red pixels)`);
+    assert.match(embedded.error ?? '', /inside a page embedded in this one: film that page itself, set target\.url to http:.*\/part/);
+    assert.ok(list.ok, list.error);
+    assert.equal(list.shots[1].note, undefined);
+    assert.match(page.shots[1].note ?? '', /^nothing scrolled: a component video keeps the page still/);
+  } finally {
+    await site.close();
+  }
+});
+
+test('a component stands in the middle of the page whatever the page around it, and what opens outside the picture is noted with the room it needs', async () => {
+  const site = await servePage(PARTS);
+  try {
+    const [high, wide, ask] = await Promise.all([
+      rehearse(site, 'high', { css: '#high' }, [{ do: 'hold', ms: 100 }]),
+      rehearse(site, 'wide', { css: '#wide' }, [{ do: 'hold', ms: 100 }]),
+      rehearse(site, 'ask', { role: 'button', name: 'Ask' }, [{ do: 'click', target: { role: 'button', name: 'Ask' } }, { do: 'hold', ms: 300 }]),
+    ]);
+    assert.equal(high.focus!.height, 996, 'a part as tall as the page keeps its height');
+    assert.equal(Math.round(high.focus!.x + high.focus!.width / 2), 720);
+    assert.deepEqual(wide.viewport, [1796, 900]);
+    assert.ok(wide.focus!.width >= 1796);
+    const note = /set target\.focus\.room to \[(.*)\]/.exec(ask.notes?.join() ?? '');
+    assert.ok(note, `the dialog is wider than the picture: ${JSON.stringify(ask.notes)}`);
+    const [, right, , left] = note[1].split(', ').map(Number);
+    const roomier = await probe(validTake(base({ url: site.url, focus: { on: { role: 'button', name: 'Ask' }, room: note[1].split(', ').map(Number) } }, [{ do: 'click', target: { role: 'button', name: 'Ask' } }, { do: 'hold', ms: 300 }])), path.join(tmp, 'roomier'));
+    assert.ok(right > 200 && left > 200);
+    const { warnings } = await record(validTake(base({ url: site.url, scale: 1, focus: { on: { role: 'button', name: 'Ask' } } }, [{ do: 'click', target: { role: 'button', name: 'Ask' } }, { do: 'hold', ms: 100 }])), { out: path.join(tmp, 'cut') });
+    assert.deepEqual(warnings, ask.notes, 'the recording says it too');
+    assert.equal(roomier.notes, undefined, 'the room it names is enough');
   } finally {
     await site.close();
   }

@@ -56,7 +56,7 @@ export function storyboardHtml(result: ProbeResult, dir: string, themeName: stri
       ? touched && !result.noCursor ? `<div class="finger" style="left:${x}px;top:${y}px"></div>` : ''
       : c && !result.noCursor ? `<img class="cursor" src="${escapeHtml(c.src)}" style="left:${x}px;top:${y}px;${c.size ? `width:${c.size[0]}px;height:${c.size[1]}px;` : ''}transform:scale(${k}) translate(${-c.hotspot[0]}px,${-c.hotspot[1]}px)">` : '';
     return `<figure class="${s.error ? 'failed' : ''}">
-      <div class="shot"><img src="${s.phone ? data(path.join(dir, s.phone.file), 'image/jpeg') : data(path.join(dir, s.file), 'image/png')}">${s.target ? box(s, s.target, 'target') : ''}${s.waitedFor ? box(s, s.waitedFor, 'waited') : ''}${cursor}</div>
+      <div class="shot"${s.around ? ` style="background:${s.around}"` : ''}><img src="${s.phone ? data(path.join(dir, s.phone.file), 'image/jpeg') : data(path.join(dir, s.file), 'image/png')}">${s.target ? box(s, s.target, 'target') : ''}${s.waitedFor ? box(s, s.waitedFor, 'waited') : ''}${cursor}</div>
       <figcaption><b>${s.step === 0 ? 'Start' : s.step}</b><span>${escapeHtml(s.label)}${s.error ? `<em>${escapeHtml(s.error)}</em>` : ''}</span><i>${s.at.toFixed(1)} s</i></figcaption>
     </figure>`;
   });

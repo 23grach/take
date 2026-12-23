@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { frameAt, pointIn } from './embedded-frames.ts';
 import { elementAt, withHelpers } from './page-function.ts';
 
 const CURSOR_KEYWORDS = [
@@ -66,7 +67,8 @@ export function cursorReader(page: Page) {
   }
 
   return async function cursorAt(point: [number, number]): Promise<Cursor> {
-    const { css, field } = await page.evaluate(rawAt, point);
+    const within = await frameAt(page, point);
+    const { css, field } = await within.frame.evaluate(rawAt, pointIn(within, point));
     const parsed = parseCursor(css);
     const fallback: CursorKeyword = parsed.keyword === 'auto' ? (field ? 'text' : 'default') : keyword(parsed.keyword);
     for (const img of parsed.images) {

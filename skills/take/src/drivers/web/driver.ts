@@ -5,8 +5,8 @@ import { pageSession } from './capture.ts';
 import type { Clock } from './clock.ts';
 import { caretReader } from './caret.ts';
 import { cursorReader } from './cursor.ts';
-import { addNote, CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
-import { stopIfLeft } from './focus.ts';
+import { addNote, CAPTURE_FORMAT, type EventLog, type StepLog } from './events.ts';
+import { cutOff, stopIfLeft, type Framing } from './focus.ts';
 import { fillSkipped } from './geometry.ts';
 import { besideTheField, coversThePage, shownBefore } from './native-windows.ts';
 import { afterError, brokenPage, noteErrors, watchOf } from './page-watch.ts';
@@ -25,7 +25,7 @@ interface PerformOptions {
   onFrame?: (log: EventLog) => void;
   watch?: boolean;
   unfilmed?: Clock;
-  focus?: Box;
+  focus?: Framing;
   filmed?: boolean;
 }
 
@@ -41,7 +41,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
 }
 
 function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, frame: WindowTrack | undefined, { onFrame, watch = true, unfilmed, focus }: PerformOptions): PerformState {
-  const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true });
+  const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true, height: take.target.viewport[1] });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
     take,
@@ -51,7 +51,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     phone,
     window: frame,
     viewport: take.target.viewport,
-    pointer: startPoint(take.target.viewport, focus),
+    pointer: startPoint(take.target.viewport, focus?.region),
     touching: false,
     current: 0,
     path: [],
@@ -92,7 +92,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     ...(frame ? { edges: frame.edges, history: frame.history } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
-    ...(focus ? { focus } : {}),
+    ...(focus ? { focus: focus.region } : {}),
   };
   return { ...s, eventLog };
 }
@@ -161,6 +161,7 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
   if (!s.phone) await page.mouse.move(...s.pointer);
 
   let early = false;
+  let cut: string | undefined;
   for (const [i, step] of take.steps.entries()) {
     s.current = i;
     s.eventsBefore = s.events.length;
@@ -192,6 +193,11 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
     await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, length - (clock.frame - log.start)) : 0, () => tick(s));
     if (length !== undefined) while (clock.frame - log.start < length) await tick(s);
     else if (gapEnd !== undefined) while (clock.frame < gapEnd) await tick(s);
+    if (options.focus) {
+      const now = await cutOff(page, options.focus, take.target.focus!.room);
+      if (now && now !== cut) watch.notes.push(`step ${i + 1}: ${now}`);
+      cut = now;
+    }
   }
   const broken = await brokenPage(page);
   if (broken) throw new TakeError(take.steps.length - 1, broken);

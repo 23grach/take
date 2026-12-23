@@ -4,7 +4,8 @@ import { PACING } from './pacing.ts';
 import { elementAt, holds, parentOf, withHelpers } from './page-function.ts';
 import { wait, type PerformState } from './perform-state.ts';
 import { onScreen, scroll } from './scroll.ts';
-import { roomToScroll, takesScroll, windowOwner, type Place } from './scroller.ts';
+import { roomToScroll, takesScroll, windowOwner } from './scroll-owner.ts';
+import type { Place } from './scroller.ts';
 
 interface Ask {
   shift: Point;

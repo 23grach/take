@@ -193,7 +193,7 @@ test('Safari\'s back button keeps its state for the moment one page gives way to
     if (currentIndex === null) throw new Error('Not attached to an active page');
     return { currentIndex };
   };
-  const phone = phoneTrack({ send } as unknown as CDPSession, { safari: true, keys: true });
+  const phone = phoneTrack({ send } as unknown as CDPSession, { safari: true, keys: true, height: PHONE.innerHeight.open });
   for (let frame = 0; answers.length; frame++) await followHistory(phone, frame);
   assert.deepEqual(phone.backs, [[2, true], [6, false], [8, true]]);
 });

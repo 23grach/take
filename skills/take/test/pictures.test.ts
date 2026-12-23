@@ -69,6 +69,21 @@ test('animated pictures play at their own speed: images, backgrounds, pictures w
   }
 });
 
+test('a GIF that can\'t be read is named, and one invisible pixel is not', async () => {
+  const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const site = await servePage((req, res) => {
+    if (req.url?.endsWith('.gif')) return void res.writeHead(200, { 'content-type': 'image/gif' }).end(req.url === '/pixel.gif' ? pixel : gif.subarray(0, gif.length - 60));
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><img src="/pixel.gif"><img src="/broken.gif">');
+  });
+  try {
+    const { warnings } = await record(validTake({ version: 0, title: 'Broken', target: { kind: 'web', url: site.url, viewport: [640, 400], scale: 1 }, steps: [{ do: 'hold', ms: 100 }], loop: 'none', cursor: false }), { mode: 'studio', out: path.join(tmp, 'broken') });
+    assert.equal(warnings.length, 1, warnings.join());
+    assert.match(warnings[0], /can't read an animated picture \(http.*broken\.gif\)/);
+  } finally {
+    await site.close();
+  }
+});
+
 test('a GIF starts again on a new page, and one the site refuses to let Take step through is named', async () => {
   const site = await servePage((req, res) => {
     if (req.url === '/colors.gif') return void res.writeHead(200, { 'content-type': 'image/gif' }).end(gif);
@@ -78,6 +93,7 @@ test('a GIF starts again on a new page, and one the site refuses to let Take ste
   try {
     const out = path.join(tmp, 'again');
     const { capture, events, warnings } = await record(validTake({ version: 0, title: 'Again', target: { kind: 'web', url: site.url, viewport: [640, 400], scale: 1 }, steps: [{ do: 'click', target: { role: 'link', name: 'Next' } }, { do: 'hold', ms: 1000 }], loop: 'none', cursor: false }), { mode: 'studio', out });
+    assert.equal(warnings.length, 1, 'the GIF of the page before is not missed on the next one');
     const opened = events.urls!.at(-1)![0];
     const colors = capture.frames.slice(opened).map((file) => colorsOf(path.join(out, file)).image);
     assert.deepEqual(colors.slice(1, HELD_FRAMES), Array(HELD_FRAMES - 1).fill(0), colors.join(''));

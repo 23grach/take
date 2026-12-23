@@ -1,31 +1,27 @@
-import type { BrowserContext, Frame, Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
+import { frameInFocus } from './embedded-frames.ts';
 import type { KeyboardField } from './events.ts';
-import type { Point, Span } from './geometry.ts';
+import type { Span } from './geometry.ts';
+import { focusedElement, withHelpers } from './page-function.ts';
 
-export type RaisedWindow = Window & { __takeRaised?: Element | null; __takeClipped?: boolean; __takeTurn?: number };
+export type RaisedWindow = Window & { __takeRaised?: Element | null; __takeTurn?: number };
 
 const SAFARI_RING = '3px solid rgb(0 136 255 / 0.5)';
 
 export async function focusLikeSafari(context: BrowserContext): Promise<void> {
-  await context.addInitScript(safariFocus, SAFARI_RING);
+  await context.addInitScript(withHelpers(safariFocus, focusedElement), SAFARI_RING);
 }
 
 function safariFocus(ring: string) {
   const w = window as RaisedWindow;
   const { port1, port2 } = new MessageChannel();
   const sheet = new CSSStyleSheet();
-  const seen = new IntersectionObserver((changes) => (w.__takeClipped = !changes.at(-1)!.isIntersecting), { rootMargin: '9999px' });
   let tapped = false;
   let leaving: symbol | null = null;
   w.__takeRaised = null;
   port1.onmessage = () => (tapped = false);
-  const focused = () => {
-    let el = document.activeElement;
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-    return el;
-  };
   const drawRing = () => {
-    const el = focused();
+    const el = focusedElement();
     if (!el) return;
     const root = el.getRootNode() as Document | ShadowRoot;
     if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets.push(sheet);
@@ -42,7 +38,7 @@ function safariFocus(ring: string) {
       if (!e.isTrusted) return;
       tapped = true;
       port2.postMessage(null);
-      const el = focused();
+      const el = focusedElement();
       if (type === 'click' && el && e.composedPath().includes(el)) w.__takeRaised = el;
     }, true);
   addEventListener('focusout', (e) => {
@@ -55,11 +51,8 @@ function safariFocus(ring: string) {
     }));
   }, true);
   addEventListener('focusin', () => {
-    w.__takeRaised = tapped || leaving || w.__takeRaised?.matches(':read-write') ? focused() : null;
-    w.__takeClipped = false;
+    w.__takeRaised = tapped || leaving || w.__takeRaised?.matches(':read-write') ? focusedElement() : null;
     w.__takeTurn = (w.__takeTurn ?? 0) + 1;
-    seen.disconnect();
-    if (w.__takeRaised) seen.observe(w.__takeRaised);
     drawRing();
     requestAnimationFrame(drawRing);
   }, true);
@@ -75,8 +68,7 @@ export interface FocusedField {
 }
 
 function focusedField(): FocusedField | null {
-  let el = document.activeElement as HTMLElement | null;
-  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
+  const el = focusedElement() as HTMLElement | null;
   if (!el) return null;
   const notText = ['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'];
   const takesText = (e: Element) =>
@@ -148,33 +140,8 @@ function focusedField(): FocusedField | null {
   };
 }
 
-function focusedFrame(): HTMLElement | null {
-  let el = document.activeElement as HTMLElement | null;
-  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
-  return el?.tagName === 'IFRAME' ? el : null;
-}
-
-const cornerOf = (el: Element | null): Point => {
-  const r = el!.getBoundingClientRect();
-  return [r.left + el!.clientLeft, r.top + el!.clientTop];
-};
-
-export async function frameInFocus(page: Page): Promise<{ frame: Frame; at: Point }> {
-  let frame = page.mainFrame();
-  const at: Point = [0, 0];
-  while (page.frames().length > 1) {
-    const holder = await frame.evaluateHandle(focusedFrame);
-    const inner = await holder.asElement()?.contentFrame();
-    if (!inner) break;
-    const [x, y] = await holder.evaluate(cornerOf);
-    [at[0], at[1]] = [at[0] + x, at[1] + y];
-    frame = inner;
-  }
-  return { frame, at };
-}
-
 export async function fieldInFocus(page: Page): Promise<FocusedField | null> {
-  const { frame, at } = await frameInFocus(page);
-  const field = await frame.evaluate(focusedField);
-  return field && { ...field, span: [field.span[0] + at[1], field.span[1] + at[1]] };
+  const { frame, at, scale } = await frameInFocus(page);
+  const field = await frame.evaluate(withHelpers(focusedField, focusedElement));
+  return field && { ...field, span: [at[1] + field.span[0] * scale, at[1] + field.span[1] * scale] };
 }

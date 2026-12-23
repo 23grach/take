@@ -84,6 +84,7 @@ export function check(file: string, { loop = true, pageVideos, exactFrames = fal
   for (let i = 0; i < pairs.length; i++) {
     const [before, now, after] = [pairs[(i - 1 + pairs.length) % pairs.length], pairs[i], pairs[(i + 1) % pairs.length]];
     if (!loop && (i === 0 || i === pairs.length - 1)) continue;
+    if (exactFrames && Math.max(...now) >= STILL) continue;
     const f = (i + 1) % n;
     const stalled = Array.from(now, (v, t) => v < STILL && before[t] > MOVING && after[t] > MOVING && inMotion(i, t));
     if (!stalled.some(Boolean)) continue;

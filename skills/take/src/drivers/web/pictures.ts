@@ -32,10 +32,11 @@ const SHORTEST_MS = 10;
 const USUAL_MS = 100;
 const ANIMATES = /^image\/(gif|webp|a?png|avif)$/;
 const FRAME_URL = new RegExp(`${MARK}=(\\d+)-(\\d+)$`);
+const ONE_PIXEL = Buffer.from([1, 0, 1, 0]);
 const DECODER = 'https://take.invalid/';
 
 const moves = (type: string, bytes: Buffer) =>
-  type === 'image/gif' ||
+  (type === 'image/gif' && !ONE_PIXEL.equals(bytes.subarray(6, 10))) ||
   (type === 'image/webp' && bytes.subarray(0, 64).includes('ANIM')) ||
   (/^image\/(a?png)$/.test(type) && bytes.subarray(0, 4096).includes('acTL')) ||
   (type === 'image/avif' && bytes.subarray(0, 64).includes('avis'));
@@ -107,11 +108,11 @@ async function showPictures(list: Shown[], roots: (Document | ShadowRoot)[]) {
   };
   for (const { url, now } of list) {
     const picture = kept.get(now)!;
+    const inPlace = images.filter((img) => img.complete && whole(img.currentSrc) === url);
     if (!(await picture.decode().then(() => true, () => false))) {
-      failed.push(url);
+      if (inPlace.length) failed.push(url);
       continue;
     }
-    const inPlace = images.filter((img) => img.complete && whole(img.currentSrc) === url);
     for (const img of inPlace) {
       img.__take ??= { density: picture.naturalWidth / (img.naturalWidth || picture.naturalWidth) };
       const content = `image-set(url(${JSON.stringify(now)}) ${img.__take.density}dppx)`;
@@ -199,9 +200,11 @@ export async function watchPictures(page: Page, cdp: CDPSession): Promise<void> 
   const drawn = async (id: number, frame: number) => (await decoder()).evaluate(drawPicture, { id, frame });
   watched.set(page, { animated, reading, drawn });
   const add = async (url: string, type: string, bytes: Buffer) => {
-    if (animated.has(url) || !moves(type, bytes)) return;
+    if (animated.has(url) || !bytes.length || !moves(type, bytes)) return;
     const id = count++;
-    const { lengths, plays } = await (await decoder()).evaluate(openPicture, { data: bytes.toString('base64'), type: type === 'image/apng' ? 'image/png' : type, id });
+    const opened = await (await decoder()).evaluate(openPicture, { data: bytes.toString('base64'), type: type === 'image/apng' ? 'image/png' : type, id }).catch(() => null);
+    if (!opened?.lengths.length) return void watchOf(page).notes.push(`Take can't read an animated picture (${url.slice(0, 100)}), so it may play too fast: look at that part of the video`);
+    const { lengths, plays } = opened;
     if (lengths.length < 2) return;
     let end = 0;
     const inline = !/^https?:/.test(url) || (await page.evaluate(() => !!navigator.serviceWorker?.controller));

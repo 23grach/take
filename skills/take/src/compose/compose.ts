@@ -5,6 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { launchBrowser } from '../browser-binary.ts';
 import { frameFile, type CaptureInfo } from '../drivers/web/capture.ts';
 import type { EventLog, PageTop } from '../drivers/web/events.ts';
+import { clipToViewport } from '../drivers/web/focus.ts';
 import { readCaptureFiles } from '../drivers/web/record.ts';
 import { safariHost, safariNotSecure } from '../take/address.ts';
 import { DEFAULTS, type Appearance } from '../take/format.ts';
@@ -281,7 +282,7 @@ interface Source {
 async function readCapture(capture: string, follow?: Follow): Promise<Source> {
   if (follow) {
     const { log, frames, ended } = await follow.wait(1);
-    return { log, recorded: frames, ended, info: { fps: log.fps, frames: [], ...(log.focus ? { shows: log.focus } : {}) } };
+    return { log, recorded: frames, ended, info: { fps: log.fps, frames: [], ...(log.focus ? { shows: clipToViewport(log.focus, log.viewport) } : {}) } };
   }
   const { info, log } = readCaptureFiles(capture);
   return { log, info, recorded: 0, ended: true };

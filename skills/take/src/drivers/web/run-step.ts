@@ -2,7 +2,6 @@ import { DEFAULTS, type Condition, type Step } from '../../take/format.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
 import { addNote, type StepLog } from './events.ts';
 import type { Clock } from './clock.ts';
-import { roundedBox } from './geometry.ts';
 import { PACING, frames, typingSchedule } from './pacing.ts';
 import { fieldInFocus } from './phone-field.ts';
 import { idle, keyboardUp, tick, wait, type PerformState } from './perform-state.ts';
@@ -12,7 +11,7 @@ import { noteCover, park } from './surface.ts';
 import { scrollToSee } from './bring-into-view.ts';
 import { boxOf, click, drag, find, travel } from './reach-target.ts';
 import { scroll } from './scroll.ts';
-import { describe, describeCondition, holds, matches } from './targets.ts';
+import { describe, describeCondition, holds } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 export function asPressed(key: string): string {
@@ -41,10 +40,6 @@ async function until(s: PerformState, c: Condition, { timeout = DEFAULTS.timeout
     await (unfilmed ? unfilmed.tick(true) : idle(s));
   }
   if (held && !waited) addNote(log, nothingToWaitFor(c));
-  if ('visible' in c && !unfilmed) {
-    const b = await (await matches(s.page, c.visible)).loc.first().boundingBox();
-    if (b) log.waitedFor = roundedBox(b);
-  }
 }
 
 function afterTheText(el: Element) {
@@ -86,7 +81,7 @@ async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>
   const room = length === undefined ? 0 : Math.max(0, length - (s.clock.frame - log.start) - frames(PACING.gap));
   if ('by' in step) {
     if (!(await scroll(s, step.by, { room })))
-      addNote(log, "the page didn't scroll (fine if something under the pointer was meant to, like a map; otherwise the page may be locked, e.g. by an open menu)");
+      addNote(log, s.eventLog.focus ? 'nothing scrolled: a component video keeps the page still, and no list in the component scrolls that way' : "the page didn't scroll (fine if something under the pointer was meant to, like a map; otherwise the page may be locked, e.g. by an open menu)");
     return;
   }
   const loc = await find(s, step.target);

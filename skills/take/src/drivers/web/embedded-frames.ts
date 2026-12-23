@@ -1,6 +1,8 @@
-import type { CDPSession, Frame, Page } from 'playwright';
+import type { CDPSession, Frame, JSHandle, Page } from 'playwright';
+import type { Point } from './geometry.ts';
 import { onUnanswered } from './new-document.ts';
 import { PACING } from './pacing.ts';
+import { elementAt, focusedElement, withHelpers } from './page-function.ts';
 import { watchOf, watchScripts, watchTabs } from './page-watch.ts';
 
 interface Embedded {
@@ -50,8 +52,57 @@ export function freezeEmbeddedFrames(page: Page, cdp: CDPSession): void {
   });
 }
 
+export const originsOf = (page: Page): Frame[] => [page.mainFrame(), ...(embedded.get(page)?.outOfReach ?? [])];
+
 export async function inEveryOrigin(page: Page, run: (frame: Frame) => Promise<void>): Promise<void> {
   const seen = embedded.get(page);
   if (seen?.freezing.size) await Promise.all(seen.freezing);
-  await Promise.all([run(page.mainFrame()), ...[...(seen?.outOfReach ?? [])].map((frame) => run(frame).catch(() => {}))]);
+  await Promise.all(originsOf(page).map((frame) => (frame === page.mainFrame() ? run(frame) : run(frame).catch(() => {}))));
 }
+
+export interface Within {
+  frame: Frame;
+  at: Point;
+  scale: number;
+}
+
+const placeOf = (el: Element | null): [...Point, number] => {
+  const r = el!.getBoundingClientRect();
+  const scale = r.width / (el as HTMLElement).offsetWidth || 1;
+  return [r.left + el!.clientLeft * scale, r.top + el!.clientTop * scale, scale];
+};
+
+export async function insideOf(holder: JSHandle<Element | null>, { at, scale }: Within): Promise<Within | null> {
+  const frame = await holder.asElement()?.contentFrame();
+  const place = frame && (await holder.evaluate(placeOf));
+  await holder.dispose();
+  return frame && place ? { frame, at: [at[0] + place[0] * scale, at[1] + place[1] * scale], scale: scale * place[2] } : null;
+}
+
+const focusedFrame = withHelpers(() => {
+  const el = focusedElement();
+  return el?.localName === 'iframe' ? el : null;
+}, focusedElement);
+
+const frameUnder = withHelpers(([x, y]: Point) => {
+  const el = elementAt(x, y);
+  return el?.localName === 'iframe' ? el : null;
+}, elementAt);
+
+export const wholePage = (page: Page): Within => ({ frame: page.mainFrame(), at: [0, 0], scale: 1 });
+
+export const pointIn = ({ at, scale }: Within, [x, y]: Point): Point => [(x - at[0]) / scale, (y - at[1]) / scale];
+
+async function innermost(page: Page, holderIn: (within: Within) => Promise<JSHandle<Element | null>>): Promise<Within> {
+  let within = wholePage(page);
+  while (page.frames().length > 1) {
+    const inner = await insideOf(await holderIn(within), within);
+    if (!inner) break;
+    within = inner;
+  }
+  return within;
+}
+
+export const frameInFocus = (page: Page) => innermost(page, ({ frame }) => frame.evaluateHandle(focusedFrame));
+
+export const frameAt = (page: Page, point: Point) => innermost(page, (within) => within.frame.evaluateHandle(frameUnder, pointIn(within, point)));

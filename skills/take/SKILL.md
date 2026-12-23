@@ -92,7 +92,7 @@ Change the take, then probe and run. "Run" alone is enough where the table says 
 | "no cursor", "no finger" | `"cursor": false`. Clicks, taps and scrolls stay | run |
 | "no sound", "mute it" | `"sound": false` | run |
 | "change the address" | `target.address` | run |
-| "in 4K", "1920×1080", "square", "for Reels" | `resolution` → `[width, height]`, e.g. `[3840, 2160]`, `[1080, 1080]`, `[1080, 1920]` | run; with `plain`, probe first: the page takes the video's shape |
+| "in 4K", "1920×1080", "square", "for Reels" | `resolution` → `[width, height]`, e.g. `[3840, 2160]`, `[1080, 1080]`, `[1080, 1920]` | run; for a vertical or square one, or with `plain`, probe first: the page takes a shape that suits the video |
 | "dark mode", "light mode" | `target.appearance` → `"dark"` / `"light"`; left out, it follows the site | |
 | "show the theme change" | An `appearance` step for each switch (`{ "do": "appearance", "to": "dark", "ms": 2500 }`), and `target.appearance` set to the mode the video starts in | |
 | "in German", a site in the wrong language | `target.locale` → e.g. `"de-DE"`. The words change, so take the targets from the new outline | |

@@ -214,13 +214,21 @@ test('filming starts once the pictures on screen have loaded, without being aske
   execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x3366ff:s=80x80', '-frames:v', '1', blue]);
   const server = await servePage((req, res) => {
     if (req.url === '/slow.png') return void setTimeout(() => res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(blue)), 2500);
-    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><body style="margin:0"><img alt="" style="position:absolute;left:120px"><script>setTimeout(() => (document.querySelector("img").src = "/slow.png"), 600)</script>');
+    const slowly = 'setTimeout(() => (image.src = "/slow.png"), 600)';
+    const pages: Record<string, string> = {
+      '/': `<img alt="" style="position:absolute;left:120px"><script>const image = document.querySelector("img"); ${slowly}</script>`,
+      '/component': `<x-card></x-card><script>const root = document.querySelector("x-card").attachShadow({ mode: "open" }); root.innerHTML = '<img alt="" style="position:absolute;left:120px">'; const image = root.querySelector("img"); ${slowly}</script>`,
+      '/embedded': '<iframe src="/" style="border:0;width:480px;height:320px;display:block"></iframe>',
+    };
+    res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><body style="margin:0">${pages[req.url!]}`);
   });
   try {
-    const take = validTake({ version: 0, title: 'Pictures', target: { kind: 'web', url: server.url, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 100 }] });
-    const out = path.join(tmp, 'pictures');
-    const { capture } = await record(take, { mode: 'studio', out });
-    assert.equal(boxLeft(out, { ...capture, frames: capture.frames.slice(0, 1) }), 120);
+    await Promise.all(['', 'component', 'embedded'].map(async (page) => {
+      const take = validTake({ version: 0, title: 'Pictures', target: { kind: 'web', url: `${server.url}${page}`, viewport: [480, 320], scale: 1 }, loop: 'none', steps: [{ do: 'hold', ms: 100 }] });
+      const out = path.join(tmp, `pictures-${page}`);
+      const { capture } = await record(take, { mode: 'studio', out });
+      assert.equal(boxLeft(out, { ...capture, frames: capture.frames.slice(0, 1) }), 120, page);
+    }));
   } finally {
     await server.close();
   }

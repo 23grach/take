@@ -1,4 +1,4 @@
-import { PHONE } from '../take/phone-geometry.ts';
+import { keyboardAt, PHONE } from '../take/phone-geometry.ts';
 import type { PhoneLayout, PhoneTheme } from './phone.ts';
 import { LUMA, type GlassLook } from './glass.ts';
 
@@ -6,8 +6,8 @@ const HAZE_CELL = 2;
 
 export function phoneStageScript(phone: PhoneTheme, glass: GlassLook, box: PhoneLayout, page: [number, number]): string {
   const { safari } = phone;
-  const [sw, sh] = PHONE.screen;
-  const { accessory, panel } = PHONE.keyboard;
+  const [sw, sh] = [PHONE.screen[0], box.pageTop + page[1]];
+  const { accessory, panel } = keyboardAt(sh);
   const [screenFrom, pageFrom, pageTo] = [box.screenTop, box.contentTop, box.contentTop + page[1] * box.k].map(Math.round);
   return `<script>
   const lumaOf = (r, g, b) => ${LUMA[0]} * r + ${LUMA[1]} * g + ${LUMA[2]} * b;

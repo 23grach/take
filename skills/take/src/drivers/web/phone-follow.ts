@@ -1,5 +1,5 @@
 import type { CDPSession, Page, Request } from 'playwright';
-import { keyboardRise, PHONE } from '../../take/phone-geometry.ts';
+import { keyboardAt, keyboardRise, PHONE } from '../../take/phone-geometry.ts';
 import { keyboardOpening, type Box, type KeyboardField, type KeyboardUp, type PageTop } from './events.ts';
 import { type Span } from './geometry.ts';
 import { pageEdges } from './edge-reader.ts';
@@ -30,14 +30,14 @@ export interface PhoneTrack {
   backs: [number, boolean][];
 }
 
-export const phoneTrack = (glass: CDPSession, { safari, keys }: { safari: boolean; keys: boolean }): PhoneTrack => ({
+export const phoneTrack = (glass: CDPSession, { safari, keys, height }: { safari: boolean; keys: boolean; height: number }): PhoneTrack => ({
   glass,
   safari,
   keys,
   keyboardDisagrees: 0,
   letGo: false,
   centring: null,
-  innerHeight: safari ? PHONE.innerHeight.open : PHONE.screen[1],
+  innerHeight: safari ? PHONE.innerHeight.open : height,
   keyboard: [],
   tops: [],
   edges: [],
@@ -108,7 +108,7 @@ function scrollPageBy(distance: number): number {
   return root.scrollTop - before;
 }
 
-const roomAbove = (p: PhoneTrack, look: KeyboardField) => (p.safari ? PHONE.keyboard.top - PHONE.pageTop : PHONE.keyboard.accessory) - keyboardRise(look);
+const roomAbove = (p: PhoneTrack, look: KeyboardField) => (p.safari ? PHONE.keyboard.top - PHONE.pageTop : keyboardAt(p.innerHeight).accessory) - keyboardRise(look);
 
 const sameLook = (a: KeyboardField, b: KeyboardField) => (Object.keys(b) as (keyof KeyboardField)[]).every((name) => a[name] === b[name]);
 

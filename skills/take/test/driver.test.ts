@@ -54,7 +54,6 @@ test('performs the example take in real time and logs it', async () => {
     assert.ok(down && 'x' in down && s.target);
     assert.ok(down.x >= s.target.x && down.x <= s.target.x + s.target.width && down.y >= s.target.y && down.y <= s.target.y + s.target.height);
   }
-  assert.ok(log.steps[3].waitedFor);
 });
 
 test('a scroll lasts its own length even when a slow page makes the clock skip frames', async () => {

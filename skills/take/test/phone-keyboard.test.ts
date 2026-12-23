@@ -123,16 +123,17 @@ test('on the demo the keyboard moves the picture in one glide, the finger never 
     { do: 'click', target: { role: 'button', name: 'New project' }, waitFor: { visible: { role: 'dialog', name: 'New project' } } },
     { do: 'type', target: { label: 'Name' }, text: 'Moodboard', cps: 30 },
     { do: 'click', target: { role: 'button', name: 'Create', exact: true }, waitFor: { visible: { role: 'status' } } },
+    { do: 'click', target: { role: 'status' } },
   ]);
   const { events } = await record(take, { mode: 'studio', out: path.join(tmp, 'lift') });
   const opened = events.keyboard!.find(([, up]) => up)![0];
   const lifts = Array.from({ length: frames(PHONE.keyboard.slide) + 1 }, (_, i) => keyboardAt(events, look.keyboard, opened + i, 0).lift);
   assert.ok(lifts.every((l, i) => i === 0 || l >= lifts[i - 1] - 0.01), `the picture only rises while the keyboard comes up: ${lifts.map((l) => l.toFixed(0)).join(' ')}`);
-  const [, , create] = events.steps;
+  const [, , create, onToast] = events.steps;
   const tap = events.events.find((e) => e.type === 'down' && e.frame >= create.start)!;
   const lift = keyboardAt(events, look.keyboard, tap.frame, 0).lift;
   assert.ok(tap.type === 'down' && tap.y - lift < ABOVE_KEYBOARD, `Create is tapped ${tap.type === 'down' ? tap.y - lift : '?'} pt down, above the keyboard at ${ABOVE_KEYBOARD}`);
-  const toast = create.waitedFor!;
+  const toast = onToast.target!;
   assert.ok(toast.y + toast.height <= PHONE.innerHeight.open, `the toast ends at ${toast.y + toast.height} pt, above Safari's bar`);
 });
 

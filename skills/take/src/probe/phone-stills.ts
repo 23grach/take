@@ -37,6 +37,7 @@ function standingLog(log: EventLog, stood: Stood[]): EventLog {
     carets: seen(log.carets, null),
     ...(log.keyboard ? { keyboard: keyboard.filter(([, up], i) => JSON.stringify(up) !== JSON.stringify(keyboard[i - 1]?.[1] ?? null)) } : {}),
     ...(log.tops?.length ? { tops: seen(log.tops, log.tops[0][1]), edges: seen(log.edges, log.edges![0][1]), folds: seen(log.folds, 0) } : {}),
+    ...(log.backs ? { backs: seen(log.backs, false) } : {}),
     ...(log.urls ? { urls: seen(log.urls, log.url) } : {}),
   };
 }

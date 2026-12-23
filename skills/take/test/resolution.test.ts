@@ -49,11 +49,24 @@ test('every kind of video fits every shape: the window and the phone stay whole,
 
 test('a page with no window fills the video, and points are checked against that page', () => {
   assert.deepEqual(draft(undefined, {}, 'plain').target.viewport, [1920, 1080]);
-  assert.deepEqual(draft([1080, 1920], {}, 'plain').target.viewport, [1080, 1920]);
   assert.deepEqual(draft([1080, 1920], { viewport: [540, 960] }, 'plain').target.viewport, [540, 960]);
   const click = (point: Size) => pageProblem(draft([1080, 1920], {}, 'plain', [{ do: 'click', target: point }]));
-  assert.equal(click([500, 1900]), undefined);
-  assert.equal(click([1400, 500]), 'steps[0].target: point [1400, 500] is outside the 1080×1920 page');
+  assert.equal(click([500, 1300]), undefined);
+  assert.equal(click([1400, 500]), 'steps[0].target: point [1400, 500] is outside the 768×1365 page');
+});
+
+test('a tall or square video films a narrower page, so its text can be read, unless the take names the page', () => {
+  const page = (...args: Parameters<typeof draft>) => draft(...args).target.viewport;
+  assert.deepEqual([page(undefined), page([3840, 2160]), page([1600, 1200])], [[1440, 900], [1440, 900], [1440, 900]]);
+  assert.deepEqual([page([1080, 1920]), page([1080, 1350]), page([1080, 1080])], [[768, 1024], [768, 1024], [1024, 900]]);
+  assert.deepEqual([page([1080, 1920], {}, 'plain'), page([1080, 1080], {}, 'plain')], [[768, 1365], [1024, 1024]]);
+  assert.deepEqual(page([1080, 1920], { viewport: [1440, 900] }), [1440, 900]);
+});
+
+test('a phone with no frame takes the shape of the video, within the shapes phones have', () => {
+  const page = (resolution?: Size) => draft(resolution, { device: 'phone' }, 'plain').target.viewport;
+  assert.deepEqual([page(), page([1080, 1920]), page([1080, 1080]), page([1080, 2700])], [[402, 874], [402, 715], [402, 667], [402, 956]]);
+  assert.deepEqual(draft([1080, 1920], { device: 'phone' }).target.viewport, [402, 812]);
 });
 
 test('frames are recorded as sharp as the video shows them, or sharper when the take asks, and only a draft is less sharp', () => {

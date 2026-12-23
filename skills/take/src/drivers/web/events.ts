@@ -59,7 +59,6 @@ export interface StepLog {
   mark?: string;
   note?: string;
   target?: Box;
-  waitedFor?: Box;
 }
 
 export const CAPTURE_FORMAT = 2;

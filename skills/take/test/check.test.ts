@@ -63,6 +63,12 @@ test('a doubled frame in a studio recording is the page standing still: a warnin
   assert.match(formatCheckReport(r), /⚠ smoothness +1 doubled frame: .*the page itself stood still there/);
 });
 
+test('one part of a studio picture holding for a frame while the rest moves on is no stall, as when the space between scrolled lines passes', () => {
+  const file = video('part', { filter: 'split[a][b];[a]loop=loop=1:size=1:start=30,setpts=N/60/TB[held];[b]crop=640:90:0:0,scroll=horizontal=0.02[strip];[held][strip]overlay=0:270:shortest=1' });
+  assert.ok(check(file, { loop: false }).hitches.includes(30));
+  assert.deepEqual(check(file, { loop: false, exactFrames: true }).hitches, []);
+});
+
 test('wrong frame rate, pixel format and missing fast start are flagged', () => {
   const r = check(video('off', { rate: 30, extra: ['-pix_fmt', 'yuv444p'], faststart: false }), { loop: false });
   assert.equal(status(r, 'frame rate'), 'warn');

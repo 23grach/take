@@ -22,3 +22,9 @@ export function holds(outer: Element, inner: Element): boolean {
   for (let el: Element | null = inner; el; el = parentOf(el)) if (el === outer) return true;
   return false;
 }
+
+export function focusedElement(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}

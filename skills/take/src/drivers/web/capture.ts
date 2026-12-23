@@ -15,7 +15,9 @@ import { stepPictures, watchPictures } from './pictures.ts';
 import { withHelpers } from './page-function.ts';
 import { rootsIn } from './roots.ts';
 import { hasSafariWindow, photograph, UPRIGHT } from './safari-window.ts';
+import { smoothScrollsWithTime, type GlidingWindow } from './smooth-scroll.ts';
 import type { SoundCatcher } from './sound.ts';
+import { streamsWithTime } from './streams.ts';
 import type { Appearance } from '../../take/format.ts';
 
 export type Mode = 'studio' | 'live';
@@ -38,6 +40,7 @@ export interface Recorder {
   clock: Clock;
   warmup(ms: number): Promise<void>;
   finish(): Promise<Omit<CaptureInfo, 'version' | 'size' | 'renderSeconds'>>;
+  resize(viewport: [number, number]): Promise<void>;
   crop?(region: Box, width: number): Promise<void>;
   videos?: [number, Box[]][];
   saved?(f: number): Promise<void>;
@@ -102,6 +105,7 @@ function watchViewTransitions(): void {
   for (const type of ['pageswap', 'pagereveal']) addEventListener(type, (e) => (e as Event & { viewTransition?: unknown }).viewTransition && w.__takeViewTransition?.());
 }
 
+const LONGEST_PAUSE_MS = 1000;
 const STALL_MS = 15_000;
 
 export async function picture<T>(page: Page, shot: Promise<T>): Promise<T> {
@@ -152,6 +156,7 @@ function advance(ms: number, startNew: boolean, roots: (Document | ShadowRoot)[]
     if (onTime(a) && a.currentTime !== null && Number(a.currentTime) < 0) a.currentTime = 0;
   }
   if (!ms) return;
+  for (const root of roots) for (const glide of ((root as Document).defaultView as GlidingWindow | null | undefined)?.__takeGlides?.values() ?? []) glide(ms);
   for (const svg of roots.flatMap((root) => [...root.querySelectorAll('svg')])) {
     if (svg.ownerSVGElement || svg.animationsPaused() || !svg.querySelector('animate, animateTransform, animateMotion, set')) continue;
     svg.setCurrentTime(svg.getCurrentTime() + ms / 1000);
@@ -183,8 +188,11 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
   }
   await page.evaluate(quickTimerYield);
   await page.context().addInitScript(dateMovesAsPicturesLoad);
-  await page.context().addInitScript(idleWithTime);
-  await page.evaluate(idleWithTime);
+  for (const keepsTime of [idleWithTime, smoothScrollsWithTime]) {
+    await page.context().addInitScript(keepsTime);
+    await page.evaluate(keepsTime);
+  }
+  await page.context().addInitScript(streamsWithTime, LONGEST_PAUSE_MS);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Animation.enable');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
@@ -200,13 +208,15 @@ export async function studio(
   page: Page,
   dir: string,
   cdp: CDPSession,
-  [width, height]: [number, number],
+  viewport: [number, number],
   scale: number,
   { mobile = false, fps = 60, sound }: { mobile?: boolean; fps?: number; sound?: SoundCatcher } = {},
 ): Promise<Recorder> {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
   const safari = hasSafariWindow(page);
-  if (!safari) await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile, ...(mobile ? { screenOrientation: UPRIGHT } : {}) });
+  let [width, height] = viewport;
+  const draw = (deviceScaleFactor: number) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile, ...(mobile ? { screenOrientation: UPRIGHT } : {}) });
+  if (!safari) await draw(scale);
   let frame = 0;
   let clip: (Box & { scale: number }) | undefined;
   const shoot = async (): Promise<Buffer> => {
@@ -265,8 +275,13 @@ export async function studio(
       const shows = clip && { x: clip.x, y: clip.y, width: clip.width, height: clip.height };
       return { mode: 'studio', fps, frames: Array.from({ length: frame }, (_, i) => frameFile(i)), images: frame, ...(shows ? { shows } : {}) };
     },
+    async resize(viewport) {
+      [width, height] = viewport;
+      await page.setViewportSize({ width, height });
+      await draw(scale);
+    },
     async crop(region, size) {
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: size / region.width, mobile });
+      await draw(size / region.width);
       clip = { ...clipToViewport(region, [width, height]), scale: 1 };
     },
     saved: (f) => writes[f],
@@ -274,7 +289,7 @@ export async function studio(
   };
 }
 
-export async function live(page: Page, dir: string, size: [number, number], fps = 60): Promise<Recorder> {
+export async function live(page: Page, dir: string, viewport: [number, number], scale: number, fps = 60): Promise<Recorder> {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
   const shots: { file: string; at: number }[] = [];
   const writes: Promise<void>[] = [];
@@ -283,24 +298,34 @@ export async function live(page: Page, dir: string, size: [number, number], fps 
     shots.push({ file, at });
     writes.push(fs.promises.writeFile(path.join(dir, file), data));
   };
-  save(await photograph(page, { type: 'jpeg', quality: QUALITY }), 0);
-  await page.screencast.start({
-    size: { width: size[0], height: size[1] },
-    quality: QUALITY,
-    onFrame: ({ data, timestamp }) => save(data, timestamp),
-  });
+  const start = async ([width, height]: [number, number]) => {
+    shots.length = 0;
+    save(await photograph(page, { type: 'jpeg', quality: QUALITY }), 0);
+    await page.screencast.start({
+      size: { width: Math.round(width * scale), height: Math.round(height * scale) },
+      quality: QUALITY,
+      onFrame: ({ data, timestamp }) => save(data, timestamp),
+    });
+  };
+  await start(viewport);
   const clock = realtimeClock(fps);
   return {
     clock,
     warmup: (ms) => page.waitForTimeout(ms),
+    async resize([width, height]) {
+      await page.screencast.stop();
+      await Promise.all(writes);
+      await page.setViewportSize({ width, height });
+      await start([width, height]);
+    },
     async finish() {
       await page.screencast.stop();
       await Promise.all(writes);
-      const start = clock.startedAt ?? Date.now();
+      const startedAt = clock.startedAt ?? Date.now();
       const frames: string[] = [];
       let s = 0;
       for (let f = 0; f < clock.frame; f++) {
-        const end = start + ((f + 1) * 1000) / fps;
+        const end = startedAt + ((f + 1) * 1000) / fps;
         while (s + 1 < shots.length && shots[s + 1].at <= end) s++;
         frames.push(shots[s].file);
       }

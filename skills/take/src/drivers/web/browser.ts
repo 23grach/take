@@ -6,12 +6,15 @@ import { PHONE, SAFARI_WINDOW } from '../../take/phone-geometry.ts';
 import type { Appearance, Device, Frame, Take } from '../../take/format.ts';
 import { askedForPassword, openProblem } from './open-problem.ts';
 import { afterError, brokenPage, isLoading, noteUnfinishedLoad, watchNative } from './page-watch.ts';
+import { withHelpers } from './page-function.ts';
+import { rootsIn } from './roots.ts';
 import { TakeError } from './take-error.ts';
 import { describeCondition, holds } from './targets.ts';
 import type { Condition } from '../../take/format.ts';
 import { applyHarden, actLikeIPhone, chromeUserAgent, hardenClientHints, hardenLaunchOptions, IPHONE_USER_AGENT } from './harden.ts';
 import { siteHost, readLogin, type SavedLogin } from './login.ts';
 import { showDraggedCards } from './drag-image.ts';
+import { originsOf } from './embedded-frames.ts';
 import { focusLikeSafari } from './phone-field.ts';
 import { translateSheets } from './safari-css.ts';
 import { openSafariWindow, safariWindowArgs } from './safari-window.ts';
@@ -197,26 +200,41 @@ async function openingPictures(page: Page, pass: Pass) {
   await settle(pass);
 }
 
-export function downloadsDone(page: Page, opening = false): Promise<boolean> {
-  return page
-    .evaluate((opening) => (document.fonts.status !== 'loading' || (window as unknown as { __takeFontsGaveUp?: true }).__takeFontsGaveUp === true) && [...document.images].every((img) => {
-      if (img.complete || (img as HTMLImageElement & { __takeGaveUp?: true }).__takeGaveUp) return true;
-      const r = img.getBoundingClientRect();
-      const shown = r.width > 0 || (opening && img.checkVisibility());
-      if (!(shown && r.bottom > -innerHeight && r.right > -innerWidth && r.top < 2 * innerHeight && r.left < 2 * innerWidth)) return true;
+type GivenUp = { __takeGaveUp?: true };
+
+function allDownloaded(opening: boolean): boolean {
+  const near = (el: Element, seen: boolean): boolean => {
+    const view = el.ownerDocument.defaultView!;
+    const { width, right, bottom, top, left } = el.getBoundingClientRect();
+    if (!(width || seen) || bottom <= -view.innerHeight || right <= -view.innerWidth || top >= 2 * view.innerHeight || left >= 2 * view.innerWidth) return false;
+    return !view.frameElement || near(view.frameElement, false);
+  };
+  return rootsIn(document).every((root) => {
+    if ('fonts' in root && root.fonts.status === 'loading' && !(root as GivenUp).__takeGaveUp) return false;
+    return [...root.querySelectorAll('img')].every((img) => {
+      if (img.complete || (img as GivenUp).__takeGaveUp || !near(img, opening && img.checkVisibility())) return true;
       if (!img.currentSrc && img.loading === 'lazy') img.loading = 'eager';
       return false;
-    }), opening)
-    .catch(() => true);
+    });
+  });
+}
+
+function stopWaiting(): void {
+  for (const root of rootsIn(document)) {
+    if ('fonts' in root && root.fonts.status === 'loading') (root as GivenUp).__takeGaveUp = true;
+    for (const img of root.querySelectorAll('img')) if (!img.complete) (img as GivenUp).__takeGaveUp = true;
+  }
+}
+
+const [downloaded, giveUp] = [withHelpers(allDownloaded, rootsIn), withHelpers(stopWaiting, rootsIn)];
+
+export async function downloadsDone(page: Page, opening = false): Promise<boolean> {
+  const done = await Promise.all(originsOf(page).map((frame) => frame.evaluate(downloaded, opening).catch(() => true)));
+  return done.every(Boolean);
 }
 
 export async function giveUpDownloads(page: Page): Promise<void> {
-  await page
-    .evaluate(() => {
-      if (document.fonts.status === 'loading') (window as unknown as { __takeFontsGaveUp?: true }).__takeFontsGaveUp = true;
-      for (const img of document.images) if (!img.complete) (img as HTMLImageElement & { __takeGaveUp?: true }).__takeGaveUp = true;
-    })
-    .catch(() => {});
+  await Promise.all(originsOf(page).map((frame) => frame.evaluate(giveUp).catch(() => {})));
 }
 
 function savedLogin(take: Take): SavedLogin | undefined {

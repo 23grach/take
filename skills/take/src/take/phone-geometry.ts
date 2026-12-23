@@ -20,7 +20,16 @@ export const PHONE = {
 };
 const PADS = ['phone', 'digits', 'decimal'];
 export const keyboardRise = ({ keys, passwords }: { keys: string; passwords: boolean }): number => (passwords ? PHONE.keyboard.passwordRow : PADS.includes(keys) ? PHONE.keyboard.pad : 0);
-export const phonePage = (safari = true): [number, number] => [PHONE.screen[0], safari ? PHONE.screen[1] - PHONE.pageTop : PHONE.screen[1]];
+export const phonePage = (): [number, number] => [PHONE.screen[0], PHONE.screen[1] - PHONE.pageTop];
+const PLAIN_HEIGHTS = [667, 956];
+export function plainPhonePage([width, height]: [number, number] = PHONE.screen): [number, number] {
+  const [shortest, tallest] = PLAIN_HEIGHTS;
+  return [PHONE.screen[0], Math.min(tallest, Math.max(shortest, Math.round((PHONE.screen[0] * height) / width)))];
+}
+export const keyboardAt = (screenHeight: number): { accessory: number; panel: number } => {
+  const lower = screenHeight - PHONE.screen[1];
+  return { accessory: PHONE.keyboard.accessory + lower, panel: PHONE.keyboard.panel + lower };
+};
 export const PLAIN_PHONE_SCALE = 3;
 export const SAFARI_WINDOW = { width: PHONE.screen[0], ...PHONE.innerHeight };
 export type WindowShape = typeof SAFARI_WINDOW;

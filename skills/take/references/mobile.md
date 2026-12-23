@@ -7,7 +7,7 @@ The pipeline in [SKILL.md](../SKILL.md) still applies.
 | The user asks | Do |
 |---|---|
 | "on a phone", "mobile version" | `target.device` → `"phone"` and no `viewport`: the iPhone layout in an iPhone in the middle of a 2560×1440 video, or the take's `resolution`. Phones have no hover, so tap instead (a tap is a `click` step) or drop `hover` steps; probe again after switching: the layout changes. |
-| "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. With a `resolution` of another shape (`[1080, 1920]`) the screen stays whole in the middle, with white, or black in dark mode, beside it. Probe again after switching: the page is taller. |
+| "just the page", "no phone", "plain", "vertical video" | Also `theme` → `"plain"`: the page fills a 1206×2622 video (the iPhone screen), with no phone, status bar or Safari bar. It takes the shape of the take's `resolution` (402×715 for `[1080, 1920]`); in a shape no phone has, like a square, it stays whole in the middle, with white, or black in dark mode, beside it. Probe again after switching: the page changes height. |
 | "no keyboard", "text just appears" | `target.keyboard` → `false`. The keyboard shows by default. |
 | "no finger", "no cursor" | `"cursor": false`. Taps and scrolls stay; the finger isn't drawn. |
 

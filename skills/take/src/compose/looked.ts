@@ -1,6 +1,6 @@
-import type { Take } from '../take/format.ts';
-import { PAGE_LIMITS, pointsOutside } from '../take/format.ts';
-import { phonePage } from '../take/phone-geometry.ts';
+import type { Frame, Take } from '../take/format.ts';
+import { DEFAULTS, PAGE_LIMITS, pointsOutside } from '../take/format.ts';
+import { phonePage, plainPhonePage } from '../take/phone-geometry.ts';
 import { stageOf } from './stage-layout.ts';
 import { windowProblem } from './stage.ts';
 import { focusLook, loadTheme, themeProblem } from './themes.ts';
@@ -15,7 +15,7 @@ export function lookedAs(take: Take, name = take.theme): Take {
   const { theme } = loadTheme(name, take.resolution);
   const { frame } = theme;
   const { device, focus } = take.target;
-  const viewport = device === 'phone' ? phonePage(frame === 'safari') : !take.given.viewport && frame === 'plain' && !focus ? pageFilling(theme.stage.size) : take.target.viewport;
+  const viewport = device === 'phone' ? (frame === 'safari' ? phonePage() : plainPhonePage(take.resolution)) : take.given.viewport || focus ? take.target.viewport : pageFor(theme.stage.size, frame);
   const { scale: least } = take.target;
   if ((take.given.scale && least === DRAFT_SCALE) || focus) return { ...looked, target: { ...take.target, frame, viewport } };
   const { scale, box } = stageOf({ device, viewport, frame, resolution: take.resolution }, theme, name);
@@ -28,9 +28,14 @@ export function videoSize({ theme, target, resolution }: Take): [number, number]
   return stageOf({ device: target.device, viewport: target.viewport, frame: target.frame, resolution }, loadTheme(theme, resolution).theme, theme).output;
 }
 
-function pageFilling(stage: [number, number]): [number, number] {
-  const fit = Math.min(1, PAGE_LIMITS[1] / Math.max(...stage));
-  return stage.map((n) => Math.round(n * fit)) as [number, number];
+const TALL = { page: [768, 1024], upTo: 0.95 };
+const SQUARE = { page: [1024, 900], upTo: 1.3 };
+
+function pageFor([width, height]: [number, number], frame: Frame): [number, number] {
+  const shape = [TALL, SQUARE].find(({ upTo }) => width / height < upTo);
+  if (frame !== 'plain') return (shape?.page ?? DEFAULTS.viewport) as [number, number];
+  const fit = shape ? shape.page[0] / width : Math.min(1, PAGE_LIMITS[1] / width);
+  return [Math.round(width * fit), Math.round(height * fit)];
 }
 
 export function pageProblem(take: Take): string | undefined {
