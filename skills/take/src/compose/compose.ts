@@ -20,7 +20,7 @@ import { bandAt, everyFrame, nextInk, type Ink } from './phone-status-band.ts';
 import { ease, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
 import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
 import { safariInnerHeight } from '../drivers/web/safari-bar.ts';
-import { cursorArt } from './cursor-art.ts';
+import { cursorArt, cursorArtNote } from './cursor-art.ts';
 import { phoneStageHtml } from './phone-stage.ts';
 import { addSound, readSound } from './sound.ts';
 import { loadTheme } from './themes.ts';
@@ -88,6 +88,7 @@ export interface ComposeResult {
   frames: number;
   seconds: number;
   renderSeconds: number;
+  note?: string;
 }
 
 const HOST = 'http://take.local/';
@@ -224,7 +225,8 @@ async function composeIn(browsersFor: (frames: number) => Promise<Browser>[], { 
     fs.rmSync(mixed, { force: true });
     throw e;
   }
-  return { file: out, size: stage.output, frames, seconds: frames / info.fps, renderSeconds: +((performance.now() - t0) / 1000).toFixed(2) };
+  const note = stage.phone || stage.focus ? undefined : cursorArtNote();
+  return { file: out, size: stage.output, frames, ...(note ? { note } : {}), seconds: frames / info.fps, renderSeconds: +((performance.now() - t0) / 1000).toFixed(2) };
 }
 
 interface Stills {

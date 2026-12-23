@@ -9,36 +9,29 @@ export interface Rehearsal {
 
 export async function rehearsePage(page: Page, speed: number, fps = 60): Promise<Rehearsal> {
   await freezePage(page);
-  let requests = 0;
-  page.on('request', () => requests++);
-  page.on('requestfinished', () => requests--);
-  page.on('requestfailed', () => requests--);
-  const serverBusy = () => requests > 0;
   const dt = 1000 / fps;
   let due = 0;
-  const advance = async (ms: number) => {
+  const advance = async (ms: number, pace: number) => {
     await stepAnimations(page, ms, true);
     await runClock(page, ms);
     const wait = due - performance.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    due = Math.max(due, performance.now()) + ms / speed;
+    due = Math.max(due, performance.now()) + ms / pace;
   };
   return {
     clock() {
       let frame = 0;
       return {
         fps,
-        speed,
-        serverBusy,
         get frame() {
           return frame;
         },
-        async tick() {
-          await advance(Math.round((frame + 1) * dt) - Math.round(frame * dt));
+        async tick(waiting = false) {
+          await advance(Math.round((frame + 1) * dt) - Math.round(frame * dt), waiting ? 1 : speed);
           frame++;
         },
       };
     },
-    pause: (ms) => advance(Math.round(ms)),
+    pause: (ms) => advance(Math.round(ms), speed),
   };
 }

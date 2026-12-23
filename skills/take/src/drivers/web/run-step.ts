@@ -1,10 +1,11 @@
 import { DEFAULTS, type Condition, type Step } from '../../take/format.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
-import type { Box, StepLog } from './events.ts';
+import { addNote, type StepLog } from './events.ts';
+import type { Clock } from './clock.ts';
 import { roundedBox } from './geometry.ts';
 import { PACING, frames, typingSchedule } from './pacing.ts';
 import { fieldInFocus } from './phone-field.ts';
-import { idle, keyboardUp, limit, since, tick, wait, type PerformState } from './perform-state.ts';
+import { idle, keyboardUp, tick, wait, type PerformState } from './perform-state.ts';
 import { clickAt, moveTo } from './pointer.ts';
 import { selectText } from './select.ts';
 import { noteCover, park } from './surface.ts';
@@ -20,34 +21,28 @@ export function asPressed(key: string): string {
   return parts.join('+');
 }
 
-async function offCamera(s: PerformState, c: Condition, timeout: number) {
-  const unfilmed = s.unfilmed!;
-  unfilmed.resume?.();
-  const give = unfilmed.frame + frames(timeout * (unfilmed.speed ?? 1));
-  while (!(await holds(s.page, c))) {
-    if (unfilmed.frame >= give) {
-      const sign = await botCheck(s.page);
-      const what = `waited ${timeout / 1000} s, off camera, for ${describeCondition(c)}`;
-      throw new TakeError(s.current, sign ? botCheckMessage(what, sign) : what);
-    }
-    await unfilmed.tick();
-  }
-  s.clock.resume?.();
-}
+const nothingToWaitFor = (c: Condition) =>
+  'hidden' in c
+    ? `${describe(c.hidden)} wasn't on the page when the wait for it to go began, so nothing was waited for: check its name, or wait for what shows instead`
+    : `${'text' in c ? `text "${c.text}"` : describe(c.visible)} was on the page before this happened, so nothing was waited for: name something only this brings`;
 
-async function until(s: PerformState, c: Condition, timeout: number): Promise<Box | undefined> {
-  const give = s.clock.frame + limit(s, timeout);
+async function until(s: PerformState, c: Condition, { timeout = DEFAULTS.timeout, held, unfilmed }: { timeout?: number; held: boolean; unfilmed?: Clock }, log: StepLog) {
+  const clock = unfilmed ?? s.clock;
+  const give = clock.frame + frames(timeout);
+  let waited = false;
   while (!(await holds(s.page, c))) {
-    if (s.clock.frame >= give) {
+    if (clock.frame >= give) {
       const sign = await botCheck(s.page);
-      const what = `waited ${timeout / 1000} s for ${describeCondition(c)}`;
-      throw new TakeError(s.current, sign ? botCheckMessage(what, sign) : what);
+      const what = `waited ${timeout / 1000} s${unfilmed ? ', off camera,' : ''} for ${describeCondition(c)}`;
+      throw new TakeError(s.current, sign ? botCheckMessage(what, sign) : `${what}. If the app needs longer, give the step a longer "timeout", in milliseconds`);
     }
-    await idle(s);
+    waited = true;
+    await (unfilmed ? unfilmed.tick(true) : idle(s));
   }
-  if ('visible' in c) {
+  if (held && !waited) addNote(log, nothingToWaitFor(c));
+  if ('visible' in c && !unfilmed) {
     const b = await (await matches(s.page, c.visible)).loc.first().boundingBox();
-    if (b) return roundedBox(b);
+    if (b) log.waitedFor = roundedBox(b);
   }
 }
 
@@ -62,7 +57,7 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
   const chars = [...step.text].length;
   let cps = step.cps;
   if (length !== undefined && chars > 1) {
-    const room = Math.max(1, length - since(s, log.start) - frames(PACING.gap));
+    const room = Math.max(1, length - (s.clock.frame - log.start) - frames(PACING.gap));
     const { min, max } = PACING.fittedTyping;
     cps = Math.min(max, Math.max(min, ((chars - 1) * clock.fps) / room));
   }
@@ -76,7 +71,7 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
 }
 
 async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>, log: StepLog, length: number | undefined) {
-  const room = length === undefined ? 0 : Math.max(0, length - since(s, log.start) - frames(PACING.gap));
+  const room = length === undefined ? 0 : Math.max(0, length - (s.clock.frame - log.start) - frames(PACING.gap));
   if ('by' in step) {
     const at = () => s.page.evaluate(() => [scrollX, scrollY]).catch(() => [0, 0]);
     const before = await at();
@@ -93,11 +88,12 @@ async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>
   log.target = await boxOf(s, loc, step.target);
 }
 
-export async function runStep(s: PerformState, step: Step, log: StepLog) {
+export async function runStep(s: PerformState, step: Step, log: StepLog, held: boolean) {
   const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);
+  const heldBefore = !!step.waitFor && (await holds(s.page, step.waitFor));
   switch (step.do) {
     case 'click': {
-      const left = length === undefined ? undefined : () => ((length - frames(PACING.gap) - since(s, log.start)) * 1000) / s.clock.fps;
+      const left = length === undefined ? undefined : () => ((length - frames(PACING.gap) - (s.clock.frame - log.start)) * 1000) / s.clock.fps;
       log.target = Array.isArray(step.target) ? await clickAt(s, step.target, step.clicks, left) : await click(s, await find(s, step.target), step.target, step.clicks, left);
       break;
     }
@@ -129,8 +125,7 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       await scrollStep(s, step, log, length);
       break;
     case 'wait':
-      if (step.film === false && s.unfilmed) await offCamera(s, step.for, step.timeout);
-      else log.waitedFor = await until(s, step.for, step.timeout);
+      await until(s, step.for, { timeout: step.timeout, held, unfilmed: step.film === false ? s.unfilmed : undefined }, log);
       break;
     case 'hold':
       await park(s, step.ms);
@@ -142,6 +137,6 @@ export async function runStep(s: PerformState, step: Step, log: StepLog) {
       await tick(s);
       break;
   }
-  if (step.waitFor) log.waitedFor = await until(s, step.waitFor, DEFAULTS.timeout);
+  if (step.waitFor) await until(s, step.waitFor, { timeout: step.timeout, held: heldBefore }, log);
   await noteCover(s, log);
 }

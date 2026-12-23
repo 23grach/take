@@ -24,11 +24,9 @@ export interface PerformState {
   phone?: PhoneTrack;
   window?: WindowTrack;
   viewport: [number, number];
-  speed: number;
   pointer: Point;
   touching: boolean;
   current: number;
-  waited: number;
   path: Point[];
   events: Event[];
   steps: StepLog[];
@@ -45,7 +43,7 @@ export interface PerformState {
   onFrame?: (log: EventLog) => void;
 }
 
-export async function tick(s: PerformState) {
+export async function tick(s: PerformState, waiting = false) {
   const { page, clock, phone, watch, cursors, carets } = s;
   s.path[clock.frame] = [round(s.pointer[0]), round(s.pointer[1])];
   if (watch) {
@@ -60,7 +58,7 @@ export async function tick(s: PerformState) {
     const caret = phone ? await measurePhoneCaret(page).catch(() => null) : typing;
     if (!carets.length || JSON.stringify(carets.at(-1)![1]) !== JSON.stringify(caret)) carets.push([clock.frame, caret]);
   }
-  await clock.tick();
+  await clock.tick(waiting);
   if (phone && watch) await Promise.all([followTop(phone, page, clock.frame - 1), followEdges(phone, page, clock.frame - 1), followHistory(phone, clock.frame - 1)]);
   if (s.window) await followWindow(s.window, page, clock.frame - 1, s.events);
   if (s.urls.at(-1)![1] !== page.url()) s.urls.push([clock.frame - 1, page.url()]);
@@ -88,19 +86,12 @@ async function stopIfEmpty(s: PerformState) {
   if (s.clock.frame - s.emptySince >= EMPTY_FRAMES) throw new TakeError(s.current, broken);
 }
 
-export async function idle(s: PerformState) {
-  await tick(s);
-  if (s.clock.serverBusy?.() ?? true) s.waited++;
-}
+export const idle = (s: PerformState) => tick(s, true);
 
 export async function wait(s: PerformState, ms: number) {
   const end = s.clock.frame + frames(ms);
   while (s.clock.frame < end) await tick(s);
 }
-
-export const limit = (s: PerformState, ms: number) => frames(ms * s.speed);
-
-export const since = (s: PerformState, start: number) => s.clock.frame - start - s.waited * (1 - 1 / s.speed);
 
 export const shown = (s: PerformState): Span => (s.phone ? phoneShown(s.phone) : [0, s.viewport[1]]);
 
@@ -123,7 +114,7 @@ async function keyboardIsUp(s: PerformState, phone: PhoneTrack): Promise<boolean
 }
 
 export async function keyboardUp(s: PerformState, phone: PhoneTrack, t: Target | undefined) {
-  const give = s.clock.frame + limit(s, PACING.find);
+  const give = s.clock.frame + frames(PACING.find);
   while (!(await keyboardIsUp(s, phone))) {
     if (s.clock.frame >= give) throw new TakeError(s.current, `the keyboard didn't come up: ${await keyboardDown(s, t)}; on a phone, typing goes into the focused text field`);
     await idle(s);

@@ -274,8 +274,8 @@ test('an update that changed nothing, failed, or left the packages out is told a
     const result = async (skill: string, answer: (line: string) => number | null) => (await updateTo('0.5.0', skill, home, answer)).said.at(-1);
     assert.equal(await result(byHand, () => 0), 'Take 0.5.0 is available, but "npx skills update take -g -y" left this copy as it was. Run this instead: npx skills add 23grach/take -g');
     assert.equal(await result(inProject, () => 0), `Take 0.5.0 is available, but "npx skills update take -p -y" left this copy as it was. Run this instead: cd "${project}" && npx skills add 23grach/take`);
-    assert.equal(await result(byHand, () => 1), 'Take 0.5.0 is available. Update it with: npx skills update take -g -y');
-    assert.equal(await result(inProject, () => null), `Take 0.5.0 is available. Update it with: cd "${project}" && npx skills update take -p -y`);
+    assert.equal(await result(byHand, () => 1), 'Take 0.5.0 is available, but updating failed. Update it with: npx skills update take -g -y');
+    assert.equal(await result(inProject, () => null), `Take 0.5.0 is available, but updating failed. Update it with: cd "${project}" && npx skills update take -p -y`);
     const offline = (line: string) => {
       if (line.startsWith('npm')) return 1;
       setVersion(inProject, '0.5.0');
@@ -284,6 +284,27 @@ test('an update that changed nothing, failed, or left the packages out is told a
     assert.equal(await result(inProject, offline), `Take was updated to 0.5.0, but its packages didn't install. Run this once: cd "${inProject}" && npm ci --omit=dev`);
   } finally {
     fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a failed update says why, and is not tried again until the next day or the next version', async () => {
+  const home = fs.realpathSync(temp('take-update-home-'));
+  try {
+    const skillRoot = path.join(home, '.agents', 'skills', 'take');
+    setVersion(skillRoot, '0.4.0');
+    let tried = 0;
+    const record = async (now: number, version = '0.5.0') => {
+      const said: string[] = [];
+      await withUpdate({ env: {}, cacheDir: path.join(home, `cache-${version}`), home, skillRoot, localVersion: '0.4.0', now: () => now, fetch: newer(version), log: (line) => said.push(line), spawn: () => ({ status: (tried++, 1), why: 'no space left on device' }) }, async () => {});
+      return said.at(-1);
+    };
+    const line = 'Take 0.5.0 is available, but updating failed (no space left on device). Update it with: npx skills update take -g -y';
+    assert.deepEqual([await record(1000), await record(2000), tried], [line, line, 1]);
+    assert.deepEqual([await record(1000 + UPDATE_CACHE_TTL_MS), tried], [line, 2]);
+    assert.match((await record(3000, '0.6.0'))!, /^Take 0\.6\.0 is available/);
+    assert.equal(tried, 3);
+  } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
@@ -336,7 +357,7 @@ test('a Claude plugin updates with claude, and Cursor only asks', async () => {
       if (line.startsWith('claude')) setVersion(newest, '0.5.0');
       return 0;
     });
-    assert.deepEqual(updated.calls, [{ line: 'claude plugin update take@take' }, { line: 'npm ci --omit=dev', cwd: newest }]);
+    assert.deepEqual(updated.calls, [{ line: 'claude plugin marketplace update take' }, { line: 'claude plugin update take@take' }, { line: 'npm ci --omit=dev', cwd: newest }]);
     assert.deepEqual(updated.said, UPDATED);
     fs.mkdirSync(path.join(newest, 'node_modules'));
     const sameThread = await updateTo('0.5.0', claude, home, () => 0);

@@ -1,6 +1,7 @@
 import type { Frame, Locator, Page } from 'playwright';
 import type { Condition, Target } from '../../take/format.ts';
 import { installCssHandles } from './css-handle.ts';
+import { acrossReload } from './new-document.ts';
 
 export function locate(page: Page | Frame, t: Target): Locator {
   if ('role' in t) return page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name: t.name, exact: t.exact });
@@ -48,19 +49,22 @@ interface Matches {
   total: number;
 }
 
-export async function matches(page: Page, t: Target, whenSilent = 0): Promise<Matches> {
+const seen = (loc: Locator) => loc.evaluateAll((found) => found.filter((el) => (el instanceof HTMLInputElement ? el.parentElement ?? el : el).checkVisibility({ opacityProperty: true })).length);
+
+export async function matches(page: Page, t: Target, { whenSilent = 0, count = (loc: Locator) => loc.count() } = {}): Promise<Matches> {
   const visible = (where: Page | Frame) => locate(where, t).filter({ visible: true });
   const loc = visible(page);
-  const here = await loc.count();
+  const here = await count(loc);
   if (here || page.frames().length === 1) return { loc, here, total: here };
-  const inside = await Promise.all((await shownFrames(page)).map(async (frame) => ({ loc: visible(frame), here: await answered(visible(frame).count().catch(() => 0), whenSilent) })));
+  const inside = await Promise.all((await shownFrames(page)).map(async (frame) => ({ loc: visible(frame), here: await answered(count(visible(frame)).catch(() => 0), whenSilent) })));
   const found = inside.filter((m) => m.here > 0);
   return { ...(found[0] ?? { loc, here }), total: found.reduce((sum, m) => sum + m.here, 0) };
 }
 
 export async function holds(page: Page, c: Condition): Promise<boolean> {
-  if ('hidden' in c) return (await matches(page, c.hidden, 1)).total === 0;
-  return (await matches(page, 'text' in c ? { text: c.text } : c.visible)).total > 0;
+  const showing = async (t: Target, whenSilent: number) => (await acrossReload(page, () => matches(page, t, { whenSilent, count: seen }))).total > 0;
+  if ('hidden' in c) return !(await showing(c.hidden, 1));
+  return showing('text' in c ? c : c.visible, 0);
 }
 
 export async function describeMatches(page: Page, loc: Locator, n: number, [top, bottom]: [number, number]): Promise<string[]> {

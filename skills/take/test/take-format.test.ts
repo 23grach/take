@@ -215,6 +215,14 @@ const tableRows = (section: string) =>
 const codeNames = (cell: string) => [...cell.matchAll(/`(\w+)/g)].map((match) => match[1]);
 const sorted = (names: Iterable<string>) => [...names].sort();
 
+test('"timeout" goes with something to wait for, and "exact" with a text', () => {
+  const withSteps = (steps: unknown[]) => ({ ...minimal(), steps });
+  const go = { do: 'click', target: { role: 'button', name: 'Go' } };
+  assert.equal(validateTake(withSteps([{ ...go, waitFor: { text: 'Ready', exact: true }, timeout: 20000 }])).ok, true);
+  assert.deepEqual(errorsOf(withSteps([{ ...go, timeout: 20000 }])), ['steps[0].timeout: is how long "waitFor" may take, and this step has none; add a "waitFor" or leave "timeout" out']);
+  assert.deepEqual(errorsOf(withSteps([{ ...go, waitFor: { text: 'Ready' }, timeout: 0 }])), ['steps[0].timeout: must be a number above 0, got 0']);
+});
+
 test('docs/take-format.md lists every field the take accepts, and no others', () => {
   const documented = tableRows(docSection('Top level')).map(([field]) => field.replaceAll('`', ''));
   const accepted = [...TAKE_FIELDS.filter((field) => field !== 'target'), ...TARGET_FIELDS.map((field) => `target.${field}`)];
@@ -248,7 +256,7 @@ test('docs/take-format.md gives the defaults the validator fills in', () => {
   assert.match(focusRow, new RegExp(`default ${inline(DEFAULTS.room)}`));
   const stepFields = Object.fromEntries(tableRows(docSection('Steps')).map(([action, fields]) => [action.replaceAll('`', ''), fields]));
   assert.match(stepFields.type ?? '', new RegExp(`= ${DEFAULTS.cps.desktop} \\(${DEFAULTS.cps.phone} on a phone\\)`));
-  assert.match(stepFields.wait ?? '', new RegExp(`= ${DEFAULTS.timeout}\\b`));
+  assert.match(docSection('Steps'), new RegExp(`${DEFAULTS.timeout} when left out`));
 });
 
 test('the take and the errors shown in docs/take-format.md are what the validator says', () => {

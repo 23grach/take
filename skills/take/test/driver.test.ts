@@ -154,7 +154,7 @@ test('says when a target is covered or disabled', async () => {
 });
 
 test('says what a wait was waiting for', async () => {
-  assert.equal(await failure([{ do: 'wait', for: { text: 'Welcome back' }, timeout: 500 }]), 'step 1: waited 0.5 s for text "Welcome back" to show');
+  assert.equal(await failure([{ do: 'wait', for: { text: 'Welcome back' }, timeout: 500 }]), 'step 1: waited 0.5 s for text "Welcome back" to show. If the app needs longer, give the step a longer "timeout", in milliseconds');
 });
 
 test('a shortcut letter is sent lowercase, as a real keyboard does, unless Shift is held', async () => {

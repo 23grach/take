@@ -240,7 +240,7 @@ async function composeCommand(): Promise<number> {
   } catch (e) {
     return fail(`✗ take compose: ${(e as Error).message}`);
   }
-  process.stdout.write(`✓ ${r.size.join('×')}, ${r.frames} frames (${r.seconds.toFixed(2)} s) in ${r.renderSeconds} s → ${path.relative(process.cwd(), r.file) || r.file}\n`);
+  process.stdout.write(`✓ ${r.size.join('×')}, ${r.frames} frames (${r.seconds.toFixed(2)} s) in ${r.renderSeconds} s → ${path.relative(process.cwd(), r.file) || r.file}\n${r.note ? `⚠ ${r.note}\n` : ''}`);
   return 0;
 }
 

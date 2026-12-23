@@ -47,6 +47,10 @@ export interface PageHistory {
   forward: boolean;
 }
 
+export function addNote(log: StepLog, note: string) {
+  log.note = log.note ? `${log.note}; ${note}` : note;
+}
+
 export interface StepLog {
   index: number;
   do: string;
@@ -54,7 +58,6 @@ export interface StepLog {
   end: number;
   mark?: string;
   note?: string;
-  waited?: number;
   target?: Box;
   waitedFor?: Box;
 }

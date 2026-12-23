@@ -105,6 +105,7 @@ export async function run(file: string, { mode = 'studio', theme, out, headed = 
     commitCapture(capture);
   } else composed = await compose(options);
   log(`✓ composed  ${composed.size.join('×')}, ${composed.frames} frames (${composed.seconds.toFixed(2)} s of video) in ${lap()}`);
+  if (composed.note) log(`⚠ ${composed.note}`);
 
   const report = await inspect({ video: unchecked, sheet: files.sheet, loop: take.loop !== 'none', mode, takeFile: file, files });
   log(`✓ checked   in ${lap()}`);

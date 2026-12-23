@@ -49,7 +49,7 @@ A take is the exact list of steps a recording replays, in a JSON file named afte
 
 ## Steps
 
-Every step has `do`. Any step may also have `mark` (a unique name for that moment, e.g. `"result"`), `waitFor` (a condition to wait for after the step) and `ms` (how long the step lasts, see [Timing](#timing)).
+Every step has `do`. Any step may also have `mark` (a unique name for that moment, e.g. `"result"`), `waitFor` (a condition to wait for after the step), `timeout` (how long that may take, in milliseconds; 10000 when left out) and `ms` (how long the step lasts, see [Timing](#timing)).
 
 | `do` | Fields | What happens |
 |---|---|---|
@@ -60,7 +60,7 @@ Every step has `do`. Any step may also have `mark` (a unique name for that momen
 | `type` | `text`, `target`?, `cps`? = 14 (7 on a phone) | Clicks the field if `target` is given, then types at `cps` characters per second on average, with a person's rhythm that is the same on every retake. Without `target`, types into whatever has focus. On a phone the keyboard has to be up: typing where Safari would keep it down stops the take and says why. Give `cps` or `ms`, not both: with `ms` the typing speed follows from the length (between 5 and 40 characters per second; any time left over is a pause after). |
 | `press` | `key` | A single key, e.g. `"Enter"`, `"Escape"`, or keys joined with `+`, e.g. `"Meta+A"`. The browser's key names: `Meta` (⌘), `Control`, `Alt` (⌥), `Shift`, `ArrowUp`…; `take validate` flags others (`Cmd`, `Esc`) and names the right one. Letters in a shortcut are sent lowercase, so `"Meta+K"` opens a ⌘K search; add `Shift` for a capital. A shortcut draws its keys at the bottom of the frame for a moment; a single key doesn't. A phone has only one character, `Enter`, `Backspace` or `Space`, with a text field in focus. |
 | `scroll` | `target` or `by: [x, y]` | Scrolls an element into view, or by a distance in pixels. An element already on screen isn't scrolled to, and the probe says so; use `by` to move the page anyway. A `by` scroll goes to whatever is under the cursor, so it also zooms a map or scrolls a list there. |
-| `wait` | `for`, `timeout`? = 10000, `film`? | Waits for a condition. The take fails if it isn't met within `timeout` ms. With `"film": false` nothing is filmed until the condition holds, and the video cuts straight from the step before it to what the page shows next: for something the viewer shouldn't sit through, like a video ad. A `--mode live` draft films the wait. |
+| `wait` | `for`, `film`? | Waits for a condition. The take fails if it isn't met within `timeout` ms. With `"film": false` nothing is filmed until the condition holds, and the video cuts straight from the step before it to what the page shows next: for something the viewer shouldn't sit through, like a video ad. A `--mode live` draft films the wait. |
 | `hold` | `ms` | Nothing happens for `ms` milliseconds, so the viewer can take it in. |
 | `appearance` | `to` | The computer switches to `"light"` or `"dark"` mode: a site that follows the system mode changes, with its own animation, and the window and background fade over 0.7 s. Give it an `ms` long enough for the site's animation, e.g. `2500`, and set `target.appearance` to the mode the video starts in. A toolbar coloured by the page's header follows only while the page hasn't been clicked, typed in or scrolled, so put this step first on such a page. Desktop only, and not in `setup`. |
 
@@ -70,7 +70,7 @@ How the cursor moves, and the pauses between steps, are decided by the driver, n
 
 `take probe` prints how long each step lasts in the video, from its start to the start of the next one. Without `ms` it's as long as the action takes (the cursor's travel, the typing, waiting for the app) plus a 0.45 s pause. With `"ms": 3000` the step lasts exactly 3 s: the action plays at its usual pace and the pause after it fills the rest, so the viewer sees the result longer. A `type` step fills it with slower or faster typing instead, and a `scroll` step with one slower scroll (a 2500 px scroll with `"ms": 6000` glides for about 5.5 s); `ms` never makes a scroll faster than its usual pace. A hold's `ms` is its length already. A length shorter than the action needs can't be met: the step runs at its usual pace with no pause after, and the probe says how short it can be (`⚠ … it can't be under 1.20 s`).
 
-Rehearsals play twice as fast, so the length of a step that waits for the app is an estimate, usually within a few hundredths of a second; set lengths come out exact.
+Rehearsals play twice as fast, except while a step waits for the app, so a wait that passes there has as long in the recording.
 
 ## Targets
 
@@ -90,9 +90,11 @@ Names and text match as a case-insensitive substring by default; add `"exact": t
 
 Used by `waitFor` and `wait.for`. Exactly one of:
 
-- `{ "text": "Saved" }`: this text is on the page.
+- `{ "text": "Saved" }`: this text is on the page. It matches part of a longer text, unless `"exact": true` is added.
 - `{ "visible": target }`: this element is showing.
-- `{ "hidden": target }`: this element is gone or hidden.
+- `{ "hidden": target }`: this element is gone, hidden or fully transparent.
+
+The probe warns when there was nothing to wait for: what should appear was there before the step, or what should go away never showed.
 
 ## Sound
 

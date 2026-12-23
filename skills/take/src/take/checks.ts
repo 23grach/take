@@ -85,8 +85,8 @@ export class Checks {
       this.fail(path, `give exactly one of ${CONDITION_KINDS.join(', ')}${given.length ? ` (got ${given.join(' and ')})` : ''}`);
       return undefined;
     }
-    this.onlyKeys(v, path, given);
-    if (given[0] === 'text') this.text(v, 'text', path);
+    this.onlyKeys(v, path, given[0] === 'text' ? ['text', 'exact'] : given);
+    if (given[0] === 'text') this.target(v, path);
     else this.target(v[given[0]], `${path}.${given[0]}`);
     return v as Condition;
   }

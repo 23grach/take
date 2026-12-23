@@ -1,5 +1,5 @@
 import type { Cursor } from './cursor.ts';
-import type { StepLog } from './events.ts';
+import { addNote, type StepLog } from './events.ts';
 import type { Point } from './geometry.ts';
 import { travelMs } from './pacing.ts';
 import { moveTo } from './pointer.ts';
@@ -90,6 +90,5 @@ export async function noteCover(s: PerformState, log: StepLog): Promise<void> {
   const read = await s.page.evaluate(lookAt, { x: s.pointer[0], y: s.pointer[1], w: s.viewport[0], h: s.viewport[1], box: footprint(s.cursors.at(-1)?.[1]), warn: true }).catch(() => null);
   if (!read?.covered) return;
   (s.eventLog.covered ??= []).push(Math.max(0, s.clock.frame - 1));
-  const note = 'the cursor covers the words';
-  log.note = log.note ? `${log.note}; ${note}` : note;
+  addNote(log, 'the cursor covers the words');
 }

@@ -5,8 +5,8 @@ import { botCheck, botCheckMessage } from './bot-check.ts';
 import type { Box } from './events.ts';
 import { belowLabel, center, fits, roundedBox, type Point } from './geometry.ts';
 import { acrossReload } from './new-document.ts';
-import { PACING } from './pacing.ts';
-import { idle, limit, shown, tick, wait, type PerformState } from './perform-state.ts';
+import { PACING, frames } from './pacing.ts';
+import { idle, shown, tick, wait, type PerformState } from './perform-state.ts';
 import { liftKeyboardOver } from './phone-follow.ts';
 import { clickHere, moveTo, press, release } from './pointer.ts';
 import { scroll } from './scroll.ts';
@@ -14,7 +14,7 @@ import { describe, describeMatches, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 export async function find(s: PerformState, t: Target): Promise<Locator> {
-  const give = s.clock.frame + limit(s, PACING.find);
+  const give = s.clock.frame + frames(PACING.find);
   for (;;) {
     const { loc, here, total: n } = await matches(s.page, t);
     if (n === 1) return loc;
@@ -43,7 +43,7 @@ async function measure(loc: Locator): Promise<Box | 'redrawn' | 'no size'> {
 }
 
 export async function boxOf(s: PerformState, loc: Locator, t: Target): Promise<Box> {
-  const give = s.clock.frame + limit(s, PACING.find);
+  const give = s.clock.frame + frames(PACING.find);
   for (let attempt = 0; ; attempt++) {
     const b = await acrossReload(s.page, () => measure(loc));
     if (typeof b === 'object') return roundedBox(b);
@@ -79,7 +79,7 @@ async function bringIntoView(s: PerformState, loc: Locator, t: Target) {
   }
   await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
   await tick(s);
-  const give = s.clock.frame + limit(s, PACING.find);
+  const give = s.clock.frame + frames(PACING.find);
   while (!inView(s, await boxOf(s, loc, t))) {
     if (s.clock.frame >= give) throw new TakeError(s.current, `${describe(t)} stays off screen (waited ${PACING.find / 1000} s for it to come into view)`);
     await idle(s);
@@ -126,7 +126,7 @@ async function reach(s: PerformState, loc: Locator, t: Target): Promise<Box> {
   let last = await travel(s, loc, t);
   let lastAt = s.clock.frame;
   await wait(s, PACING.settle);
-  const give = s.clock.frame + limit(s, PACING.find);
+  const give = s.clock.frame + frames(PACING.find);
   let movingSince: number | undefined;
   for (;;) {
     const box = await boxOf(s, loc, t);
@@ -141,7 +141,7 @@ async function reach(s: PerformState, loc: Locator, t: Target): Promise<Box> {
     const moving = Math.max(Math.abs(box.x - last.x), Math.abs(box.y - last.y)) > PACING.still.pxPerFrame * Math.max(1, s.clock.frame - lastAt);
     [last, lastAt] = [box, s.clock.frame];
     if (moving) movingSince ??= s.clock.frame;
-    if (moving && s.clock.frame < movingSince! + limit(s, PACING.still.longest)) {
+    if (moving && s.clock.frame < movingSince! + frames(PACING.still.longest)) {
       await idle(s);
       continue;
     }

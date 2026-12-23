@@ -13,10 +13,10 @@ export interface Script {
   total: number;
 }
 
-export function timeline(take: Take, logs: StepLog[], total: number, { fps, speed, loopFrames }: { fps: number; speed: number; loopFrames: number }): Script {
+export function timeline(take: Take, logs: StepLog[], total: number, { fps, loopFrames }: { fps: number; loopFrames: number }): Script {
   const spans = logs.map((log, i) => {
     const s = take.steps[log.index];
-    const spent = Math.round((logs[i + 1]?.start ?? total) - log.start - (log.waited ?? 0) * (1 - 1 / speed));
+    const spent = (logs[i + 1]?.start ?? total) - log.start;
     return s.do === 'hold' ? Math.max(frames(s.ms), spent) : spent;
   });
   const steps = spans.map((span, i): StepTime => {

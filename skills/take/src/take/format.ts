@@ -16,11 +16,12 @@ export type Target =
 
 export type Spot = Target | [number, number];
 
-export type Condition = { text: string } | { visible: Target } | { hidden: Target };
+export type Condition = { text: string; exact?: boolean } | { visible: Target } | { hidden: Target };
 
 interface Common {
   mark?: string;
   waitFor?: Condition;
+  timeout?: number;
   ms?: number;
 }
 
@@ -109,7 +110,7 @@ const VIDEO_LIMITS = [240, 3840] as const;
 export type Result = { ok: true; take: Take } | { ok: false; errors: string[] };
 
 export const ACTIONS = ['click', 'hover', 'drag', 'select', 'type', 'press', 'scroll', 'wait', 'hold', 'appearance'] as const;
-export const STEP_COMMON = ['do', 'mark', 'waitFor', 'ms'] as const;
+export const STEP_COMMON = ['do', 'mark', 'waitFor', 'timeout', 'ms'] as const;
 export const SETUP_ONLY = ['optional'] as const;
 export const STEP_FIELDS = {
   click: ['target', 'clicks'],
@@ -119,7 +120,7 @@ export const STEP_FIELDS = {
   type: ['target', 'text', 'cps'],
   press: ['key'],
   scroll: ['target', 'by'],
-  wait: ['for', 'timeout', 'film'],
+  wait: ['for', 'film'],
   hold: [],
   appearance: ['to'],
 } satisfies Record<(typeof ACTIONS)[number], readonly string[]>;
@@ -147,6 +148,8 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
   c.optText(v, 'mark', path);
   if (action !== 'hold' && 'ms' in v) c.positive(v, 'ms', path);
   if ('waitFor' in v) c.condition(v.waitFor, `${path}.waitFor`);
+  if ('timeout' in v) c.positive(v, 'timeout', path);
+  if ('timeout' in v && action !== 'wait' && !('waitFor' in v)) c.fail(`${path}.timeout`, 'is how long "waitFor" may take, and this step has none; add a "waitFor" or leave "timeout" out');
   const out: Obj = { ...v };
   checkOptional(c, v, path, inSetup);
   c.onlyKeys(v, path, [...STEP_COMMON, ...SETUP_ONLY, ...STEP_FIELDS[action as (typeof ACTIONS)[number]]]);
@@ -191,7 +194,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
     case 'wait':
       if (!('for' in v)) c.fail(path, 'missing "for" (what to wait for)');
       else c.condition(v.for, `${path}.for`);
-      out.timeout = c.positive(v, 'timeout', path, DEFAULTS.timeout);
+      out.timeout = v.timeout ?? DEFAULTS.timeout;
       if ('film' in v && v.film !== false) c.fail(`${path}.film`, `can only be false (wait without filming); leave it out to film the wait, got ${show(v.film)}`);
       if (v.film === false && 'ms' in v) c.fail(path, '"ms" sets how long a step shows, and a wait with "film": false isn\'t shown; leave out "ms"');
       break;

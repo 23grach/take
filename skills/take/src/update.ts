@@ -18,6 +18,7 @@ const UPDATE_COMMAND_TIMEOUT_MS = 60_000;
 const PACKAGES_TIMEOUT_MS = 5 * 60_000;
 
 const CACHE_FILE = 'version.json';
+const FAILED_FILE = 'failed-update.json';
 const SKILLS_DIR = 'skills';
 const PLUGINS_DIR = 'plugins';
 const AGENTS_DIR = '.agents';
@@ -33,7 +34,7 @@ const SKILLS_UPDATE = `npx skills update ${SKILL_NAME}`;
 const SKILLS_ADD = `npx skills add ${REPO}`;
 const CLAUDE_UPDATE = `claude plugin update ${SKILL_NAME}@${MARKETPLACE}`;
 const CLAUDE_SETUP = 'install Claude Code for the terminal (https://code.claude.com/docs/en/setup)';
-const CLAUDE_REFRESH = `claude plugin marketplace update ${MARKETPLACE} && ${CLAUDE_UPDATE}`;
+const CLAUDE_REFRESH = `claude plugin marketplace update ${MARKETPLACE}`;
 
 const defaultSkillRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -60,12 +61,13 @@ interface UpdateHost {
 interface Ran {
   status: number | null;
   missing?: boolean;
+  why?: string;
 }
 
 type Spawn = (command: string, args: string[], cwd?: string) => Ran;
 
 interface Updater {
-  command: string;
+  commands: string[];
   folder?: string;
   again: string;
   setUp?: string;
@@ -113,18 +115,19 @@ export function detectInstall(skillRoot: string, env: NodeJS.ProcessEnv = proces
   return 'unknown';
 }
 
+const cacheDirOf = (host: UpdateHost) => host.cacheDir ?? updateCacheDir(host.env ?? process.env, process.platform, host.home ?? os.homedir());
+
 export async function publishedVersion(host: UpdateHost = {}): Promise<string | undefined> {
   try {
     const env = host.env ?? process.env;
     if (skipped(host, env)) return undefined;
-    const dir = host.cacheDir ?? updateCacheDir(env, process.platform, host.home ?? os.homedir());
-    const file = path.join(dir, CACHE_FILE);
+    const file = path.join(cacheDirOf(host), CACHE_FILE);
     const now = host.now?.() ?? Date.now();
     const cached = readCache(file, now);
     if (cached) return cached;
     const version = await fetchPublished(host.fetch ?? fetch);
     if (!version) return undefined;
-    writeCache(file, now, version);
+    writeCache(file, { checkedAt: now, version });
     return version;
   } catch {
     return undefined;
@@ -137,7 +140,11 @@ export async function withUpdate<T>(host: UpdateHost, task: () => Promise<T>): P
   try {
     return await task();
   } finally {
-    if (plan?.auto) host.log?.(install(plan, host));
+    if (plan?.auto) {
+      const { done, line } = install(plan, host);
+      if (!done) writeCache(path.join(cacheDirOf(host), FAILED_FILE), { failedAt: host.now?.() ?? Date.now(), version: plan.version, line });
+      host.log?.(line);
+    }
   }
 }
 
@@ -163,11 +170,20 @@ function readCache(file: string, now: number): string | undefined {
   }
 }
 
-function writeCache(file: string, checkedAt: number, version: string): void {
+function writeCache(file: string, data: object): void {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ checkedAt, version }));
+    fs.writeFileSync(file, JSON.stringify(data));
   } catch {}
+}
+
+function failedToday(host: UpdateHost, version: string): string | undefined {
+  try {
+    const failed = JSON.parse(fs.readFileSync(path.join(cacheDirOf(host), FAILED_FILE), 'utf8')) as { failedAt: number; version: string; line: string };
+    return failed.version === version && (host.now?.() ?? Date.now()) - failed.failedAt < UPDATE_CACHE_TTL_MS ? failed.line : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function fetchPublished(fetchImpl: NonNullable<UpdateHost['fetch']>): Promise<string | undefined> {
@@ -184,6 +200,8 @@ async function planUpdate(host: UpdateHost): Promise<Plan | undefined> {
     if (!latest) return undefined;
     const local = host.localVersion ?? packageVersion();
     if (compareSemver(local, latest) !== -1) return undefined;
+    const line = failedToday(host, latest);
+    if (line) return { auto: false, line };
     const home = host.home ?? os.homedir();
     const root = resolveDir(host.skillRoot ?? defaultSkillRoot);
     const kind = detectInstall(root, host.env ?? process.env, home);
@@ -199,7 +217,7 @@ async function planUpdate(host: UpdateHost): Promise<Plan | undefined> {
 function skillsUpdater(root: string, home: string): Updater {
   const project = projectOf(root, home);
   const again = project ? inFolder(project, SKILLS_ADD) : `${SKILLS_ADD} -g`;
-  return { command: `${SKILLS_UPDATE} ${project ? '-p' : '-g'} -y`, folder: project, again, updated: (version) => (isAtLeast(root, version) ? root : undefined) };
+  return { commands: [`${SKILLS_UPDATE} ${project ? '-p' : '-g'} -y`], folder: project, again, updated: (version) => (isAtLeast(root, version) ? root : undefined) };
 }
 
 function claudeUpdater(root: string): Updater {
@@ -210,7 +228,7 @@ function claudeUpdater(root: string): Updater {
       .readdirSync(versions)
       .map((name) => path.join(versions, name, path.relative(plugin, root)))
       .find((dir) => isAtLeast(dir, version));
-  return { command: CLAUDE_UPDATE, again: CLAUDE_REFRESH, setUp: CLAUDE_SETUP, updated };
+  return { commands: [CLAUDE_REFRESH, CLAUDE_UPDATE], again: `${CLAUDE_REFRESH} && ${CLAUDE_UPDATE}`, setUp: CLAUDE_SETUP, updated };
 }
 
 function projectOf(root: string, home: string): string | undefined {
@@ -231,28 +249,37 @@ function isAtLeast(dir: string, version: string): boolean {
   }
 }
 
-function install({ updater, version }: Extract<Plan, { auto: true }>, host: UpdateHost): string {
+function install({ updater, version }: Extract<Plan, { auto: true }>, host: UpdateHost): { done: boolean; line: string } {
   const run = host.spawn ?? defaultSpawn;
-  const { command, folder, again, setUp } = updater;
+  const { commands, folder, again, setUp } = updater;
   const runLine = (line: string, cwd?: string) => {
     const [bin, ...args] = line.split(' ');
     return run(bin, args, cwd);
   };
+  const failed = (line: string) => ({ done: false, line });
+  const because = ({ why }: Ran) => (why ? ` (${why})` : '');
   const ready = updater.updated(version);
-  if (ready && fs.existsSync(path.join(ready, 'node_modules'))) return `Take ${version} is installed. Start a new thread so the agent loads it.`;
+  if (ready && fs.existsSync(path.join(ready, 'node_modules'))) return { done: true, line: `Take ${version} is installed. Start a new thread so the agent loads it.` };
   host.log?.(`Updating Take to ${version}…`);
-  const ran = runLine(command, folder);
-  if (ran.missing && setUp) return `Take ${version} is available, but this computer doesn't have the command that updates it. To update, ${setUp}, then run: ${again}`;
-  if (ran.status !== 0) return `Take ${version} is available. Update it with: ${folder ? inFolder(folder, command) : command}`;
+  for (const command of commands) {
+    const ran = runLine(command, folder);
+    if (ran.missing && setUp) return failed(`Take ${version} is available, but this computer doesn't have the command that updates it. To update, ${setUp}, then run: ${again}`);
+    const all = commands.join(' && ');
+    if (ran.status !== 0) return failed(`Take ${version} is available, but updating failed${because(ran)}. Update it with: ${folder ? inFolder(folder, all) : all}`);
+  }
   const updated = updater.updated(version);
-  if (!updated) return `Take ${version} is available, but "${command}" left this copy as it was. Run this instead: ${again}`;
-  if (runLine(INSTALL_PACKAGES, updated).status !== 0) return `Take was updated to ${version}, but its packages didn't install. Run this once: ${inFolder(updated, INSTALL_PACKAGES)}`;
-  return `Take was updated to ${version}. Start a new thread so the agent loads the new version.`;
+  if (!updated) return failed(`Take ${version} is available, but "${commands.at(-1)}" left this copy as it was. Run this instead: ${again}`);
+  const packages = runLine(INSTALL_PACKAGES, updated);
+  if (packages.status !== 0) return failed(`Take was updated to ${version}, but its packages didn't install${because(packages)}. Run this once: ${inFolder(updated, INSTALL_PACKAGES)}`);
+  return { done: true, line: `Take was updated to ${version}. Start a new thread so the agent loads the new version.` };
 }
 
 function defaultSpawn(command: string, args: string[], cwd?: string): Ran {
-  const { status, error } = spawnSync(command, args, { cwd, stdio: 'ignore', timeout: command === 'npm' ? PACKAGES_TIMEOUT_MS : UPDATE_COMMAND_TIMEOUT_MS });
-  return { status, missing: (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' };
+  const timeout = command === 'npm' ? PACKAGES_TIMEOUT_MS : UPDATE_COMMAND_TIMEOUT_MS;
+  const { status, error, stdout, stderr } = spawnSync(command, args, { cwd, stdio: 'pipe', encoding: 'utf8', timeout });
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  const why = code === 'ETIMEDOUT' ? `it took longer than ${timeout / 1000} s` : error?.message ?? `${stdout}\n${stderr}`.trim().split('\n').at(-1)?.slice(0, 200);
+  return { status, missing: code === 'ENOENT', why };
 }
 
 function resolveDir(dir: string): string {

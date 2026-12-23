@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { serve } from '../examples/demo-app/serve.mjs';
+import { openTake } from '../src/drivers/web/browser.ts';
+import { record } from '../src/drivers/web/record.ts';
+import { holds } from '../src/drivers/web/targets.ts';
 import { probe } from '../src/probe/probe.ts';
 import { describeStep } from '../src/probe/script.ts';
 import { shortOutline } from '../src/probe/outline.ts';
@@ -56,6 +59,53 @@ test('a wait for something the app times itself lasts in the rehearsal as long a
   assert.equal(r.ok, true, r.error ?? '');
   const toastGone = r.script!.steps.at(-1)!.length;
   assert.ok(toastGone > 2.2 && toastGone < 2.4, `the toast stays 2.5 s after the save, 0.45 s of it in the pause after Create: ${toastGone} s`);
+});
+
+const APP_TIMED = '<!doctype html><button onclick="setTimeout(() => done.textContent = `Ready`, 1600)">Go</button><p id="done"></p>';
+
+test('a rehearsal waits exactly as long as the recording: a wait the app takes too long for fails in both, and "timeout" gives it longer', async () => {
+  const site = await servePage(APP_TIMED);
+  try {
+    const go = (timeout: number) => validTake({ version: 0, title: 'Go', target: { kind: 'web', url: site.url, viewport: [640, 400], scale: 1 }, steps: [{ do: 'click', target: { role: 'button', name: 'Go' }, waitFor: { text: 'Ready' }, timeout }] });
+    const short = await probe(go(1000), path.join(tmp, 'too-short'));
+    assert.match(short.error!, /^step 1: waited 1 s for text "Ready" to show\. If the app needs longer, give the step a longer "timeout", in milliseconds$/);
+    await assert.rejects(record(go(1000), { out: path.join(tmp, 'too-short-video') }), { message: short.error });
+    const long = await probe(go(2000), path.join(tmp, 'long-enough'));
+    assert.equal(long.ok, true, long.error);
+  } finally {
+    await site.close();
+  }
+});
+
+test('a wait with nothing to wait for is pointed out: something that was there all along, or a name that never showed', async () => {
+  const site = await servePage(`<!doctype html><h1>Projects</h1><button onclick="saved.textContent = 'Saved'; setTimeout(() => saved.textContent = '', 500)">Save</button><p id="saved"></p>`);
+  try {
+    const save = { do: 'click', target: { role: 'button', name: 'Save' } };
+    const notes = async (name: string, steps: unknown[]) => {
+      const r = await probe(validTake({ version: 0, title: name, target: { kind: 'web', url: site.url, viewport: [640, 400] }, steps }), path.join(tmp, name));
+      assert.equal(r.ok, true, r.error);
+      return r.shots.slice(1).map((s) => s.note);
+    };
+    assert.deepEqual(await notes('real-waits', [{ ...save, waitFor: { text: 'Saved' } }, { do: 'wait', for: { hidden: { text: 'Saved' } } }]), [undefined, undefined]);
+    assert.deepEqual(await notes('already-there', [{ ...save, waitFor: { visible: { role: 'heading', name: 'Projects' } } }]), ['heading "Projects" was on the page before this happened, so nothing was waited for: name something only this brings']);
+    assert.deepEqual(await notes('never-there', [save, { do: 'wait', for: { hidden: { text: 'Saving' } } }]), [undefined, `text "Saving" wasn't on the page when the wait for it to go began, so nothing was waited for: check its name, or wait for what shows instead`]);
+  } finally {
+    await site.close();
+  }
+});
+
+test('what is fully transparent does not count as showing, a styled checkbox does, and "exact" text is not found inside a longer one', async () => {
+  const site = await servePage('<!doctype html><div style="opacity: 0"><p>Faded</p></div><p>Saved drafts</p><label><input type="checkbox" style="opacity: 0"> Agree</label>');
+  const { browser, page } = await openTake(validTake({ version: 0, title: 't', target: { kind: 'web', url: site.url }, steps: [{ do: 'hold', ms: 100 }] }));
+  try {
+    assert.equal(await holds(page, { text: 'Faded' }), false);
+    assert.equal(await holds(page, { hidden: { text: 'Faded' } }), true);
+    assert.equal(await holds(page, { visible: { role: 'checkbox', name: 'Agree' } }), true);
+    assert.deepEqual([await holds(page, { text: 'Saved' }), await holds(page, { text: 'Saved', exact: true })], [true, false]);
+  } finally {
+    await browser.close();
+    await site.close();
+  }
 });
 
 test('a rehearsal picture waits for a menu inside a web component to finish opening', async () => {

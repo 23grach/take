@@ -149,7 +149,7 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
         },
       });
       const loopFrames = take.loop === 'none' ? 0 : loadTheme(take.theme).theme.loop.frames;
-      script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, speed, loopFrames });
+      script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, loopFrames });
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;
       error = e.message;

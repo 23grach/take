@@ -5,17 +5,17 @@ import { pageSession } from './capture.ts';
 import type { Clock } from './clock.ts';
 import { caretReader } from './caret.ts';
 import { cursorReader } from './cursor.ts';
-import { CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
+import { addNote, CAPTURE_FORMAT, type Box, type EventLog, type StepLog } from './events.ts';
 import { stopIfLeft } from './focus.ts';
 import { fillSkipped } from './geometry.ts';
 import { besideTheField, coversThePage, shownBefore } from './native-windows.ts';
 import { afterError, brokenPage, noteErrors, watchOf } from './page-watch.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
-import { idle, limit, since, stopIfOutside, tick, type PerformState } from './perform-state.ts';
+import { idle, stopIfOutside, tick, type PerformState } from './perform-state.ts';
 import { noticeLoading, phoneTrack } from './phone-follow.ts';
 import { windowTrack, type WindowTrack } from './window-follow.ts';
 import { runStep } from './run-step.ts';
-import { describe, matches } from './targets.ts';
+import { describe, holds, matches } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 const offCameraWait = (s: Step | undefined) => s?.do === 'wait' && s.film === false;
@@ -51,11 +51,9 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     phone,
     window: frame,
     viewport: take.target.viewport,
-    speed: clock.speed ?? 1,
     pointer: startPoint(take.target.viewport, focus),
     touching: false,
     current: 0,
-    waited: 0,
     path: [],
     events: [],
     steps: [],
@@ -99,10 +97,6 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
   return { ...s, eventLog };
 }
 
-function addNote(log: StepLog, note: string) {
-  log.note = log.note ? `${log.note}; ${note}` : note;
-}
-
 const ANSWER_FRAMES = 120;
 const ACTS: string[] = ['click', 'drag', 'press', 'type'] satisfies Step['do'][];
 
@@ -125,7 +119,7 @@ function noteReloads(s: PerformState, filmed: boolean) {
 }
 
 async function appears(s: PerformState, target: Target): Promise<boolean> {
-  const give = s.clock.frame + limit(s, PACING.optional);
+  const give = s.clock.frame + frames(PACING.optional);
   while (!(await matches(s.page, target)).total) {
     if (s.clock.frame >= give) return false;
     await idle(s);
@@ -164,9 +158,9 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
   for (const early of watch.native.splice(0)) if (coversThePage(early, undefined, take.target.device)) watch.notes.push(shownBefore(early, take.target.device));
   if (!s.phone) await page.mouse.move(...s.pointer);
 
+  let early = false;
   for (const [i, step] of take.steps.entries()) {
     s.current = i;
-    s.waited = 0;
     s.eventsBefore = s.events.length;
     if (await notThere(s, step, i)) continue;
     const thrownBefore = watch.thrown.length;
@@ -175,24 +169,26 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
       log.mark = step.mark;
       s.marks[step.mark] = clock.frame;
     }
-    await runStep(s, step, log);
+    const held = early;
+    const next = take.steps[i + 1];
+    early = next?.do === 'wait' && (await holds(page, next.for));
+    await runStep(s, step, log, held);
     await watch.caughtUp();
     stopIfOutside(s);
     if (options.focus) await stopIfLeft(page, i);
     for (const note of new Set(watch.native.splice(0).map(besideTheField))) if (note) addNote(log, note);
     log.end = Math.max(log.start, clock.frame - 1);
     const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);
-    if (length !== undefined && since(s, log.start) > length + 1) {
-      const over = `takes ${(since(s, log.start) / clock.fps).toFixed(2)} s, longer than the ${+(step.ms! / 1000).toFixed(2)} s its "ms" gives: the action itself${step.waitFor || step.do === 'wait' ? ', with waiting for the app,' : ''} takes that long`;
+    if (length !== undefined && clock.frame - log.start > length + 1) {
+      const over = `takes ${((clock.frame - log.start) / clock.fps).toFixed(2)} s, longer than the ${+(step.ms! / 1000).toFixed(2)} s its "ms" gives: the action itself${step.waitFor || step.do === 'wait' ? ', with waiting for the app,' : ''} takes that long`;
       addNote(log, over);
     }
     const error = noteErrors(page, thrownBefore);
     if (error) addNote(log, error);
-    if (s.waited) log.waited = s.waited;
     s.steps.push(log);
     const gapEnd = length === undefined && step.do !== 'hold' && !offCameraWait(step) && !offCameraWait(take.steps[i + 1]) && i < take.steps.length - 1 ? clock.frame + frames(PACING.gap) : undefined;
-    await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, Math.floor(length - since(s, log.start))) : 0, () => tick(s));
-    if (length !== undefined) while (since(s, log.start) < length) await tick(s);
+    await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, length - (clock.frame - log.start)) : 0, () => tick(s));
+    if (length !== undefined) while (clock.frame - log.start < length) await tick(s);
     else if (gapEnd !== undefined) while (clock.frame < gapEnd) await tick(s);
   }
   const broken = await brokenPage(page);

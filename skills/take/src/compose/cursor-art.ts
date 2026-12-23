@@ -105,13 +105,16 @@ function themeArt(theme: Theme, themeDir: string): ArtSet {
 }
 
 let cached: ArtSet | undefined;
+let failed: string | undefined;
+
+export const cursorArtNote = () => failed && `the Mac's own cursors couldn't be drawn, so the video has the theme's cursor instead: ${failed}`;
 
 export function cursorArt(theme: Theme, themeDir: string): ArtSet {
   if (theme.cursor.art === 'system') {
     try {
       cached ??= macosArt();
-    } catch {
-      cached = undefined;
+    } catch (e) {
+      failed = (e as Error).message.split('\n')[0];
     }
     if (cached) return cached;
   }
