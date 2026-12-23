@@ -22,7 +22,7 @@ export function shards(files: string[], seconds: Record<string, number>, count: 
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const [index, count] = process.argv.slice(2).map(Number);
-  if (!(count >= 1 && index >= 1 && index <= count)) throw new Error('usage: node test/shards.ts <index> <count>, for example 2 5');
+  const [index, count] = (process.argv[2] ?? '').split('/').map(Number);
+  if (!(count >= 1 && index >= 1 && index <= count)) throw new Error('usage: node test/shards.ts <part>/<parts>, for example 2/5');
   for (const f of shards(testFiles(), shardSeconds(), count)[index - 1]) console.log(`test/${f}`);
 }
