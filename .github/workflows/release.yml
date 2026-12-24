@@ -27,7 +27,7 @@ jobs:
 
   test:
     needs: notes
-    uses: ./.github/workflows/test.yml
+    uses: ./.github/workflows/suite.yml
 
   release:
     needs: test
