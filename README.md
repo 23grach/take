@@ -75,7 +75,7 @@ For each video you can choose:
 - The look:
   - Desktop: the site in a Safari window, or just the page
   - Phone: the site in an iPhone with Safari's bars, or just the page, edge to edge, as a vertical video
-  - One component on white or black
+  - One component on white or black, or on grey if it would vanish there
 - The resolution, for any of these: 2560×1440, 1920×1080, 4K, vertical, square or your own
 - Light or dark mode, with a matching background (light grey or dark navy), or no background if you film just the page
 - Loop or not (by default the end dissolves back into the start)
