@@ -1,6 +1,6 @@
 # From a request to a take
 
-How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md); search it for the one you need instead of reading it whole. Take moves the cursor like a person by itself (eased travel, a pause on the target, 0.45 s between steps, a stop where the hand doesn't cover the label), so the take only says *what* happens and *what to wait for*.
+How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md); search it for the one you need instead of reading it whole. Take moves the cursor like a person by itself (eased travel, a pause on the target, 0.45 s between steps, 1 s after one that opens a menu, a tooltip or a dialog, a stop where the hand doesn't cover the label), so the take only says *what* happens and *what to wait for*.
 
 ```json
 {
@@ -52,7 +52,7 @@ How to write `takes/<name>.json`. Every field: [take-format.md](take-format.md);
 Some pages need more:
 - **An intro animation on load**: `ready` on what the finished page shows, or `"setup": [{ "do": "hold", "ms": 2500 }]`, as long as the intro.
 - **A toast at the end** is good: it says what happened. If the loop would fade it into the first picture, the probe says so and gives the step to add.
-- **A video that plays an ad first** (YouTube): `{ "do": "wait", "for": { "visible": { "css": "#movie_player.playing-mode:not(.ad-showing)" } }, "timeout": 60000, "film": false }`: the ad plays off camera.
+- **A video that plays an ad first** (YouTube): `{ "do": "wait", "for": { "visible": { "css": "#movie_player.playing-mode:not(.ad-showing)" } }, "timeout": 60000, "film": false }`: the ad plays off camera. Some days the video waits to be started: put `{ "do": "click", "target": { "css": ".ytp-large-play-button" }, "optional": true }` last in `setup`, which presses play only when it has to.
 - **A label on a canvas shape**: `click` the shape's edge, `press` `Enter`, `type` without a target, `press` `Escape`. Check the picture: a double-click often lands on a handle.
 - **A date picker**: choose days it shows without paging, and tell the user the take needs new dates once those have passed.
 
@@ -63,9 +63,9 @@ Take names from the outline, in this order:
 1. `{ "role": "button", "name": "New project" }`
 2. `{ "label": "Name" }` for a form field, or `{ "placeholder": "…" }` when it has no label.
 3. `{ "text": "…" }` for things that aren't controls (a card title).
-4. `{ "css": "…" }` only when the outline or a message offers it, or for a name with a live count.
+4. `{ "css": "…" }` only when the outline or a message offers it, or for a name that is nothing but a live number.
 
-A name matches part of the element's name; a full name wins over longer ones (`Create` next to `Create project`). A target must match exactly one visible element.
+A name matches part of the element's name, so leave out numbers that change: `comments`, not `123 comments`; a full name wins over longer ones (`Create` next to `Create project`). A target must match exactly one visible element.
 
 ## Length
 

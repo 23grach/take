@@ -1,22 +1,23 @@
 import type { CDPSession, Page, Request } from 'playwright-core';
 import { shownAddress, shownUrl } from '../../take/address.ts';
 import { showsNoCursor, type SetupStep, type Step, type Take, type Target } from '../../take/format.ts';
-import { pageSession } from './capture.ts';
+import { pageSession, type FilmAbove } from './capture.ts';
 import type { Clock } from './clock.ts';
 import { caretReader } from './caret.ts';
 import { cursorReader } from './cursor.ts';
 import { addNote, CAPTURE_FORMAT, type EventLog, type StepLog } from './events.ts';
-import { cutOff, stopIfLeft, type Framing } from './focus.ts';
+import { besideComponent, cutOff, stopIfLeft, type Framing } from './focus.ts';
 import { fillSkipped } from './geometry.ts';
 import { besideThePage, coversThePage, shownBefore } from './native-windows.ts';
-import { afterError, brokenPage, confirmDuring, noteErrors, watchOf } from './page-watch.ts';
+import { afterError, brokenPage, confirmDuring, noteErrors, watchOf, whyGaveUp } from './page-watch.ts';
 import { PACING, frames, startPoint } from './pacing.ts';
-import { idle, stopIfOutside, tick, type PerformState } from './perform-state.ts';
+import { idle, stopIfOutside, tick, wait, type PerformState } from './perform-state.ts';
+import { watchOpening } from './opened.ts';
 import { noticeLoading, phoneTrack } from './phone-follow.ts';
 import { windowTrack, type WindowTrack } from './window-follow.ts';
 import { runStep } from './run-step.ts';
 import { describe, holds, matches } from './targets.ts';
-import { TakeError } from './take-error.ts';
+import { NotOnPage, TakeError } from './take-error.ts';
 
 const offCameraWait = (s: Step | undefined) => s?.do === 'wait' && s.film === false;
 
@@ -27,6 +28,7 @@ interface PerformOptions {
   unfilmed?: Clock;
   focus?: Framing;
   filmed?: boolean;
+  filmAbove?: FilmAbove;
 }
 
 export async function performSetup(page: Page, take: Take, clock: Clock): Promise<boolean> {
@@ -40,7 +42,7 @@ export async function performSetup(page: Page, take: Take, clock: Clock): Promis
   return true;
 }
 
-function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, frame: WindowTrack | undefined, { onFrame, watch = true, unfilmed, focus, filmed = true }: PerformOptions): PerformState {
+function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | undefined, frame: WindowTrack | undefined, { onFrame, watch = true, unfilmed, focus, filmed = true, filmAbove }: PerformOptions): PerformState {
   const phone = glass && phoneTrack(glass, { safari: take.target.frame === 'safari', keys: take.target.keyboard ?? true, height: take.target.viewport[1] });
   const s: Omit<PerformState, 'eventLog'> = {
     page,
@@ -52,7 +54,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     phone,
     window: frame,
     viewport: take.target.viewport,
-    pointer: startPoint(take.target.viewport, focus?.region),
+    pointer: focus ? besideComponent(focus) : startPoint(take.target.viewport),
     touching: false,
     current: 0,
     path: [],
@@ -67,6 +69,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     appearances: [],
     eventsBefore: 0,
     onFrame,
+    filmAbove,
   };
   const eventLog: EventLog = {
     version: CAPTURE_FORMAT,
@@ -89,7 +92,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
     loop: take.loop,
     urls: s.urls,
     ...(phone?.keys ? { keyboard: phone.keyboard } : {}),
-    ...(phone?.safari ? { tops: phone.tops, edges: phone.edges, folds: phone.folds, backs: phone.backs } : {}),
+    ...(phone?.safari ? { tops: phone.tops, above: phone.above, edges: phone.edges, folds: phone.folds, backs: phone.backs } : {}),
     ...(frame ? { edges: frame.edges, history: frame.history } : {}),
     ...(take.steps.some((step) => step.do === 'appearance') ? { appearances: s.appearances } : {}),
     ...(showsNoCursor(take) ? { noCursor: true as const } : {}),
@@ -99,6 +102,7 @@ function startState(page: Page, take: Take, clock: Clock, glass: CDPSession | un
 }
 
 const ANSWER_FRAMES = 120;
+const OPENS: string[] = ['click', 'hover', 'type', 'press'] satisfies Step['do'][];
 const ACTS: string[] = ['click', 'drag', 'press', 'type'] satisfies Step['do'][];
 
 function noteReloads(s: PerformState, filmed: boolean) {
@@ -130,8 +134,19 @@ async function appears(s: PerformState, target: Target): Promise<boolean> {
 
 async function notThere(s: PerformState, step: SetupStep, i: number): Promise<boolean> {
   if (!step.optional || !('target' in step) || Array.isArray(step.target) || !step.target || (await appears(s, step.target))) return false;
-  watchOf(s.page).notes.push(`setup step ${i + 1} was skipped, because ${describe(step.target)} wasn't on the page: check that nothing covers the first picture`);
+  watchOf(s.page).skipped.push(`setup step ${i + 1} was skipped, because ${describe(step.target)} wasn't on the page`);
   return true;
+}
+
+async function wentAway(s: PerformState, step: SetupStep, i: number, run: () => Promise<void>): Promise<boolean> {
+  try {
+    await run();
+    return false;
+  } catch (e) {
+    if (!step.optional || !(e instanceof NotOnPage)) throw e;
+    watchOf(s.page).skipped.push(`setup step ${i + 1} was skipped, because what it acts on left the page before Take reached it`);
+    return true;
+  }
 }
 
 export async function perform(page: Page, take: Take, clock: Clock, options: PerformOptions = {}): Promise<EventLog> {
@@ -144,7 +159,8 @@ export async function perform(page: Page, take: Take, clock: Clock, options: Per
   try {
     return await play(s, options);
   } catch (e) {
-    const { gaveUp, native } = watchOf(page);
+    const { native } = watchOf(page);
+    const gaveUp = await whyGaveUp(page);
     if (gaveUp) throw new TakeError(s.current, gaveUp);
     if (e instanceof TakeError) throw new TakeError(s.current, native.length ? e.reason : afterError(page, e.reason));
     const badSelector = /while parsing (?:css )?selector "(.*)"/.exec((e as Error).message)?.[1] ?? /: '(.*)' is not a valid selector/.exec((e as Error).message)?.[1];
@@ -177,7 +193,9 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
     const next = take.steps[i + 1];
     early = next?.do === 'wait' && (await holds(page, next.for));
     confirmDuring(watch, step, `${options.filmed === false ? 'setup ' : ''}step ${i + 1}`);
-    await runStep(s, step, log, held);
+    const looks = options.filmed !== false && OPENS.includes(step.do) && step.ms === undefined && !!next && !['hold', 'wait'].includes(next.do);
+    const opened = looks ? await watchOpening(page) : undefined;
+    if (await wentAway(s, step, i, () => runStep(s, step, log, held))) continue;
     await watch.caughtUp();
     stopIfOutside(s);
     if (options.focus) await stopIfLeft(page, i);
@@ -185,8 +203,7 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
     log.end = Math.max(log.start, clock.frame - 1);
     const length = step.do === 'hold' || step.ms === undefined ? undefined : frames(step.ms);
     if (length !== undefined && clock.frame - log.start > length + 1) {
-      const over = `takes ${((clock.frame - log.start) / clock.fps).toFixed(2)} s, longer than the ${+(step.ms! / 1000).toFixed(2)} s its "ms" gives: the action itself${step.waitFor || step.do === 'wait' ? ', with waiting for the app,' : ''} takes that long`;
-      addNote(log, over);
+      addNote(log, `its "ms" gives it ${+(step.ms! / 1000).toFixed(2)} s, and the action itself${step.waitFor || step.do === 'wait' ? ', with waiting for the app,' : ''} takes ${((clock.frame - log.start) / clock.fps).toFixed(2)} s`);
     }
     const error = noteErrors(page, thrownBefore);
     if (error) addNote(log, error);
@@ -194,7 +211,10 @@ async function play(s: PerformState, options: PerformOptions): Promise<EventLog>
     const gapEnd = length === undefined && step.do !== 'hold' && !offCameraWait(step) && !offCameraWait(take.steps[i + 1]) && i < take.steps.length - 1 ? clock.frame + frames(s.quick ? PACING.quick.gap : PACING.gap) : undefined;
     await options.onStep?.(log, s.pointer, gapEnd !== undefined ? gapEnd - clock.frame : length !== undefined ? Math.max(0, length - (clock.frame - log.start)) : 0, () => tick(s));
     if (length !== undefined) while (clock.frame - log.start < length) await tick(s);
-    else if (gapEnd !== undefined) while (clock.frame < gapEnd) await tick(s);
+    else if (gapEnd !== undefined) {
+      while (clock.frame < gapEnd) await tick(s);
+      if (await opened?.()) await wait(s, PACING.look - PACING.gap);
+    }
     if (options.focus) {
       const now = await cutOff(page, options.focus, take.target.focus!.room);
       if (now && now !== cut) watch.notes.push(`step ${i + 1}: ${now}`);

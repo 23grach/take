@@ -1,12 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTake } from '../src/drivers/web/browser.ts';
-import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { pageNotes } from '../src/drivers/web/page-watch.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import type { Take } from '../src/take/format.ts';
-import { loggingPage as page, servePage, validTake, type TestSite } from './fixtures.ts';
+import { loggingPage as page, realtimeClock, servePage, validTake, type TestSite } from './fixtures.ts';
 
 const PAGES: Record<string, string> = {
   '/native': page(`<meta name="viewport" content="width=device-width"><style>select, input, button, a { display: block; max-width: 240px; margin: 20px 40px; font: 20px system-ui; }</style>
@@ -60,7 +59,7 @@ for (const device of ['desktop', 'phone'] as const) {
     assert.match((await onNative([target('button', 'Help')]))!, /^step 1: button "Help" opened a new window \(http.*\/links\/next\)\. Take films one page\. .*start the take on the address it opens/);
     assert.match((await onNative([target('button', 'Save'), { do: 'hold', ms: 1500 }]))!, /^step \d: .* opened the browser's own alert window \("Saved"\)/);
     assert.match((await onNative([target('button', 'Print')]))!, /^step 1: button "Print" opened the (browser|phone)'s own print window/);
-    assert.match(await onNative([target('listbox', 'Colours')]), device === 'phone' ? /^step 1: listbox "Colours" opened the phone's own list of choices/ : /^(the cursor covers the words)?$/);
+    assert.match(await onNative([target('listbox', 'Colours')]), device === 'phone' ? /^step 1: listbox "Colours" opened the phone's own list of choices/ : /^$/);
     assert.match(await onNative([{ do: 'click', target: { label: 'City' } }]), /^the field has a list of suggestions that the browser draws itself, so the video does not show it/);
     assert.match(await onNative([target('button', 'Near me'), { do: 'hold', ms: 300 }]), /^refused;the page asked to use the location/);
     assert.match(await onNative([target('link', 'Export'), { do: 'hold', ms: 300 }]), /^a file was downloaded/);

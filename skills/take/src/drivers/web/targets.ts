@@ -1,4 +1,4 @@
-import type { Frame, Locator, Page } from 'playwright-core';
+import type { ElementHandle, Frame, Locator, Page } from 'playwright-core';
 import type { Condition, Target } from '../../take/format.ts';
 import { installCssHandles } from './css-handle.ts';
 import { acrossReload } from './new-document.ts';
@@ -19,6 +19,15 @@ export function describe(t: Target): string {
   return `element "${t.css}"`;
 }
 
+export async function atOnce<T>(loc: Locator, read: (el: ElementHandle<Element>) => Promise<T>): Promise<T | undefined> {
+  const found = (await loc.elementHandles()) as ElementHandle<Element>[];
+  try {
+    return found.length ? await read(found[0]).catch(() => undefined) : undefined;
+  } finally {
+    await Promise.all(found.map((el) => el.dispose().catch(() => {})));
+  }
+}
+
 export function describeCondition(c: Condition): string {
   if ('text' in c) return `text "${c.text}" to show`;
   if ('visible' in c) return `${describe(c.visible)} to show`;
@@ -27,7 +36,7 @@ export function describeCondition(c: Condition): string {
 
 const ANSWER_MS = 300;
 
-const answered = <T>(ask: Promise<T>, otherwise: T) =>
+export const answered = <T>(ask: Promise<T>, otherwise: T) =>
   Promise.race([ask.catch(() => otherwise), new Promise<T>((r) => setTimeout(() => r(otherwise), ANSWER_MS))]);
 
 export const openedFrames = (page: Page) => page.frames().filter((frame) => frame.url());
@@ -49,16 +58,36 @@ interface Matches {
   total: number;
 }
 
+interface Counting {
+  whenSilent?: number;
+  count?: (loc: Locator) => Promise<number>;
+}
+
 const seen = (loc: Locator) => loc.evaluateAll((found) => found.filter((el) => (el instanceof HTMLInputElement ? el.parentElement ?? el : el).checkVisibility({ opacityProperty: true })).length);
 
-export async function matches(page: Page, t: Target, { whenSilent = 0, count = (loc: Locator) => loc.count() } = {}): Promise<Matches> {
-  const visible = (where: Page | Frame) => locate(where, t).filter({ visible: true });
+const WRITTEN = ['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'checkbox', 'switch', 'treeitem'];
+
+function byWrittenWords(t: Target): ((where: Page | Frame) => Locator) | undefined {
+  if (!('role' in t) || !t.name?.trim() || !WRITTEN.includes(t.role)) return undefined;
+  const words = t.name.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+  const written = t.exact ? new RegExp(`^\\s*${words}\\s*$`) : new RegExp(words, 'i');
+  return (where) => locate(where, { role: t.role }).filter({ hasText: written });
+}
+
+export async function matches(page: Page, t: Target, options: Counting = {}): Promise<Matches> {
+  const named = await matching(page, (where) => locate(where, t), options);
+  const written = named.total ? undefined : byWrittenWords(t);
+  return written ? matching(page, written, options) : named;
+}
+
+async function matching(page: Page, found: (where: Page | Frame) => Locator, { whenSilent = 0, count = (loc: Locator) => loc.count() }: Counting): Promise<Matches> {
+  const visible = (where: Page | Frame) => found(where).filter({ visible: true });
   const loc = visible(page);
   const here = await count(loc);
   if (here || page.frames().length === 1) return { loc, here, total: here };
   const inside = await Promise.all((await shownFrames(page)).map(async (frame) => ({ loc: visible(frame), here: await answered(count(visible(frame)).catch(() => 0), whenSilent) })));
-  const found = inside.filter((m) => m.here > 0);
-  return { ...(found[0] ?? { loc, here }), total: found.reduce((sum, m) => sum + m.here, 0) };
+  const holding = inside.filter((m) => m.here > 0);
+  return { ...(holding[0] ?? { loc, here }), total: holding.reduce((sum, m) => sum + m.here, 0) };
 }
 
 export async function holds(page: Page, c: Condition): Promise<boolean> {
@@ -67,23 +96,29 @@ export async function holds(page: Page, c: Condition): Promise<boolean> {
   return showing('text' in c ? c : c.visible, 0);
 }
 
-export async function describeMatches(page: Page, loc: Locator, n: number, [top, bottom]: [number, number]): Promise<string[]> {
+const LISTED = 4;
+
+const onScreenIn = (found: Element[], [top, bottom]: [number, number]) =>
+  found.map((el) => {
+    const r = el.getBoundingClientRect();
+    const y = r.y + r.height / 2;
+    return r.width > 0 && r.right > 0 && r.left < innerWidth && y >= top && y <= bottom;
+  });
+
+export async function describeMatches(page: Page, t: Target, loc: Locator, shown: [number, number]): Promise<string[]> {
   await installCssHandles(page);
-  const out: string[] = [];
-  for (let i = 0; i < Math.min(n, 4); i++) {
+  const on = await loc.evaluateAll(onScreenIn, shown).catch((): boolean[] => []);
+  const first = [...on.keys()].sort((a, b) => Number(on[b]) - Number(on[a])).slice(0, LISTED);
+  return Promise.all(first.map(async (i) => {
     const match = loc.nth(i);
-    const first = (await match.ariaSnapshot({ timeout: 1000 }).catch(() => '')).split('\n')[0];
-    const line = first.startsWith("- '") ? first.slice(3).replace(/''/g, "'") : first.slice(2);
+    const written = (await match.ariaSnapshot({ timeout: 1000 }).catch(() => '')).split('\n')[0];
+    const line = written.startsWith("- '") ? written.slice(3).replace(/''/g, "'") : written.slice(2);
     const name = /^[\w-]+ "((?:[^"\\]|\\.)*)"/.exec(line)?.[1].replace(/\\(.)/g, '$1');
-    const css = await match
-      .evaluate((el, [top, bottom]) => {
-        const r = el.getBoundingClientRect();
-        const y = r.y + r.height / 2;
-        const on = r.width > 0 && r.right > 0 && r.left < innerWidth && y >= top && y <= bottom;
-        return on ? (globalThis as unknown as { __takeUniqueSelector: (el: Element) => string | null }).__takeUniqueSelector(el) : null;
-      }, [top, bottom] as [number, number])
-      .catch(() => null);
-    out.push(`${name === undefined ? 'one with no name' : JSON.stringify(name)}${css ? ` on screen: { "css": ${JSON.stringify(css)} }` : ''}`);
-  }
-  return out;
+    const called = name === undefined ? 'one with no name' : JSON.stringify(name);
+    if (!on[i]) return called;
+    const own = await match.evaluate((el) => (globalThis as unknown as { __takeUniqueSelector: (el: Element) => string | null }).__takeUniqueSelector(el)).catch(() => null);
+    const css = own ?? ('css' in t ? `${t.css} >> visible=true >> nth=${i}` : undefined);
+    const box = await match.boundingBox().catch(() => null);
+    return `${called} on screen${box ? ` at ${Math.round(box.x + box.width / 2)}, ${Math.round(box.y + box.height / 2)}` : ''}${css ? `: { "css": ${JSON.stringify(css)} }` : ''}`;
+  }));
 }

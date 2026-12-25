@@ -4,8 +4,10 @@ import { SetupError } from '../../setup-error.ts';
 import { isLocalUrl, shownUrl, sitePassword, type SitePassword } from '../../take/address.ts';
 import { PHONE, SAFARI_WINDOW } from '../../take/phone-geometry.ts';
 import type { Appearance, Device, Frame, Take } from '../../take/format.ts';
-import { askedForPassword, openProblem } from './open-problem.ts';
-import { afterError, brokenPage, isLoading, noteUnfinishedLoad, watchNative } from './page-watch.ts';
+import { botCheck, botCheckMessage, botWall } from './bot-check.ts';
+import { nearMisses } from './near-misses.ts';
+import { askedForPassword, openProblem, refusedToOpen } from './open-problem.ts';
+import { afterError, brokenPage, isLoading, noteUnfinishedLoad, skippedSetup, watchNative } from './page-watch.ts';
 import { withHelpers } from './page-function.ts';
 import { rootsIn } from './roots.ts';
 import { TakeError } from './take-error.ts';
@@ -17,11 +19,12 @@ import { showDraggedCards } from './drag-image.ts';
 import { originsOf } from './embedded-frames.ts';
 import { focusLikeSafari } from './phone-field.ts';
 import { translateSheets } from './safari-css.ts';
-import { openSafariWindow, safariWindowArgs } from './safari-window.ts';
+import { openSafariWindow, safariWindowArgs, screenDensity } from './safari-window.ts';
 
 const LOAD_MS = 30_000;
 const QUIET_MS = 3000;
 const LOADED_MS = 7000;
+const REFUSAL_MS = 3000;
 
 export interface LaunchOptions {
   viewport?: { width: number; height: number };
@@ -56,7 +59,7 @@ export async function launch({
 }> {
   const phone = device === 'phone';
   const safari = phone && frame === 'safari';
-  const browser = await launchHardened({ headed, extra: safari ? [...args, ...safariWindowArgs(scale)] : args });
+  const browser = await launchHardened({ headed, extra: [...args, ...(safari ? safariWindowArgs(scale) : [screenDensity(scale)])] });
   const userAgent = phone ? IPHONE_USER_AGENT : login?.userAgent ?? chromeUserAgent(browser.version());
   const context = await browser.newContext({
     ...(safari ? { viewport: { width: PHONE.screen[0], height: PHONE.innerHeight.open }, screen: { width: PHONE.screen[0], height: PHONE.screen[1] }, deviceScaleFactor: PHONE.density } : { viewport, deviceScaleFactor: scale }),
@@ -126,11 +129,13 @@ async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promi
     });
     if (response?.status() === 401 && response.headers()['www-authenticate']) throw new TakeError(-1, askedForPassword(response.url(), password));
     if (response?.status() === 403 && !headed) throw new RefusedHidden(-1, `${url} answered with error 403`);
-    if (response && response.status() >= 400) throw new TakeError(-1, `${url} answered with error ${response.status()}; check the address and that the app is running`);
-    await page.waitForLoadState('networkidle', { timeout: QUIET_MS }).catch(() => {});
-    await page.waitForLoadState('load', { timeout: LOADED_MS }).catch(() => {});
-    await noteUnfinishedLoad(page);
-    await page.evaluate(() => document.fonts.ready).catch(() => {});
+    if (response && response.status() >= 400) {
+      await page.waitForLoadState('load', { timeout: REFUSAL_MS }).catch(() => {});
+      await stopAtBotCheck(page, url);
+      throw new TakeError(-1, refusedToOpen(url, response.status()));
+    }
+    await finishLoading(page);
+    await stopAtBotCheck(page, url);
   } catch (e) {
     await browser.close();
     throw e;
@@ -138,6 +143,18 @@ async function open(take: Take, headed: boolean, prepare: ((page: Page) => Promi
     page.off('response', onResponse);
   }
   return { browser, page };
+}
+
+async function stopAtBotCheck(page: Page, url: string) {
+  const sign = await botWall(page);
+  if (sign) throw new TakeError(-1, botCheckMessage(`${url} opened`, sign));
+}
+
+export async function finishLoading(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle', { timeout: QUIET_MS }).catch(() => {});
+  await page.waitForLoadState('load', { timeout: LOADED_MS }).catch(() => {});
+  await noteUnfinishedLoad(page);
+  await page.evaluate(() => document.fonts.ready).catch(() => {});
 }
 
 async function speak(context: BrowserContext, page: Page, locale: string) {
@@ -151,7 +168,7 @@ const SETTLE_MS = 500;
 const EMPTY_MS = 10_000;
 const PICTURES_MS = 5000;
 
-type Pass = (ms: number) => Promise<unknown>;
+export type Pass = (ms: number) => Promise<unknown>;
 
 export async function untilReady(page: Page, ready: Condition[] | undefined, pass: Pass) {
   if (!ready) {
@@ -161,7 +178,7 @@ export async function untilReady(page: Page, ready: Condition[] | undefined, pas
   const waited = waiting(pass);
   for (const c of ready)
     while (!(await holds(page, c))) {
-      if (waited.longer(READY_MS)) throw new TakeError(-1, afterError(page, `waited ${READY_MS / 1000} s for ${describeCondition(c)} before filming (the take's "ready"); check it matches the loaded page`));
+      if (waited.longer(READY_MS)) throw new TakeError(-1, afterError(page, await neverReady(page, c)));
       await waited.more();
     }
   while (!(await downloadsDone(page)) && !waited.longer(READY_MS)) await waited.more();
@@ -169,7 +186,15 @@ export async function untilReady(page: Page, ready: Condition[] | undefined, pas
   await settle(pass);
 }
 
-function waiting(pass: Pass) {
+async function neverReady(page: Page, c: Condition): Promise<string> {
+  const what = `waited ${READY_MS / 1000} s for ${describeCondition(c)} before filming (the take's "ready")`;
+  const sign = await botCheck(page);
+  if (sign) return botCheckMessage(what, sign);
+  const other = 'hidden' in c ? '' : await nearMisses(page, 'visible' in c ? c.visible : c);
+  return `${what}${other || '; check it matches the loaded page'}${skippedSetup(page)}`;
+}
+
+export function waiting(pass: Pass) {
   const from = Date.now();
   let onPage = 0;
   return {

@@ -51,12 +51,14 @@ test('studio mode captures every frame, on page time', async () => {
   assert.ok(Math.abs(shown - release - 42) <= 1, `card appeared ${shown - release} frames after the click`);
 });
 
-test('live mode maps real time onto 60 fps frames', async () => {
-  const out = path.join(tmp, 'live');
-  const { capture, events } = await record(quickCreate(), { mode: 'live', out });
-  assert.equal(capture.frames.length, events.frames);
-  assert.ok(capture.images > 10 && capture.images <= capture.frames.length);
-  for (const f of new Set(capture.frames)) assert.ok(fs.existsSync(path.join(out, f)), f);
+test('a draft takes the same steps at the same moments, with every second picture new and no sharper than the page', async () => {
+  const out = path.join(tmp, 'draft');
+  const take = quickCreate();
+  const { capture, events } = await record({ ...take, target: { ...take.target, scale: 2 } }, { mode: 'live', out });
+  assert.deepEqual([capture.mode, capture.frames.length, events.scale], ['live', events.frames, 1]);
+  const pictures = capture.frames.map((f) => fs.readFileSync(path.join(out, f)));
+  const changes = pictures.flatMap((picture, i) => (i && !picture.equals(pictures[i - 1]) ? [i] : []));
+  assert.ok(changes.length > 10 && changes.every((i) => i % 2 === 0), `${changes}`);
 });
 
 test('"ready" lets the page load before filming, unfilmed', async () => {

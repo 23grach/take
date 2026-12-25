@@ -7,7 +7,9 @@ export const UPRIGHT = { type: 'portraitPrimary', angle: 0 } as const;
 
 const layoutDensity = (scale: number) => [3, 2].find((density) => phonePage().every((side) => Number.isInteger((side * scale) / density)))!;
 
-export const safariWindowArgs = (scale: number) => ['--blink-settings=mainFrameClipsContent=false', `--force-device-scale-factor=${layoutDensity(scale)}`];
+export const screenDensity = (scale: number) => `--force-device-scale-factor=${scale}`;
+
+export const safariWindowArgs = (scale: number) => ['--blink-settings=mainFrameClipsContent=false', screenDensity(layoutDensity(scale))];
 
 interface SafariWindow {
   shape: CDPSession;
@@ -105,4 +107,12 @@ export async function photograph(page: Page, { type, quality, size }: Photo): Pr
   const { data } = await window.surface.send('Page.captureScreenshot', { format: type, quality });
   if (size) await showPart(window, phonePage());
   return Buffer.from(data, 'base64');
+}
+
+const UNDER_THE_PAGE = 2;
+
+export async function photographAbove(page: Page, scrollY: number, quality: number): Promise<Buffer> {
+  const { shape, pictureScale } = windows.get(page)!;
+  const clip = { x: 0, y: scrollY - PHONE.pageTop, width: PHONE.screen[0], height: PHONE.pageTop + UNDER_THE_PAGE, scale: pictureScale };
+  return Buffer.from((await shape.send('Page.captureScreenshot', { format: 'jpeg', quality, clip })).data, 'base64');
 }

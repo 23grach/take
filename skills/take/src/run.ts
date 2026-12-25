@@ -57,29 +57,29 @@ export async function run(file: string, { mode = 'studio', theme, out, headed = 
   refuseWhileRecording(capture);
   for (const old of [failedScreen, unchecked]) fs.rmSync(old, { recursive: true, force: true });
   const options = { capture, out: unchecked, theme: take.theme, appearance: take.target.appearance, address: shownAddress(take.target) };
-  let composing: Promise<ComposeResult> | undefined;
+  let composing: Promise<ComposeResult>;
   for (let unthrottled = true; ; unthrottled = false) {
-    const recording = mode === 'studio' ? following() : undefined;
-    composing = recording && compose({ ...options, capture: stagingDir(capture), follow: recording.follow });
+    const recording = following();
+    composing = compose({ ...options, capture: stagingDir(capture), follow: recording.follow });
     const abort = new AbortController();
     let composeError: unknown;
     let recordFailed = false;
-    composing?.catch((e) => {
+    composing.catch((e) => {
       if (recordFailed) return;
       composeError = e;
       abort.abort();
     });
     try {
-      const { capture: info, events, warnings } = await record(take, { mode, out: capture, headed, onFrame: recording?.frame, commit: !recording, signal: abort.signal, unthrottled, failedScreen });
-      recording?.end(events);
+      const { capture: info, events, warnings } = await record(take, { mode, out: capture, headed, onFrame: recording.frame, commit: false, signal: abort.signal, unthrottled, failedScreen });
+      recording.end(events);
       log(`✓ recorded  ${info.frames.length} frames (${(info.frames.length / info.fps).toFixed(2)} s of app) in ${lap()} → ${rel(capture)}`);
       if (info.visibleWindow) log(`⚠ ${VISIBLE_NOTE}`);
       for (const w of warnings) log(`⚠ ${w}`);
       break;
     } catch (e) {
       recordFailed = composeError === undefined;
-      recording?.fail(e);
-      await composing?.catch(() => {});
+      recording.fail(e);
+      await composing.catch(() => {});
       if (composeError !== undefined) throw composeError;
       if (e instanceof NeedsFrameLimit && unthrottled) {
         log(`↻ ${e.message}`);
@@ -90,16 +90,11 @@ export async function run(file: string, { mode = 'studio', theme, out, headed = 
     }
   }
 
-  let composed;
-  if (composing) {
-    try {
-      composed = await composing;
-    } catch (e) {
-      discardRecording(capture);
-      throw e;
-    }
-    commitCapture(capture);
-  } else composed = await compose(options);
+  const composed = await composing.catch((e) => {
+    discardRecording(capture);
+    throw e;
+  });
+  commitCapture(capture);
   log(`✓ composed  ${composed.size.join('×')}, ${composed.frames} frames (${composed.seconds.toFixed(2)} s of video) in ${lap()}`);
   if (composed.note) log(`⚠ ${composed.note}`);
 

@@ -25,6 +25,12 @@ test('a mistyped option is an error, not silently ignored', () => {
   assert.match(r.stderr, /Unknown option '--mod'/);
 });
 
+test('a mistyped command or option gets the right one, and a word far from any gets the list', () => {
+  assert.equal(takeCli(['prob', 'take.json']).stderr, '✗ take: there is no "prob" command. Did you mean take probe?\n');
+  assert.equal(takeCli(['run', 'take.json', '--them', 'plain']).stderr, "✗ take: Unknown option '--them' (did you mean --theme?); take --help lists what there is\n");
+  assert.match(takeCli(['film']).stderr, /^✗ take: there is no "film" command\n\ntake .*\n\nUsage:/);
+});
+
 test('a wrong --mode is named', () => {
   const r = spawnSync(process.execPath, [bin, 'run', 'take.json', '--mode', 'fast'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
@@ -66,6 +72,8 @@ test('validate names a missing theme and a wrong key, with the right one', () =>
     let r = takeCli(['validate', file]);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /^✗ take validate: there's no theme "defualt"\. Themes: default/);
+    writeFileSync(file, JSON.stringify({ ...base, theme: 'dark', steps: [{ do: 'hold', ms: 100 }] }));
+    assert.match(takeCli(['validate', file]).stderr, /there's no theme "dark": dark is set in the take, with "target": \{ "appearance": "dark" \}\. Themes: default/);
     writeFileSync(file, JSON.stringify({ ...base, steps: [{ do: 'press', key: 'Cmd+K' }] }));
     r = takeCli(['validate', file]);
     assert.equal(r.status, 1);

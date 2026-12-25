@@ -5,6 +5,8 @@ import { openInThisTab } from './new-tabs.ts';
 import { onUnanswered } from './new-document.ts';
 import { PACING } from './pacing.ts';
 import { brokenScreen, ownError, recovered } from './page-errors.ts';
+import { botCheck, botCheckMessage } from './bot-check.ts';
+import { answered } from './targets.ts';
 import { TakeError } from './take-error.ts';
 
 interface Thrown {
@@ -18,6 +20,7 @@ interface PageWatch {
   native: Native[];
   confirming?: { step: string; answered: boolean };
   notes: string[];
+  skipped: string[];
   pending: Set<Request>;
   gaveUp?: string;
   caughtUp(): Promise<unknown>;
@@ -28,7 +31,7 @@ const watches = new WeakMap<Page, PageWatch>();
 export function watchOf(page: Page): PageWatch {
   const known = watches.get(page);
   if (known) return known;
-  const watch: PageWatch = { thrown: [], thrownBefore: 0, native: [], notes: [], pending: new Set(), caughtUp: () => Promise.resolve() };
+  const watch: PageWatch = { thrown: [], thrownBefore: 0, native: [], notes: [], skipped: [], pending: new Set(), caughtUp: () => Promise.resolve() };
   watches.set(page, watch);
   page.on('pageerror', (e) => {
     if (!recovered(e)) watch.thrown.push({ message: e.message.split('\n')[0], own: ownError(e, page.url()) });
@@ -95,7 +98,7 @@ export function watchScripts(page: Page, session: CDPSession, who: () => string)
     if (asked) return;
     asked = true;
     const late = setTimeout(() => {
-      watchOf(page).gaveUp = `${who()} stopped answering for ${ms / 1000} s: a script in it never ends, or runs in circles until some time has passed, and Take holds the page's clock still. Take can't film it unless the app stops doing that`;
+      watchOf(page).gaveUp = `${who()} stopped answering for ${ms / 1000} s: a script in it never ends, so Take can't film it until the app stops doing that`;
       void session.send('Runtime.terminateExecution').catch(() => {});
     }, ms);
     await session.send('Runtime.evaluate', { expression: '0' }).catch(() => clearInterval(pulse));
@@ -105,9 +108,20 @@ export function watchScripts(page: Page, session: CDPSession, who: () => string)
   page.on('close', () => clearInterval(pulse));
 }
 
-export function stopIfGaveUp(page: Page): void {
+export async function whyGaveUp(page: Page): Promise<string | undefined> {
   const { gaveUp } = watchOf(page);
-  if (gaveUp) throw new TakeError(-1, gaveUp);
+  const sign = gaveUp && (await answered(botCheck(page), undefined));
+  return sign ? botCheckMessage(gaveUp.split(/[,:;] /)[0], sign) : gaveUp;
+}
+
+export async function stopIfGaveUp(page: Page): Promise<void> {
+  const why = await whyGaveUp(page);
+  if (why) throw new TakeError(-1, why);
+}
+
+export function skippedSetup(page: Page): string {
+  const { skipped } = watchOf(page);
+  return skipped.length ? `. Before that ${skipped.join(', and ')}: is that its name on the page?` : '';
 }
 
 export async function watchTabs(page: Page, session: CDPSession): Promise<void> {
@@ -124,13 +138,20 @@ export async function noteUnfinishedLoad(page: Page): Promise<void> {
   if (stuck.length) notes.push(`the page never finished loading, so Take went on without ${stuck.slice(0, 3).map((r) => r.url()).join(', ')}${stuck.length > 3 ? ` and ${stuck.length - 3} more files` : ''}: fine unless something is missing from the picture`);
 }
 
+export const loadingParts = (page: Page) => [...watchOf(page).pending].some((r) => ['document', 'script'].includes(r.resourceType()));
+
 export const isLoading = (page: Page) => [...watchOf(page).pending].some((r) => ['document', 'script', 'fetch', 'xhr'].includes(r.resourceType()));
 
 const worst = (thrown: Thrown[]) => thrown.findLast((t) => t.own) ?? thrown.at(-1);
 
+export function notesBesidesErrors(page: Page): string[] {
+  const { notes, skipped } = watchOf(page);
+  return [...skipped.map((step) => `${step}: check that nothing covers the first picture`), ...notes];
+}
+
 export function pageNotes(page: Page): string[] {
   const error = noteErrors(page, 0);
-  return [...watchOf(page).notes, ...(error ? [error] : [])];
+  return [...notesBesidesErrors(page), ...(error ? [error] : [])];
 }
 
 export function noteErrors(page: Page, from: number): string | undefined {

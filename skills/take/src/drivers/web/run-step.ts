@@ -4,6 +4,7 @@ import { addNote, type StepLog } from './events.ts';
 import type { Clock } from './clock.ts';
 import type { Point } from './geometry.ts';
 import { PACING, frames, typingSchedule } from './pacing.ts';
+import { frameInFocus } from './embedded-frames.ts';
 import { fieldInFocus } from './phone-field.ts';
 import { idle, keyboardUp, tick, wait, type PerformState } from './perform-state.ts';
 import { elementAt, focusedElement, withHelpers } from './page-function.ts';
@@ -14,6 +15,8 @@ import { scrollToSee } from './bring-into-view.ts';
 import { boxOf, click, drag, find, travel } from './reach-target.ts';
 import { onScreen, scroll } from './scroll.ts';
 import { describe, describeCondition, holds } from './targets.ts';
+import { nearMisses } from './near-misses.ts';
+import { watchWheel } from './wheel-watch.ts';
 import { TakeError } from './take-error.ts';
 
 export function asPressed(key: string): string {
@@ -36,7 +39,9 @@ async function until(s: PerformState, c: Condition, { timeout = DEFAULTS.timeout
     if (clock.frame >= give) {
       const sign = await botCheck(s.page);
       const what = `waited ${timeout / 1000} s${unfilmed ? ', off camera,' : ''} for ${describeCondition(c)}`;
-      throw new TakeError(s.current, sign ? botCheckMessage(what, sign) : `${what}. If the app needs longer, give the step a longer "timeout", in milliseconds`);
+      const meant = 'visible' in c ? c.visible : 'text' in c ? c : undefined;
+      const other = sign || !meant ? '' : await nearMisses(s.page, meant);
+      throw new TakeError(s.current, sign ? botCheckMessage(what, sign) : `${what}${other || '. If the app needs longer, give the step a longer "timeout", in milliseconds'}`);
     }
     waited = true;
     await (unfilmed ? unfilmed.tick(true) : idle(s));
@@ -44,12 +49,12 @@ async function until(s: PerformState, c: Condition, { timeout = DEFAULTS.timeout
   if (held && !waited) addNote(log, nothingToWaitFor(c));
 }
 
-function afterTheText(el: Element) {
-  const field = (el.getRootNode() as Document | ShadowRoot).activeElement;
+const afterTheText = withHelpers(() => {
+  const field = focusedElement();
   if (!field || getSelection()?.toString()) return;
   if (field instanceof HTMLTextAreaElement) field.setSelectionRange(field.value.length, field.value.length);
   else getSelection()?.modify('move', 'forward', field instanceof HTMLInputElement ? 'lineboundary' : 'documentboundary');
-}
+}, focusedElement);
 
 const listInFocus = withHelpers(() => focusedElement()?.localName === 'select', focusedElement);
 
@@ -58,7 +63,7 @@ async function typeText(s: PerformState, step: Extract<Step, { do: 'type' }>, lo
   if (step.target) {
     const loc = await find(s, step.target);
     log.target = await click(s, loc, step.target);
-    await loc.evaluate(afterTheText).catch(() => {});
+    await frameInFocus(page).then(({ frame }) => frame.evaluate(afterTheText)).catch(() => {});
   }
   if (s.phone) await keyboardUp(s, s.phone, step.target);
   if (step.target) await wait(s, PACING.settle);
@@ -105,13 +110,15 @@ async function scrollStep(s: PerformState, step: Extract<Step, { do: 'scroll' }>
   const room = length === undefined ? 0 : Math.max(0, length - (s.clock.frame - log.start) - frames(PACING.gap));
   if ('by' in step) {
     const here = step.with && { place: { at: s.pointer, view: onScreen(s) } };
+    const wheelUsed = await watchWheel(s.page);
     const moved = await holding(s, step.with, 'scroll', () => scroll(s, step.by, { room, ...here }));
-    if (!moved && !step.with)
-      addNote(log, s.eventLog.focus ? 'nothing scrolled: a component video keeps the page still, and no list in the component scrolls that way' : "the page didn't scroll (fine if something under the pointer was meant to, like a map; otherwise the page may be locked, e.g. by an open menu)");
+    const used = await wheelUsed(s.pointer);
+    if (!moved && !step.with && !used)
+      addNote(log, s.eventLog.focus ? 'nothing scrolled: a component video keeps the page still, and no list in the component scrolls that way' : "the page didn't scroll (it may be locked, e.g. by an open menu, or be shorter than it looks)");
     return;
   }
   const loc = await find(s, step.target);
-  const { seen, moved } = await scrollToSee(s, loc, room);
+  const { seen, moved } = await scrollToSee(s, loc, { room, toTop: true });
   if (!seen || seen[2] - seen[0] < 2 || seen[3] - seen[1] < 2) throw new TakeError(s.current, `${describe(step.target)} can't be scrolled into view: nothing that holds it scrolls that far`);
   if (!moved) addNote(log, `nothing scrolled: ${describe(step.target)} is already on screen; scroll "by" a distance to move the page`);
   log.target = await boxOf(s, loc, step.target);

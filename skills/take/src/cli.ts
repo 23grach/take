@@ -7,15 +7,17 @@ import { checkedTake, loadTake, readyTake } from './take/load.ts';
 import { readCaptureFiles } from './drivers/web/record.ts';
 import type { Mode } from './drivers/web/capture.ts';
 import { compose } from './compose/compose.ts';
+import { loadTheme } from './compose/themes.ts';
 import { videoSize } from './compose/looked.ts';
 import { formatCheckReport } from './check/check.ts';
 import { inspect } from './check/inspect.ts';
 import { filesOf, findTake, openWork, takeAt, takeOf, videoAt } from './take-files.ts';
 import { run } from './run.ts';
 import { isLoginName } from './take/format.ts';
+import { closest } from './take/closest.ts';
 import { addressWarning, shownUrl } from './take/address.ts';
 import { probe, type ProbeShot } from './probe/probe.ts';
-import { storyboard } from './probe/storyboard.ts';
+import { stepsWork, storyboard } from './probe/storyboard.ts';
 import { siteHost, forgetLogin, loginPath, readLogin, savedLogins, signIn, writeLogin } from './drivers/web/login.ts';
 import { loginCommand, VISIBLE_NOTE } from './drivers/web/browser.ts';
 import { loginFromChrome } from './drivers/web/chrome-login.ts';
@@ -41,7 +43,7 @@ Commands:
             --theme <name>  --headed (show the browser)
             plays twice as fast as the video; --slow plays at the video's pace
   run       record a take, check it, and save the video next to it
-            --mode studio (default, exact) | live (a quick draft: <take>-draft.mp4)
+            --mode studio (default, exact) | live (a quick draft with half the pictures: <take>-draft.mp4)
             --theme <name>  --out <file or folder>  --headed
             --keep (leave the frames and the rehearsal, which are deleted once the video passes)
   compose   make the video again from the frames of a failed check or of take run --keep
@@ -60,28 +62,29 @@ Examples:
   take run takes/new-project.json --theme plain --out plain.mp4
 `;
 
+const options = {
+  mode: { type: 'string' },
+  out: { type: 'string' },
+  theme: { type: 'string' },
+  address: { type: 'string' },
+  name: { type: 'string' },
+  'from-chrome': { type: 'boolean', default: false },
+  headed: { type: 'boolean', default: false },
+  slow: { type: 'boolean', default: false },
+  'no-loop': { type: 'boolean', default: false },
+  'no-update': { type: 'boolean', default: false },
+  keep: { type: 'boolean', default: false },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+} as const;
+
 let parsed;
 try {
-  parsed = parseArgs({
-    allowPositionals: true,
-    options: {
-      mode: { type: 'string' },
-      out: { type: 'string' },
-      theme: { type: 'string' },
-      address: { type: 'string' },
-      name: { type: 'string' },
-      'from-chrome': { type: 'boolean', default: false },
-      headed: { type: 'boolean', default: false },
-      slow: { type: 'boolean', default: false },
-      'no-loop': { type: 'boolean', default: false },
-      'no-update': { type: 'boolean', default: false },
-      keep: { type: 'boolean', default: false },
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-    },
-  });
+  parsed = parseArgs({ allowPositionals: true, options });
 } catch (e) {
-  process.stderr.write(`✗ take: ${(e as Error).message.split('. ')[0]}; take --help lists what there is\n`);
+  const said = (e as Error).message.split('. ')[0];
+  const near = closest(/^Unknown option '--([^']*)'/.exec(said)?.[1] ?? '', Object.keys(options));
+  process.stderr.write(`✗ take: ${said}${near ? ` (did you mean --${near}?)` : ''}; take --help lists what there is\n`);
   process.exit(1);
 }
 const { values: opts, positionals } = parsed;
@@ -124,7 +127,8 @@ const commands: Record<string, () => number | Promise<number>> = {
 if (opts.version) process.stdout.write(`${pkg.version}\n`);
 else if (!command || opts.help) process.stdout.write(usage);
 else if (!commands[command]) {
-  process.stderr.write(`✗ take: there is no "${command}" command\n\n${usage}`);
+  const near = closest(command, Object.keys(commands));
+  process.stderr.write(`✗ take: there is no "${command}" command${near ? `. Did you mean take ${near}?` : ''}\n${near ? '' : `\n${usage}`}`);
   process.exitCode = 1;
 } else process.exitCode = misuse() ? fail(misuse()!) : await Promise.resolve().then(commands[command]).catch(explain);
 
@@ -208,8 +212,10 @@ async function composeCommand(): Promise<number> {
   const files = filesOf(givenTake());
   const captured = readCaptureFiles(files.capture).info;
   const out = videoAt(outFlag, files);
+  const theme = themeFlag ?? captured.theme;
+  if (opts.address !== undefined && (captured.shows || !loadTheme(theme).theme.window)) process.stdout.write('⚠ this video shows no address bar, so --address changes nothing\n');
   process.stdout.write(`Composing ${file}…\n`);
-  const r = await compose({ capture: files.capture, out, theme: themeFlag ?? captured.theme, appearance: captured.appearance, address: opts.address });
+  const r = await compose({ capture: files.capture, out, theme, appearance: captured.appearance, address: opts.address });
   process.stdout.write(`✓ ${r.size.join('×')}, ${r.frames} frames (${r.seconds.toFixed(2)} s) in ${r.renderSeconds} s → ${path.relative(process.cwd(), r.file) || r.file}\n${r.note ? `⚠ ${r.note}\n` : ''}`);
   return 0;
 }
@@ -265,14 +271,13 @@ async function probeCommand(): Promise<number> {
   if (!r.shots.length) return fail(r.error!);
   const outlineOf = (s: ProbeShot, intro: string) => `${intro} (${path.relative(process.cwd(), path.join(out, s.outline))}):\n${(s.shown ?? readFileSync(path.join(out, s.outline), 'utf8')).trimEnd()}\n`;
   if (r.shots[0].error) process.stdout.write(`✗ before step 1: ${r.shots[0].error}\n${outlineOf(r.shots[0], 'What the page had')}`);
+  else if (r.setup) process.stdout.write(`✓ setup  ${r.setup.done} of ${r.setup.done + r.setup.skipped} done${r.setup.skipped ? `, ${r.setup.skipped} skipped: not on the page` : ''}\n`);
   for (const s of r.shots.slice(1)) {
-    const time = r.script?.steps[s.step - 1];
-    const warnings = [s.note, time?.atLeast && `its "ms" is shorter than the step needs: it can't be under ${time.atLeast.toFixed(2)} s`].filter(Boolean);
-    process.stdout.write(`${s.error ? '✗' : '✓'} ${String(s.step).padStart(2)}  ${time ? `${time.length.toFixed(2)} s  ` : ''}${s.label}${warnings.map((w) => `\n      ⚠ ${w}`).join('')}${s.error ? `\n      ${s.error}` : ''}\n${s.error ? outlineOf(s, 'What the page had at that point') : ''}`);
+    process.stdout.write(`${s.error ? '✗' : '✓'} ${String(s.step).padStart(2)}  ${s.length ? `${s.length.toFixed(2)} s  ` : ''}${s.label}${s.note ? `\n      ⚠ ${s.note}` : ''}${s.error ? `\n      ${s.error}` : ''}\n${s.error ? outlineOf(s, 'What the page had at that point') : ''}`);
   }
   const sheet = await storyboard(r, out, path.join(out, 'storyboard.jpg'), { theme: themeFlag ?? take.theme });
   const done = r.shots.length - 1 - (r.ok ? 0 : 1);
-  process.stdout.write(`${r.script ? `All ${take.steps.length} steps work. The video will be about ${r.script.total.toFixed(1)} s` : `Stopped at step ${done + 1} of ${take.steps.length}`}. Storyboard: ${path.relative(process.cwd(), sheet)}\n`);
+  process.stdout.write(`${r.script ? `${stepsWork(take.steps.length)}. The video will be about ${r.script.total.toFixed(1)} s` : `Stopped at step ${done + 1} of ${take.steps.length}`}. Storyboard: ${path.relative(process.cwd(), sheet)}\n`);
   if (r.ok && take.steps.every((s) => s.do === 'hold')) process.stdout.write(`\n${outlineOf(r.shots[0], 'The first screen')}`);
   return r.ok ? 0 : 1;
 }

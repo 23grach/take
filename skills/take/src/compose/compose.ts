@@ -316,8 +316,8 @@ function safariPhoneStates(source: FrameSource, look: PhoneTheme, appearance: Ap
   let colors: string[] = [];
   const bandOf = (g: number) => {
     if (tops.length < log.frames) [tops, colors] = [everyFrame(log.tops!, log.frames), everyFrame(log.edges!, log.frames).map((edges) => edges.page)];
-    const { pieces } = bandAt(tops, colors, g);
-    return { pieces: pieces.map((p) => ('frame' in p ? { top: p.top, height: p.height, row: p.row, src: info.frames[p.frame] } : p)) };
+    const { pieces } = bandAt(tops, colors, g, log.above?.findLast(([at]) => at <= g)?.[1]);
+    return { pieces: pieces.map((p) => ('color' in p ? p : { top: p.top, height: p.height, row: p.row, src: 'file' in p ? p.file : info.frames[p.frame] })) };
   };
   const strips: Record<EdgeSide, [number, string | null][]> = { top: [], bottom: [] };
   const seen = async (side: EdgeSide, frame: number, edge: EdgeColor) => {

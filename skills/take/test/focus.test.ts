@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
-import { focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
+import { besideComponent, focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
 import { probe } from '../src/probe/probe.ts';
 import { run } from '../src/run.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
 import { ffmpegPath } from '../src/media-tools.ts';
 import { clickGaps, PACING } from '../src/drivers/web/pacing.ts';
+import type { ServerResponse } from 'node:http';
 import { servePage, validTake, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8">
@@ -141,12 +142,17 @@ const MENU = `<!doctype html><meta charset="utf-8"><style>
 <button id="open">Options</button>
 <div id="menu" role="menu" hidden><div role="menuitem">Duplicate</div></div>
 <p id="reveal">Another part of the page</p>
+<b style="position: absolute; left: 160px; top: 10px">New here</b>
+<div id="grows" style="position: absolute; left: 20px; top: 120px; transform: scale(0)"><b>Grown</b></div>
+<div id="comes" style="position: absolute; left: -9999px; top: 160px"><b>Come in</b></div>
 <div id="card"><a href="/next">More</a></div>
 <div id="tall"><h2>Tall panel</h2></div>
 <script>
   document.getElementById('open').onclick = () => {
     document.getElementById('menu').hidden = false;
     document.getElementById('reveal').style.opacity = 1;
+    document.getElementById('grows').style.transform = 'none';
+    document.getElementById('comes').style.left = '20px';
   };
 </script>`;
 
@@ -163,9 +169,10 @@ test('a menu that waits hidden in the page shows when the component opens it, th
       { do: 'click', target: { role: 'button', name: 'Options' }, waitFor: { visible: { role: 'menuitem', name: 'Duplicate' } } },
     ]);
     assert.ok(ok, error);
-    assert.equal(outlines[0].trim(), '- button "Options"');
+    assert.match(outlines[0], /^- button "Options"/);
     assert.match(outlines[1], /- menuitem "Duplicate"/);
-    assert.doesNotMatch(outlines[1], /Another part/);
+    assert.match(outlines[1], /Grown[^]*Come in/);
+    for (const outline of outlines) assert.doesNotMatch(outline, /Another part|New here/);
   } finally {
     await site.close();
   }
@@ -305,4 +312,85 @@ test('a component whose edges would vanish stands on grey, in the page and in th
   } finally {
     await site.close();
   }
+});
+
+const LATER = (_: unknown, res: ServerResponse) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><meta charset="utf-8"><style>body { margin: 0 } section { padding: 40px }</style>
+  <main><section><div id="days"><button>Next</button> <span>May</span></div></section><div style="height: 5000px"></div></main>
+  <script>
+    document.querySelector('button').onclick = () => {
+      const lazy = document.createElement('section');
+      lazy.innerHTML = '<div style="position: relative"><button>Next</button><b style="position: absolute">June</b></div>';
+      document.querySelector('main').append(lazy);
+      const shell = document.createElement('div');
+      shell.innerHTML = '<div role="tooltip" style="position: fixed; left: 200px; top: 100px">Moved on</div>';
+      document.querySelector('section').append(shell);
+    };
+  </script>`);
+
+test('parts of the page that load later stay out of a component video, and what floats above it shows', async () => {
+  const site = await servePage(LATER);
+  try {
+    const next = { do: 'click', target: { role: 'button', name: 'Next' } };
+    const { ok, error, notes, outlines } = await rehearse(site, 'later', { css: '#days' }, [next, next, { do: 'hold', ms: 100 }]);
+    assert.ok(ok, error);
+    assert.equal(notes, undefined);
+    assert.match(outlines[1], /Moved on/);
+    assert.doesNotMatch(outlines[1], /June/);
+  } finally {
+    await site.close();
+  }
+});
+
+const SWAPPED = `<!doctype html><meta charset="utf-8"><h1>Docs</h1><main><section class="other"><b>Another</b></section><section class="card"><b>First</b> <button>Copy</button> <button>Wrap</button> <button>Later</button> <button>Thank</button> <button>Empty</button></section></main>
+<script>
+  const again = (words) => {
+    const card = document.querySelector('.card').cloneNode(true);
+    card.removeAttribute('data-take-on');
+    card.querySelector('b').textContent = words;
+    return card;
+  };
+  const thanks = Object.assign(document.createElement('p'), { textContent: 'Thank you' });
+  document.addEventListener('click', ({ target }) => {
+    const card = document.querySelector('.card');
+    const main = document.querySelector('main');
+    if (target.textContent === 'Copy') card.replaceWith(again('Second'));
+    if (target.textContent === 'Wrap') {
+      const next = document.createElement('main');
+      next.append(Object.assign(document.createElement('section'), { textContent: 'Another again' }), again('Third'));
+      main.replaceWith(next);
+    }
+    if (target.textContent === 'Later') {
+      const next = again('Fourth');
+      card.remove();
+      setTimeout(() => main.append(next), 200);
+    }
+    if (target.textContent === 'Thank') card.replaceWith(thanks);
+    if (target.textContent === 'Empty') card.remove();
+  });
+</script>`;
+
+test('a component the site swaps for a new copy stays in the picture, whatever part of the page is swapped, and an empty picture is noted', async () => {
+  const site = await servePage(SWAPPED);
+  const click = (name: string, says?: string) => ({ do: 'click', target: { role: 'button', name }, ...(says ? { waitFor: { text: says } } : {}) });
+  try {
+    const kept = await rehearse(site, 'swapped', { css: '.card' }, [click('Copy', 'Second'), click('Wrap', 'Third'), click('Later', 'Fourth'), click('Thank', 'Thank you'), { do: 'hold', ms: 100 }]);
+    assert.ok(kept.ok, kept.error);
+    assert.equal(kept.notes, undefined);
+    ['Second', 'Third', 'Fourth', 'Thank you'].forEach((words, i) => assert.match(kept.outlines[i + 1], new RegExp(words)));
+    for (const outline of kept.outlines) assert.doesNotMatch(outline, /Docs|Another/);
+    const gone = await rehearse(site, 'emptied', { css: '.card' }, [click('Empty'), { do: 'hold', ms: 100 }]);
+    assert.match(`${gone.notes}`, /^step 1: nothing of the component is on the page after this step, so the picture is empty$/);
+  } finally {
+    await site.close();
+  }
+});
+
+test('the cursor waits beside the component, inside the picture', () => {
+  const region = focusRegion({ x: 500, y: 300, width: 200, height: 200 }, [48, 48, 48, 48], [1920, 1080], 5);
+  const framing = { region, element: { x: 500, y: 300, width: 200, height: 200 }, viewport: [1440, 900] as [number, number], tinted: false };
+  const [x, y] = besideComponent(framing);
+  assert.ok(x > 700 && x < region.x + region.width && y > 300 && y < 500, `${x}, ${y}`);
+  const wide = { x: 0, y: 300, width: 1440, height: 100 };
+  const [, below] = besideComponent({ ...framing, element: wide, region: focusRegion(wide, [48, 0, 48, 0], [1920, 1080], 5) });
+  assert.ok(below > 400 && below < 700, `${below}`);
 });

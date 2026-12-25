@@ -8,6 +8,12 @@ export function askedForPassword(url: string, given?: SitePassword): string {
   return `${url} asks for a user name and password in the browser's own prompt, which Take can't fill in. Film a copy without the prompt (the app on your computer, for example), or add them to target.url yourself: ${protocol}//name:password@${host}${pathname}. They never show in the video, but they stay in the take, so keep that file private`;
 }
 
+export function refusedToOpen(url: string, status: number): string {
+  const answered = `${url} answered with error ${status}`;
+  if (isLocalUrl(url) || ![401, 403, 429].includes(status)) return `${answered}; check the address and that the app is running`;
+  return `${answered}, so the site doesn't let Take in. Open the address in your own browser: if it shows there without signing in, the site blocks automated browsers and Take can't film it`;
+}
+
 export function openProblem(url: string, error: string, waitedSeconds: number): string {
   const shown = shownUrl(url);
   const code = /net::(ERR_\w+)/.exec(error)?.[1] ?? '';

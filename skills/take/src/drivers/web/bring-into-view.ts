@@ -13,6 +13,7 @@ interface Ask {
   pointer: Point;
   aim: typeof PACING.aim;
   gap: number;
+  toTop: boolean;
 }
 
 interface Move extends Place {
@@ -50,7 +51,7 @@ export function clicks(el: Element, hit: Element, [x, y]: Point): boolean {
   return stretched && !!card && card !== document.body && holds(card, el);
 }
 
-function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap }: Ask): Look {
+function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap, toTop }: Ask): Look {
   const root = document.scrollingElement ?? document.documentElement;
   const owner = windowOwner();
   const placed = (r: DOMRect): Edges => [r.left + sx, r.top + sy, r.right + sx, r.bottom + sy];
@@ -86,8 +87,10 @@ function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap }: Ask)
     return { view, at: at ?? near[0] ?? pointer };
   };
   const window: Edges = meet(clip, [sx, sy, sx + innerWidth, sy + innerHeight]);
-  const needed = (start: number, end: number, lo: number, hi: number) => {
+  const startsApart = toTop && (el.matches('h1, h2, h3, h4, h5, h6, [role=heading]') || box[3] - box[1] > (window[3] - window[1]) / 2);
+  const needed = (start: number, end: number, lo: number, hi: number, starts = false) => {
     const [size, space] = [end - start, hi - lo];
+    if (starts) return start >= lo && start <= lo + space * 0.4 ? 0 : Math.round(start - lo - space * 0.12);
     const enough = size <= space ? start >= lo - 2 && end <= hi + 2 : Math.min(end, hi) - Math.max(start, lo) >= space / 2;
     return enough ? 0 : Math.round((start + end) / 2 - (lo + hi) / 2);
   };
@@ -97,7 +100,7 @@ function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap }: Ask)
   let hidden = 0;
   for (const { holder, child } of levels) {
     const [l, t, r, b] = child === el ? box : placed(child.getBoundingClientRect());
-    const wants: Point = [needed(l, r, view[0], view[2]), needed(t, b, view[1], view[3])];
+    const wants: Point = [needed(l, r, view[0], view[2]), needed(t, b, view[1], view[3], startsApart && child === el)];
     const can = wants.map((want, axis) => Math.sign(want) * Math.min(Math.abs(want), want ? roomy(holder, axis ? [0, want] : [want, 0]) : 0)) as Point;
     if (Math.abs(can[0]) >= 1 || Math.abs(can[1]) >= 1) {
       hidden++;
@@ -111,7 +114,7 @@ function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap }: Ask)
   const inside: Point = [box[0] + el.clientLeft + (parseFloat(style.paddingLeft) || 0), box[1] + el.clientTop + (parseFloat(style.paddingTop) || 0)];
   if (move) return { seen, inside, move: { ...move, levels: hidden } };
   if (seen[2] - seen[0] < 1 || seen[3] - seen[1] < 1) return { seen, inside };
-  const [x, y] = pointIn(seen, aim);
+  const [x, y] = startsApart ? [(seen[0] + seen[2]) / 2, seen[1] + 2] : pointIn(seen, aim);
   const hit = elementAt(x - sx, y - sy);
   if (!hit || clicks(el, hit, [x - sx, y - sy])) return { seen, inside };
   let cover: Element | null = hit;
@@ -121,7 +124,8 @@ function lookFor(el: Element, { shift: [sx, sy], clip, pointer, aim, gap }: Ask)
   const above = over[1] + over[3] < view[1] + view[3];
   const free = above ? view[3] - over[3] : over[1] - view[1];
   const dy = Math.round(above ? box[1] - over[3] - gap : box[3] - over[1] + gap);
-  if (free < Math.min(box[3] - box[1], view[3] - view[1]) + gap || !dy) return { seen, inside };
+  const clear = Math.min(box[3] - box[1], (view[3] - view[1]) * (startsApart ? 0.4 : 1));
+  if (free < clear + gap || !dy) return { seen, inside };
   const sticky = getComputedStyle(cover).position === 'sticky';
   const fading: number[] = [];
   for (let e: Element | null = hit; e; e = parentOf(e)) fading.push(Number(getComputedStyle(e).opacity));
@@ -150,12 +154,16 @@ export async function throughFrames<T>(s: PerformState, loc: Locator, look: (cha
   }
 }
 
-const lookAt = (s: PerformState, loc: Locator) =>
+const CENTRE: typeof PACING.aim = { right: 0, down: 0, maxRight: 0, maxDown: 0 };
+
+export const aimOf = (s: PerformState) => (s.phone ? CENTRE : PACING.aim);
+
+const lookAt = (s: PerformState, loc: Locator, toTop: boolean) =>
   throughFrames(s, loc, async (chain) => {
     let [clip, shift]: [Edges, Point] = [onScreen(s), [0, 0]];
     let last: Look | undefined;
     for (const part of chain) {
-      last = await part.evaluate(look, { shift, clip, pointer: s.pointer, aim: PACING.aim, gap: CLEAR_OF_COVER });
+      last = await part.evaluate(look, { shift, clip, pointer: s.pointer, aim: aimOf(s), gap: CLEAR_OF_COVER, toTop: toTop && part === chain.at(-1) });
       if (last.move) return last;
       [clip, shift] = [last.seen, last.inside];
     }
@@ -165,18 +173,18 @@ const lookAt = (s: PerformState, loc: Locator) =>
 const TRIES = 8;
 const COVER_RESTS = 150;
 
-export async function scrollToSee(s: PerformState, loc: Locator, room = 0): Promise<{ seen?: Edges; moved: boolean }> {
+export async function scrollToSee(s: PerformState, loc: Locator, { room = 0, toTop = false } = {}): Promise<{ seen?: Edges; moved: boolean }> {
   const f0 = s.clock.frame;
   let moved = false;
   for (let tries = 0; tries < TRIES; tries++) {
-    const now = await lookAt(s, loc);
+    const now = await lookAt(s, loc, toTop);
     if (!now?.move) return { seen: now?.seen, moved };
     const { by, view, at, levels, cover } = now.move;
     if (cover) {
       await wait(s, COVER_RESTS);
-      if (`${(await lookAt(s, loc))?.move?.cover}` !== `${cover}`) continue;
+      if (`${(await lookAt(s, loc, toTop))?.move?.cover}` !== `${cover}`) continue;
     }
     moved = (await scroll(s, by, { room: Math.round(Math.max(0, room - (s.clock.frame - f0)) / levels), place: { view, at } })) || moved;
   }
-  return { seen: (await lookAt(s, loc))?.seen, moved };
+  return { seen: (await lookAt(s, loc, toTop))?.seen, moved };
 }

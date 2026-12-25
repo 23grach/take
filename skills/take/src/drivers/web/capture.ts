@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright-core';
 import type { Clock } from './clock.ts';
-import { realtimeClock } from './clock.ts';
 import { downloadsDone, giveUpDownloads } from './browser.ts';
-import { freezeEmbeddedFrames, inEveryOrigin } from './embedded-frames.ts';
-import { stepMedia, watchMedia, type Played } from './media.ts';
+import { freezeEmbeddedFrames, inEveryOrigin, originsOf } from './embedded-frames.ts';
+import { SPARE_SECONDS, stepMedia, watchMedia, type Played } from './media.ts';
 import { acrossReload } from './new-document.ts';
+import { loopsEnd, measuresWithTime, READS_IN_A_LOOP, SHORTEST_INTERVAL_MS } from './page-clock.ts';
 import { reportTimerErrors } from './page-errors.ts';
 import { stopIfGaveUp } from './page-watch.ts';
 import type { Box, CAPTURE_FORMAT } from './events.ts';
@@ -14,7 +14,7 @@ import { clipToViewport } from './focus.ts';
 import { stepPictures, watchPictures } from './pictures.ts';
 import { withHelpers } from './page-function.ts';
 import { rootsIn } from './roots.ts';
-import { hasSafariWindow, photograph, UPRIGHT } from './safari-window.ts';
+import { hasSafariWindow, photograph, photographAbove, UPRIGHT } from './safari-window.ts';
 import { smoothScrollsWithTime, type GlidingWindow } from './smooth-scroll.ts';
 import type { SoundCatcher } from './sound.ts';
 import { streamsWithTime } from './streams.ts';
@@ -45,10 +45,15 @@ export interface Recorder {
   crop?(region: Box, width: number): Promise<void>;
   videos?: [number, Box[]][];
   saved?(f: number): Promise<void>;
+  filmAbove?: FilmAbove;
 }
 
+export type FilmAbove = (scrollY: number) => Promise<string>;
+
 const QUALITY = 92;
+const PICTURE_EVERY = 2;
 export const frameFile = (i: number) => `frames/f${String(i).padStart(5, '0')}.jpg`;
+const aboveFile = (i: number) => `frames/above${String(i).padStart(5, '0')}.jpg`;
 
 export function dateMovesAsPicturesLoad(): boolean {
   const w = globalThis as { __pwClock?: { controller?: { now(): number; _now?: { time: number }; __takeLoads?: true } } };
@@ -156,11 +161,13 @@ export async function freezePage(page: Page, unthrottled = false): Promise<CDPSe
   const now = Math.floor(Date.now() / 1000) * 1000;
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
+  await page.context().addInitScript(loopsEnd, [READS_IN_A_LOOP, SHORTEST_INTERVAL_MS] as [number, number]);
+  await page.context().addInitScript(measuresWithTime);
   await page.context().addInitScript(reportTimerErrors);
   const seen = { media: false, unthrottled, viewTransition: false };
   pageState.set(page, seen);
   await page.context().exposeBinding('__takeMediaPlays', () => void (seen.media = true));
-  await page.context().addInitScript(watchMedia);
+  await page.context().addInitScript(watchMedia, SPARE_SECONDS);
   if (unthrottled) {
     await page.context().exposeBinding('__takeViewTransition', () => void (seen.viewTransition = true));
     await page.context().addInitScript(watchViewTransitions);
@@ -193,7 +200,7 @@ export async function studio(
   cdp: CDPSession,
   viewport: [number, number],
   scale: number,
-  { mobile = false, fps = 60, sound }: { mobile?: boolean; fps?: number; sound?: SoundCatcher } = {},
+  { mobile = false, fps = 60, sound, draft = false }: { mobile?: boolean; fps?: number; sound?: SoundCatcher; draft?: boolean } = {},
 ): Promise<Recorder> {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
   const safari = hasSafariWindow(page);
@@ -219,6 +226,16 @@ export async function studio(
   const videos: [number, Box[]][] = [];
   const writes: Promise<void>[] = [];
   let writeError: Error | undefined;
+  const write = (file: string, jpeg: Buffer) => fs.promises.writeFile(path.join(dir, file), jpeg).catch((e: Error) => void (writeError ??= e));
+  let shown: { jpeg?: Buffer; since: number } = { since: 0 };
+  let above: { since: number; scrollY: number; file: string } | undefined;
+  const filmAbove: FilmAbove = async (scrollY) => {
+    if (above?.since === shown.since && above.scrollY === scrollY) return above.file;
+    const jpeg = await acrossReload(page, () => picture(page, photographAbove(page, scrollY, QUALITY)));
+    above = { since: shown.since, scrollY, file: aboveFile(frame - 1) };
+    writes[frame - 1] = Promise.all([writes[frame - 1], write(above.file, jpeg)]).then(() => {});
+    return above.file;
+  };
   const clock: Clock = {
     fps,
     get frame() {
@@ -241,9 +258,10 @@ export async function studio(
         }
         await new Promise((r) => setTimeout(r, 15));
       }
-      const jpeg = await acrossReload(page, () => picture(page, shoot()));
+      const jpeg = draft && frame % PICTURE_EVERY && shown.jpeg ? shown.jpeg : await acrossReload(page, () => picture(page, shoot()));
       await stepAnimations(page, 0, true);
-      writes[frame] = fs.promises.writeFile(path.join(dir, frameFile(frame)), jpeg).catch((e: Error) => void (writeError ??= e));
+      writes[frame] = write(frameFile(frame), jpeg);
+      if (!shown.jpeg?.equals(jpeg)) shown = { jpeg, since: frame };
       frame++;
     },
   };
@@ -262,7 +280,7 @@ export async function studio(
       await Promise.all(writes);
       if (writeError) throw writeError;
       const shows = clip && { x: clip.x, y: clip.y, width: clip.width, height: clip.height };
-      return { mode: 'studio', fps, frames: Array.from({ length: frame }, (_, i) => frameFile(i)), images: frame, ...(shows ? { shows } : {}) };
+      return { mode: draft ? 'live' : 'studio', fps, frames: Array.from({ length: frame }, (_, i) => frameFile(i)), images: frame, ...(shows ? { shows } : {}) };
     },
     async resize(viewport) {
       [width, height] = viewport;
@@ -270,55 +288,13 @@ export async function studio(
       await draw(scale);
     },
     async crop(region, size) {
-      await draw(size / region.width);
-      clip = { ...clipToViewport(region, [width, height]), scale: 1 };
+      const zoom = size / region.width;
+      const embeds = originsOf(page).length > 1;
+      if (!embeds) await draw(zoom);
+      clip = { ...clipToViewport(region, [width, height]), scale: embeds ? zoom / scale : 1 };
     },
     saved: (f) => writes[f],
     videos,
-  };
-}
-
-export async function live(page: Page, dir: string, viewport: [number, number], scale: number, fps = 60): Promise<Recorder> {
-  fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
-  const shots: { file: string; at: number }[] = [];
-  const writes: Promise<void>[] = [];
-  const save = (data: Buffer, at: number) => {
-    const file = frameFile(shots.length);
-    shots.push({ file, at });
-    writes.push(fs.promises.writeFile(path.join(dir, file), data));
-  };
-  const start = async ([width, height]: [number, number]) => {
-    shots.length = 0;
-    save(await photograph(page, { type: 'jpeg', quality: QUALITY }), 0);
-    await page.screencast.start({
-      size: { width: Math.round(width * scale), height: Math.round(height * scale) },
-      quality: QUALITY,
-      onFrame: ({ data, timestamp }) => save(data, timestamp),
-    });
-  };
-  await start(viewport);
-  const clock = realtimeClock(fps);
-  return {
-    clock,
-    warmup: (ms) => page.waitForTimeout(ms),
-    async resize([width, height]) {
-      await page.screencast.stop();
-      await Promise.all(writes);
-      await page.setViewportSize({ width, height });
-      await start([width, height]);
-    },
-    async finish() {
-      await page.screencast.stop();
-      await Promise.all(writes);
-      const startedAt = clock.startedAt ?? Date.now();
-      const frames: string[] = [];
-      let s = 0;
-      for (let f = 0; f < clock.frame; f++) {
-        const end = startedAt + ((f + 1) * 1000) / fps;
-        while (s + 1 < shots.length && shots[s + 1].at <= end) s++;
-        frames.push(shots[s].file);
-      }
-      return { mode: 'live', fps, frames, images: new Set(frames).size };
-    },
+    ...(safari ? { filmAbove } : {}),
   };
 }

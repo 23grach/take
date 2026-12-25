@@ -69,6 +69,10 @@ test('the strips above and below the page take the colour Safari gives them', as
     assert.deepEqual(await strips('dialog::backdrop { background: rgb(0 0 0 / 0.5) }', '<dialog>Hi</dialog>', "document.querySelector('dialog').showModal()"), ['rgb(127 127 127)', 'rgb(127 127 127)']);
     assert.deepEqual(await strips(BARS, bars, "document.querySelector('header').remove(); document.querySelector('footer').style.display = 'none'"), [null, null]);
     assert.deepEqual(await strips(BARS, bars, "document.querySelector('header').style.transform = 'translateY(-100%)'"), [BLUE, BLUE], 'a header that slides away leaves its colour');
+    const search = '.search { position: fixed; top: 0; left: 0; right: 0; height: 74px } .list { position: absolute; top: 0; left: 0; right: 0; height: 100vh; background: rgb(32 192 112) } .shut { position: relative; height: 1px }';
+    const shut = "document.querySelector('.list').remove(); document.querySelector('.search').className = 'search shut'";
+    assert.deepEqual(await strips(search, '<div class="search"><div class="list">Results</div></div>'), [GREEN, GREEN], 'a full-screen list opened by a short bar gives its colour');
+    assert.deepEqual(await strips(search, '<div class="search"><div class="list">Results</div></div>', shut), [null, null], 'and takes it along when it closes');
   } finally {
     await browser.close();
   }

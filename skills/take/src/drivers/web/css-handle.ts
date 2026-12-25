@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { Frame, Page } from 'playwright-core';
 
 export function uniqueSelector(el: Element): string | null {
   const one = (sel: string) => {
@@ -40,6 +40,6 @@ export function uniqueSelector(el: Element): string | null {
   return null;
 }
 
-export async function installCssHandles(page: Page): Promise<void> {
+export async function installCssHandles(page: Page | Frame): Promise<void> {
   await page.evaluate(`globalThis.__takeUniqueSelector ??= ${uniqueSelector}`).catch(() => {});
 }

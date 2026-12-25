@@ -44,20 +44,19 @@ export function filmedFor(capture: string, video: VideoShape): Filmed | undefine
 }
 
 export async function inspect({ video, sheet, loop, mode, takeFile, files }: Inspection): Promise<Report> {
-  const studio = mode === 'studio';
+  const draft = mode === 'live';
   let filmed: Filmed | undefined;
   const report = await check(video, {
     loop,
-    exactFrames: studio,
-    draft: !studio,
+    draft,
     pageVideos: (shape) => {
       filmed = files && filmedFor(files.capture, shape);
       return filmed && pageVideoAreas(filmed);
     },
   });
-  const matches = filmed && studio ? compareWithRehearsal(filmed, files!.probe, takeFile) : undefined;
+  const matches = filmed && !draft ? compareWithRehearsal(filmed, files!.probe, takeFile) : undefined;
   const differs = matches?.filter((m) => m.differs > STEP_LIMIT) ?? [];
-  if (filmed && studio) report.findings.push(rehearsalFinding(matches, differs, files!.probe));
+  if (filmed && !draft) report.findings.push(rehearsalFinding(matches, differs, files!.probe));
   if (filmed && filmed.log.device !== 'phone' && !filmed.log.noCursor) {
     const covered = filmed.log.covered ?? [];
     report.covered = covered;
@@ -68,12 +67,21 @@ export async function inspect({ video, sheet, loop, mode, takeFile, files }: Ins
       detail: covered.length ? `the cursor covers words at ${when}: look at them on the contact sheet` : 'the cursor stays off the words',
     });
   }
+  if (filmed) report.findings.push(...(filmed.log.uninvited ?? []).map((detail): Finding => ({ name: 'on top', status: 'warn', detail })));
   if (filmed) report.findings.push(checkOpening(filmed.log, filmed.captured));
   const phone = filmed?.log.device === 'phone' ? { video, ...filmed } : undefined;
   if (phone) report.findings.push(...checkPhone(phone));
   report.ok = report.findings.every((f) => f.status !== 'fail');
-  await contactSheet(report, sheet, { loop, rehearsal: differs, phone: phone && phoneSheet(phone) });
+  await contactSheet(report, sheet, { loop, rehearsal: differs, phone: phone && phoneSheet(phone), window: filmed && windowIn(filmed) });
   return report;
+}
+
+function windowIn({ log, themeName }: Filmed): Box | undefined {
+  const { theme } = loadTheme(themeName, log.resolution);
+  if (log.device === 'phone' || log.focus || !theme.window) return undefined;
+  const { box, scale } = stageLayout(log, theme, themeName);
+  const [x, y, width, height] = [box.left, box.top, box.width, box.height].map((n) => Math.round(n * scale));
+  return { x, y, width, height };
 }
 
 function rehearsalFinding(matches: StepMatch[] | undefined, differs: StepMatch[], probe: string): Finding {

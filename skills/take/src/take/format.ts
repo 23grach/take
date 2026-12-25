@@ -53,7 +53,7 @@ export type Device = (typeof DEVICES)[number];
 
 export type Frame = 'safari' | 'plain';
 
-const APPEARANCES = ['light', 'dark'] as const;
+export const APPEARANCES = ['light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];
 
 export const onPage = (take: Take, viewport: [number, number]): Take => ({ ...take, target: { ...take.target, viewport } });
@@ -152,8 +152,12 @@ function checkOptional(c: Checks, v: Obj, path: string, inSetup: boolean) {
   else if (!isObj(v.target)) c.fail(`${path}.optional`, 'only a step with a "target" can be optional: it is skipped when the target isn\'t on the page');
 }
 
+const FROM_A_LIST = 'To choose from a drop-down list, "click" it, then "click" the option; if the browser draws the list itself, Take says what to do instead';
+
 function placeInStep(action: (typeof ACTIONS)[number], key: string, value: unknown): string | undefined {
   const inside = (field: string, name = key) => `in "${field}": { "${name}": ${show(value)} }`;
+  if (action === 'scroll' && key === 'to') return isObj(value) ? `in "target": ${show(value)}` : 'in "target" (scroll until it shows) or "by": [x, y] (scroll that many pixels)';
+  if (action === 'select' && ['option', 'value'].includes(key)) return `to a drop-down list, and "select" drags across words. ${FROM_A_LIST}`;
   if (action === 'wait') return CONDITION_KINDS.some((kind) => kind === key) ? inside('for') : undefined;
   if (!(STEP_FIELDS[action] as readonly string[]).includes('target')) return undefined;
   if (key === 'selector') return inside('target', 'css');
@@ -200,7 +204,7 @@ function checkStep(c: Checks, v: unknown, path: string, device: Device, inSetup:
       }
       break;
     case 'select':
-      if (!('text' in v)) c.fail(path, 'missing "text" (the words to drag across)');
+      if (!('text' in v)) c.fail(path, `missing "text" (the words to drag across). ${FROM_A_LIST}`);
       else if (typeof v.text !== 'string' || v.text === '') c.fail(`${path}.text`, `must be the words to drag across, got ${show(v.text)}`);
       break;
     case 'type':

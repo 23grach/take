@@ -1,5 +1,6 @@
 import type { Page } from 'playwright-core';
 import type { Appearance, Take, Target } from '../../take/format.ts';
+import type { FilmAbove } from './capture.ts';
 import { measureCaret, type Caret, type caretReader } from './caret.ts';
 import type { Clock } from './clock.ts';
 import { sameCursor, type Cursor, type cursorReader } from './cursor.ts';
@@ -7,7 +8,7 @@ import type { Event, EventLog, StepLog } from './events.ts';
 import { round, type Point, type Span } from './geometry.ts';
 import { PACING, frames } from './pacing.ts';
 import { fieldInFocus, type Silent } from './phone-field.ts';
-import { followEdges, followFold, followHistory, followKeyboard, followTop, keyboardSettled, phoneShown, type PhoneTrack } from './phone-follow.ts';
+import { followAbove, followEdges, followFold, followHistory, followKeyboard, followTop, keyboardSettled, phoneShown, type PhoneTrack } from './phone-follow.ts';
 import { coversThePage, outsideThePage } from './native-windows.ts';
 import { brokenPage, isLoading, stopIfGaveUp, watchOf } from './page-watch.ts';
 import { describe } from './targets.ts';
@@ -41,6 +42,7 @@ export interface PerformState {
   emptySince?: number;
   eventLog: EventLog;
   onFrame?: (log: EventLog) => void;
+  filmAbove?: FilmAbove;
 }
 
 export async function tick(s: PerformState, waiting = false) {
@@ -60,11 +62,12 @@ export async function tick(s: PerformState, waiting = false) {
   }
   await clock.tick(waiting);
   if (phone && watch) await Promise.all([followTop(phone, page, clock.frame - 1), followEdges(phone, page, clock.frame - 1), followHistory(phone, clock.frame - 1)]);
+  if (phone?.safari && watch && s.filmAbove) await followAbove(phone, clock.frame - 1, s.filmAbove);
   if (s.window) await followWindow(s.window, page, clock.frame - 1, s.events);
   if (s.urls.at(-1)![1] !== page.url()) s.urls.push([clock.frame - 1, page.url()]);
   s.eventLog.frames = clock.frame;
   s.onFrame?.(s.eventLog);
-  stopIfGaveUp(page);
+  await stopIfGaveUp(page);
   stopIfOutside(s);
   if (clock.frame % EMPTY_CHECK === 0) await stopIfEmpty(s);
 }

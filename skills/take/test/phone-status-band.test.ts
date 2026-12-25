@@ -35,6 +35,12 @@ test('content that has scrolled up past the page shows behind the status bar, ta
   assert.deepEqual(bandAt(tops, white(5), 4).pieces, [{ top: 0, height: 62, color: WHITE }], 'rows never on screen take the page colour');
 });
 
+test('rows filmed behind the status bar are shown as filmed, below the end of the page only', () => {
+  const tops = [pageTopAt(0), pageTopAt(30), pageTopAt(100)];
+  assert.deepEqual(bandAt(tops, white(3), 1, 'above.jpg').pieces, [{ top: 0, height: 32, color: WHITE }, { top: 32, height: 30, file: 'above.jpg', row: 32 }]);
+  assert.deepEqual(bandAt(tops, white(3), 2, 'above.jpg').pieces, [{ top: 0, height: 62, file: 'above.jpg', row: 0 }]);
+});
+
 test('rows above the page keep showing when the page grows, and move with what was added above them', () => {
   const longer = [pageTopAt(100), pageTopAt(200), pageTopAt(200, { scrollHeight: 2300 })];
   assert.deepEqual(bandAt(longer, white(3), 2).pieces, bandAt(longer, white(3), 1).pieces);
@@ -67,6 +73,8 @@ test('the page says how far its content moved and how deep the bars over it reac
     assert.deepEqual([pushed.page, pushed.scrollY, pushed.content], [1, 1200, 1000], 'two rows added above move the rows, not the picture');
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<header></header>'));
     assert.equal((await read()).depth, 56);
+    await page.evaluate(() => (document as unknown as { startViewTransition(change: () => void): { ready: Promise<void> } }).startViewTransition(() => {}).ready);
+    assert.equal((await read()).transition, true, 'a page transition covers the window only, so nothing is filmed above it meanwhile');
   } finally {
     await browser.close();
   }

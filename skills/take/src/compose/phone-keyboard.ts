@@ -1,4 +1,4 @@
-import { keyboardOpening, type Event, type EventLog, type KeyboardField, type KeyboardUp } from '../drivers/web/events.ts';
+import { keyboardOpening, type Event, type EventLog, type KeyboardField, type KeyboardLanguage, type KeyboardUp } from '../drivers/web/events.ts';
 import { ease, KEYBOARD_SLIDE } from '../drivers/web/pacing.ts';
 import { keyboardRise } from '../take/phone-geometry.ts';
 import type { PhoneTheme } from './phone.ts';
@@ -16,14 +16,19 @@ function glide(changes: readonly (readonly [number, number, true?])[], f: number
 
 const toggled = (changes: [number, boolean][], f: number, n: number) => glide(changes.map(([frame, on]) => [frame, on ? 1 : 0]), f, n);
 
-type KeyboardLayout = 'letters' | 'russian' | 'numbers' | 'symbols' | 'pad' | 'padSymbols';
+type LetterLayout = 'letters' | 'russian' | 'german' | 'french' | 'spanish';
+type KeyboardLayout = LetterLayout | 'numbers' | 'symbols' | 'pad' | 'padSymbols';
 type BottomRow = 'plain' | 'wide' | 'email' | 'url' | 'search';
-type KeyboardLanguage = 'en' | 'ru';
 type Keys = KeyboardField['keys'];
+
+export const LETTERS: Record<KeyboardLanguage, LetterLayout> = { en: 'letters', ru: 'russian', de: 'german', fr: 'french', es: 'spanish' };
 
 export const PAGES = {
   letters: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'],
   russian: ['йцукенгшщзх', 'фывапролджэ', 'ячсмитьбю'],
+  german: ['qwertzuiopü', 'asdfghjklöä', 'yxcvbnm'],
+  french: ['azertyuiop', 'qsdfghjklm', 'wxcvbn’'],
+  spanish: ['qwertyuiop', 'asdfghjklñ', 'zxcvbnm'],
   numbers: ['1234567890', '-/:;()$&@”', '.,?!’'],
   symbols: ['[]{}#%^*+=', '_\\|~<>€£¥•', '.,?!’'],
 };
@@ -34,25 +39,25 @@ const PAD_KEYS: Partial<Record<Keys, Partial<Record<KeyboardLayout, string>>>> =
   phone: { pad: '1234567890', padSymbols: '*#+' },
 };
 const NAMED: Record<string, string> = { ' ': 'space', Space: 'space', Enter: 'return', '\n': 'return', Backspace: 'delete' };
-const SAME_KEY: Record<string, string> = { ё: 'е', '"': '”', '“': '”', "'": '’', '‘': '’' };
+const SAME_KEY: Record<string, string> = { ё: 'е', ß: 's', œ: 'o', æ: 'a', '"': '”', '“': '”', "'": '’', '‘': '’' };
 const isLetter = (char: string) => /\p{L}/u.test(char);
 
 function bottomRow(keys: Keys, layout: KeyboardLayout): BottomRow {
   if (keys === 'number' || keys === 'password') return 'wide';
   if (keys === 'search') return 'search';
-  return (keys === 'email' || keys === 'url') && layout === 'letters' ? keys : 'plain';
+  return (keys === 'email' || keys === 'url') && layout !== 'russian' && layout !== 'numbers' && layout !== 'symbols' ? keys : 'plain';
 }
 
-function layoutsWith(char: string, keys: Keys): KeyboardLayout[] {
+function layoutsWith(char: string, keys: Keys, language: KeyboardLanguage): KeyboardLayout[] {
   const pad = PAD_KEYS[keys];
   if (pad) return (Object.keys(pad) as KeyboardLayout[]).filter((layout) => pad[layout]!.includes(char));
-  return (Object.keys(PAGES) as (keyof typeof PAGES)[]).filter((layout) => (PAGES[layout].join('') + BOTTOM_ROW_KEYS[bottomRow(keys, layout)]).includes(char));
+  return [LETTERS[language], 'numbers' as const, 'symbols' as const].filter((layout) => (PAGES[layout].join('') + BOTTOM_ROW_KEYS[bottomRow(keys, layout)]).includes(char));
 }
 
 function firstLayout(keys: Keys, language: KeyboardLanguage): KeyboardLayout {
   if (PAD_KEYS[keys]) return 'pad';
   if (keys === 'number') return 'numbers';
-  return language === 'ru' ? 'russian' : 'letters';
+  return LETTERS[language];
 }
 
 interface Tap {
@@ -67,12 +72,14 @@ function tapsOf(typed: { frame: number; key: string }[], fieldAt: (f: number) =>
   const taps: Tap[] = [];
   for (const { frame, key } of typed) {
     const { keys, since } = fieldAt(frame);
-    const first = firstLayout(keys, languageAt(frame));
+    const language = languageAt(frame);
+    const first = firstLayout(keys, language);
     const now = taps.findLast((t) => t.frame >= since)?.then ?? first;
-    const char = SAME_KEY[key.toLowerCase()] ?? key.toLowerCase();
+    const typedKey = SAME_KEY[key.toLowerCase()] ?? key.toLowerCase();
+    const char = layoutsWith(typedKey, keys, language).length ? typedKey : typedKey.normalize('NFD')[0];
     if (NAMED[key]) taps.push({ frame, key: NAMED[key], on: now, then: key === ' ' || key === 'Space' ? first : now });
     else {
-      const layouts = layoutsWith(char, keys);
+      const layouts = layoutsWith(char, keys, language);
       const on = layouts.includes(now) ? now : layouts[0] ?? now;
       taps.push({ frame, key: layouts.length ? char : null, on, then: on, ...(isLetter(char) ? { shift: key !== key.toLowerCase() } : {}) });
     }
@@ -111,7 +118,12 @@ export function keyboardAt(log: EventLog, look: PhoneTheme['keyboard'], f: numbe
   const fieldAt = (h: number) => (fields.findLast(([frame]) => frame <= h) ?? fields[0])?.[1] ?? NO_FIELD;
   const typed = log.events.filter((e): e is Extract<Event, { type: 'key' }> => e.type === 'key' && e.frame >= opened && e.frame < closed);
   const letters = typed.filter((e) => e.key.length === 1 && isLetter(e.key));
-  const languageAt = (h: number): KeyboardLanguage => (/[а-яё]/i.test((letters.findLast((e) => e.frame <= h) ?? letters[0])?.key ?? '') ? 'ru' : 'en');
+  const languageAt = (h: number): KeyboardLanguage => {
+    const site = fieldAt(h).language ?? 'en';
+    const letter = (letters.findLast((e) => e.frame <= h) ?? letters[0])?.key;
+    if (letter === undefined) return site;
+    return /[а-яё]/i.test(letter) ? 'ru' : site === 'ru' ? 'en' : site;
+  };
   const taps = tapsOf(typed, fieldAt, languageAt);
   const { since, ...field } = fieldAt(g);
   const last = taps.findLast((t) => t.frame <= g && t.frame >= since);

@@ -35,10 +35,18 @@ const FRAME_URL = new RegExp(`${MARK}=(\\d+)-(\\d+)$`);
 const ONE_PIXEL = Buffer.from([1, 0, 1, 0]);
 const DECODER = 'https://take.invalid/';
 
+function typeIn(bytes: Buffer): string | undefined {
+  const start = bytes.subarray(0, 12).toString('latin1');
+  if (start.startsWith('GIF8')) return 'image/gif';
+  if (start.startsWith('\x89PNG')) return 'image/png';
+  if (start.startsWith('RIFF') && start.endsWith('WEBP')) return 'image/webp';
+  return start.slice(4).startsWith('ftypavi') ? 'image/avif' : undefined;
+}
+
 const moves = (type: string, bytes: Buffer) =>
   (type === 'image/gif' && !ONE_PIXEL.equals(bytes.subarray(6, 10))) ||
   (type === 'image/webp' && bytes.subarray(0, 64).includes('ANIM')) ||
-  (/^image\/(a?png)$/.test(type) && bytes.subarray(0, 4096).includes('acTL')) ||
+  (type === 'image/png' && bytes.subarray(0, 4096).includes('acTL')) ||
   (type === 'image/avif' && bytes.subarray(0, 64).includes('avis'));
 
 function reportInlinePictures(): void {
@@ -199,10 +207,11 @@ export async function watchPictures(page: Page, cdp: CDPSession): Promise<void> 
   })());
   const drawn = async (id: number, frame: number) => (await decoder()).evaluate(drawPicture, { id, frame });
   watched.set(page, { animated, reading, drawn });
-  const add = async (url: string, type: string, bytes: Buffer) => {
-    if (animated.has(url) || !bytes.length || !moves(type, bytes)) return;
+  const add = async (url: string, bytes: Buffer) => {
+    const type = typeIn(bytes);
+    if (animated.has(url) || !type || !moves(type, bytes)) return;
     const id = count++;
-    const opened = await (await decoder()).evaluate(openPicture, { data: bytes.toString('base64'), type: type === 'image/apng' ? 'image/png' : type, id }).catch(() => null);
+    const opened = await (await decoder()).evaluate(openPicture, { data: bytes.toString('base64'), type, id }).catch(() => null);
     if (!opened?.lengths.length) return void watchOf(page).notes.push(`Take can't read an animated picture (${url.slice(0, 100)}), so it may play too fast: look at that part of the video`);
     const { lengths, plays } = opened;
     if (lengths.length < 2) return;
@@ -227,11 +236,11 @@ export async function watchPictures(page: Page, cdp: CDPSession): Promise<void> 
   page.on('response', (response) => {
     const type = response.headers()['content-type']?.split(';')[0].trim().toLowerCase() ?? '';
     if (!ANIMATES.test(type) || !response.ok() || FRAME_URL.test(response.url())) return;
-    read(response.body().then((bytes) => add(askedFor(response), type, bytes)));
+    read(response.body().then((bytes) => add(askedFor(response), bytes)));
   });
   await page.context().exposeBinding('__takePicture', (_, url: string) => {
     const [head, data] = [url.slice(5, url.indexOf(',')), url.slice(url.indexOf(',') + 1)];
-    read(add(url, head.split(';')[0], head.endsWith(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data), 'latin1')));
+    read(add(url, head.endsWith(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data), 'latin1')));
   });
   await page.context().addInitScript(reportInlinePictures);
 }

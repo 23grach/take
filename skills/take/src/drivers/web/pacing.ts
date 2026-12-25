@@ -1,8 +1,8 @@
 import { PHONE } from '../../take/phone-geometry.ts';
-import type { Box } from './events.ts';
 export const PACING = {
   fps: 60,
   gap: 450,
+  look: 1000,
   start: [0.62, 0.72] as [number, number],
   travel: { base: 200, perDoubling: 150, unit: 50, min: 300, max: 1000 },
   arc: 0.06,
@@ -104,10 +104,7 @@ export function typingSchedule(text: string, cps: number, fps = PACING.fps): num
   return out;
 }
 
-export function startPoint([vw, vh]: [number, number], focus?: Box): [number, number] {
-  const { x, y, width, height } = focus ?? { x: 0, y: 0, width: vw, height: vh };
-  return [Math.round(x + width * PACING.start[0]), Math.round(y + height * PACING.start[1])];
-}
+export const startPoint = ([width, height]: [number, number]): [number, number] => [Math.round(width * PACING.start[0]), Math.round(height * PACING.start[1])];
 
 export function clickGaps(clicks: number, ms?: number): number[] {
   const n = clicks - 1;

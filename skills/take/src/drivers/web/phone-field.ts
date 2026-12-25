@@ -123,12 +123,15 @@ function focusedField(): FocusedField | null {
   const capitals = ['email', 'url', 'password'].includes(type) ? 'none' : ownOrForm('autocapitalize');
   const shift = capitals === 'characters' || (capitals === 'words' ? /(^|\s)$/ : /(^|[.!?]\s+|\n\s*)$/).test(before);
   const contact = /\b((e-?)?mail|name|phone|address|street|city|state|zip|post ?code|country|company|organi[sz]ation|birthday|job title)\b|телефон/i;
+  const site = (el.closest('[lang]')?.getAttribute('lang') || navigator.language).slice(0, 2).toLowerCase();
+  const language = (['ru', 'de', 'fr', 'es'] as const).find((l) => l === site) ?? 'en';
   const r = el.getBoundingClientRect();
   return {
     turn: `${location.href} ${(window as RaisedWindow).__takeTurn}`,
     span: [r.top, r.bottom],
     silent: field.readOnly ? 'readonly' : ['date', 'time', 'datetime-local', 'month', 'week'].includes(type) ? 'picker' : mode === 'none' ? 'inputmode' : (window as RaisedWindow).__takeRaised === el ? null : 'untapped',
     look: {
+      language,
       keys,
       passwords: signsIn && !isPad,
       enter,

@@ -3,13 +3,8 @@ import { describe, describeCondition } from '../drivers/web/targets.ts';
 import type { StepLog } from '../drivers/web/events.ts';
 import { frames } from '../drivers/web/pacing.ts';
 
-interface StepTime {
-  length: number;
-  atLeast?: number;
-}
-
 export interface Script {
-  steps: StepTime[];
+  steps: { length: number }[];
   total: number;
 }
 
@@ -19,11 +14,7 @@ export function timeline(take: Take, logs: StepLog[], total: number, { fps, loop
     const spent = (logs[i + 1]?.start ?? total) - log.start;
     return s.do === 'hold' ? Math.max(frames(s.ms), spent) : spent;
   });
-  const steps = spans.map((span, i): StepTime => {
-    const s = take.steps[logs[i].index];
-    return { length: span / fps, ...(s.do !== 'hold' && s.ms !== undefined && span > frames(s.ms) + 1 ? { atLeast: span / fps } : {}) };
-  });
-  return { steps, total: (spans.reduce((sum, span) => sum + span, 0) + loopFrames) / fps };
+  return { steps: spans.map((span) => ({ length: span / fps })), total: (spans.reduce((sum, span) => sum + span, 0) + loopFrames) / fps };
 }
 
 const heldKeys = (keys: string[] = []) => keys.map((key) => `${key} + `).join('');

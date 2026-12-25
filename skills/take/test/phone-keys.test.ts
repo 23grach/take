@@ -11,7 +11,7 @@ import { phoneLayout } from '../src/compose/phone.ts';
 import { keyboardAt } from '../src/compose/phone-keyboard.ts';
 import { phoneStageHtml } from '../src/compose/phone-stage.ts';
 import { PHONE, phonePage } from '../src/take/phone-geometry.ts';
-import type { Event, EventLog, KeyboardField } from '../src/drivers/web/events.ts';
+import type { Event, EventLog, KeyboardField, KeyboardLanguage, KeyboardUp } from '../src/drivers/web/events.ts';
 import { fieldInFocus } from '../src/drivers/web/phone-field.ts';
 import { frames } from '../src/drivers/web/pacing.ts';
 import { ffmpegPath } from '../src/media-tools.ts';
@@ -111,6 +111,22 @@ test('Russian text is typed on the Russian keyboard, which starts a sentence in 
   assert.deepEqual([kb(100).pressed, kb(110).shift], ['д', false]);
   const plain = keyboardAt({ frames: 50, events: [], keyboard: [[10, keyboardUp(10, { shift: true })]] } as unknown as EventLog, look.keyboard, 40, 0);
   assert.deepEqual([plain.layout, plain.language, plain.shift], ['letters', 'en', true], 'with nothing typed the keyboard waits in English capitals');
+});
+
+test('a German, French or Spanish site gets that keyboard, with accents typed on their plain letter, and Cyrillic or Latin letters decide on a Russian one', () => {
+  const typed = (language: KeyboardLanguage, text: string, keys: KeyboardUp['keys'] = 'text') => {
+    const events = [...text].map((key, i): Event => ({ frame: 40 + i * 30, type: 'key', key }));
+    const log = { frames: 400, events, keyboard: [[10, keyboardUp(10, { language, keys })]] } as unknown as EventLog;
+    return (text ? events : [{ frame: 40 }]).map(({ frame }) => {
+      const { layout, pressed, language: now, bottom } = keyboardAt(log, look.keyboard, frame, 0);
+      return `${now} ${layout} ${pressed} ${bottom}`;
+    });
+  };
+  assert.deepEqual(typed('de', 'zßé1ü'), ['de german z plain', 'de german s plain', 'de german e plain', 'de numbers 1 plain', 'de german ü plain']);
+  assert.deepEqual(typed('fr', "l'é"), ['fr french l plain', 'fr french ’ plain', 'fr french e plain']);
+  assert.deepEqual(typed('es', 'ñá@', 'email'), ['es spanish ñ email', 'es spanish a email', 'es spanish @ email']);
+  assert.deepEqual(typed('en', 'é'), ['en letters e plain']);
+  assert.deepEqual([typed('de', '')[0], typed('ru', '')[0], typed('ru', 'a')[0]], ['de german null plain', 'ru russian null plain', 'en letters a plain']);
 });
 
 test('Safari\'s keyboard is tinted like Safari\'s over a black and a white page, in light and dark, with a filled emoji key in dark', async () => {

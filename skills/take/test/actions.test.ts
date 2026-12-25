@@ -1,12 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTake } from '../src/drivers/web/browser.ts';
-import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform, performSetup } from '../src/drivers/web/driver.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
 import { pageNotes } from '../src/drivers/web/page-watch.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
-import { loggingPage as page, servePage, validTake, type TestSite } from './fixtures.ts';
+import { loggingPage as page, realtimeClock, servePage, validTake, type TestSite } from './fixtures.ts';
 
 const PAGES: Record<string, string> = {
   '/': page(`<meta name="viewport" content="width=device-width"><style>button, a, li, canvas { display: block; margin: 12px 40px; }</style><title>Files</title>

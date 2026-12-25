@@ -2,14 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright-core';
 import { onPage, type Take } from '../../take/format.ts';
-import { openTake, untilReady } from './browser.ts';
+import { prepareScreen } from './before-filming.ts';
+import { openTake } from './browser.ts';
 import { UNTHROTTLED } from '../../browser-binary.ts';
-import { alignFrameGrid, freezePage, live, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
-import { perform, performSetup } from './driver.ts';
+import { alignFrameGrid, freezePage, NeedsFrameLimit, picture, studio, type CaptureInfo, type Mode, type Recorder } from './capture.ts';
+import { perform } from './driver.ts';
 import { pageNotes } from './page-watch.ts';
 import { TakeError } from './take-error.ts';
+import { watchUninvited } from './uninvited.ts';
 import { pageOutline } from '../../probe/outline.ts';
-import { realtimeClock, wallPacedClock } from './clock.ts';
+import { wallPacedClock } from './clock.ts';
 import { hideCaret } from './caret.ts';
 import { CAPTURE_FORMAT, type EventLog } from './events.ts';
 import { catchSound, type SoundCatcher } from './sound.ts';
@@ -20,7 +22,7 @@ import { isRunning } from '../../is-running.ts';
 import { PlainError, SetupError } from '../../setup-error.ts';
 
 const WARMUP_MS = 1000;
-const SETTLE_AFTER_SETUP_MS = 600;
+const SETTLE_AFTER_GROWTH_MS = 600;
 
 interface RecordOptions {
   mode?: Mode;
@@ -109,52 +111,54 @@ export async function record(take: Take, { mode = 'studio', out: final, headed =
   }
 }
 
-async function recordInto(take: Take, { mode, out, headed, onFrame, signal, unthrottled, failedScreen }: Required<Pick<RecordOptions, 'mode' | 'out' | 'headed' | 'unthrottled'>> & Pick<RecordOptions, 'onFrame' | 'signal' | 'failedScreen'>): Promise<Recording> {
+async function recordInto(asked: Take, { mode, out, headed, onFrame, signal, unthrottled, failedScreen }: Required<Pick<RecordOptions, 'mode' | 'out' | 'headed' | 'unthrottled'>> & Pick<RecordOptions, 'onFrame' | 'signal' | 'failedScreen'>): Promise<Recording> {
   let cdp: CDPSession | undefined;
-  const studioMode = mode === 'studio';
-  const fast = studioMode && unthrottled;
+  const draft = mode === 'live';
+  const take = draft && asked.target.device !== 'phone' ? { ...asked, target: { ...asked.target, scale: 1 } } : asked;
   let sound: SoundCatcher | undefined;
   const prepare = async (p: Page) => {
     await hideCaret(p);
-    if (!studioMode) return;
-    cdp = await freezePage(p, fast);
+    cdp = await freezePage(p, unthrottled);
     if (take.sound) sound = await catchSound(p);
   };
-  const { browser, page, visible } = await openTake(take, { headed, args: fast ? UNTHROTTLED : [], prepare });
+  const { browser, page, visible } = await openTake(take, { headed, args: unthrottled ? UNTHROTTLED : [], prepare });
   const stop = () => void browser.close().catch(() => {});
   signal?.addEventListener('abort', stop, { once: true });
   try {
     signal?.throwIfAborted();
-    const recorder: Recorder = mode === 'studio' ? await studio(page, out, cdp!, take.target.viewport, take.target.scale, { mobile: take.target.device === 'phone', sound }) : await live(page, out, take.target.viewport, take.target.scale);
+    const recorder: Recorder = await studio(page, out, cdp!, take.target.viewport, take.target.scale, { mobile: take.target.device === 'phone', sound, draft });
     await recorder.warmup(WARMUP_MS);
     const drawn = async (ms: number) => {
       await recorder.warmup(ms);
-      const shot = photograph(page, { type: 'png', size: [1, 1] }).catch(() => null);
-      await (studioMode ? picture(page, shot) : shot);
+      await picture(page, photograph(page, { type: 'png', size: [1, 1] }).catch(() => null));
     };
-    if (await performSetup(page, take, studioMode ? wallPacedClock(drawn) : realtimeClock())) await recorder.warmup(SETTLE_AFTER_SETUP_MS);
-    await untilReady(page, take.ready, drawn);
+    await prepareScreen(page, take, wallPacedClock(drawn), drawn);
     const look = take.target.focus && focusLook(take.theme, take.resolution);
     const focus = look && (await isolate(page, take.target.focus!, take.target.viewport, look, async (viewport) => {
       await recorder.resize(viewport);
-      await recorder.warmup(SETTLE_AFTER_SETUP_MS);
+      await recorder.warmup(SETTLE_AFTER_GROWTH_MS);
     }));
     if (focus) await recorder.crop?.(focus.region, look.light.output[0]);
     const filmed = onPage(take, focus?.viewport ?? take.target.viewport);
-    if (studioMode) await alignFrameGrid(page);
+    const uninvited = watchUninvited(page, take);
+    await uninvited.look('from the first picture on');
+    await alignFrameGrid(page);
     await sound?.start();
     const t0 = performance.now();
     let reported = Promise.resolve();
     const saved = recorder.saved;
     const events = await perform(page, filmed, recorder.clock, {
-      ...(studioMode ? { unfilmed: wallPacedClock(drawn) } : {}),
+      unfilmed: wallPacedClock(drawn),
       ...(focus ? { focus } : {}),
+      filmAbove: recorder.filmAbove,
       onFrame: onFrame && saved && ((log) => {
         const n = log.frames;
         reported = reported.then(() => saved(n - 1)).then(() => onFrame(log, n));
       }),
     });
     await reported;
+    await uninvited.look('at the end');
+    if (uninvited.notes().length) events.uninvited = uninvited.notes();
     const info = await recorder.finish();
     const warnings = [...pageNotes(page), ...((await sound?.finish(out)) ?? [])];
     if (recorder.videos?.length) events.videos = recorder.videos;

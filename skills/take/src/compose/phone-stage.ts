@@ -3,9 +3,9 @@ import path from 'node:path';
 import { escapeHtml } from '../escape-html.ts';
 import { keyboardAt, PHONE } from '../take/phone-geometry.ts';
 import type { PhoneLayout, PhoneTheme } from './phone.ts';
-import type { KeyboardField } from '../drivers/web/events.ts';
+import type { KeyboardField, KeyboardLanguage } from '../drivers/web/events.ts';
 import type { GlassLook } from './glass.ts';
-import { PAGES } from './phone-keyboard.ts';
+import { LETTERS, PAGES } from './phone-keyboard.ts';
 import { phoneStageScript } from './phone-stage-script.ts';
 import type { Theme } from './stage.ts';
 
@@ -18,26 +18,29 @@ type Icon = (name: string) => string;
 const KEY_LETTERS = ['', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ'];
 const RETURN_ICONS: Record<KeyboardField['enter'], string> = { return: 'return', next: 'next', go: 'go', search: 'search', send: 'send', done: 'doneKey' };
 
+const LANGUAGE_MARKS: Record<KeyboardLanguage, string> = { en: 'EN', ru: 'ру', de: 'DE', fr: 'FR', es: 'ES' };
+
 const drawn = (c: string) => escapeHtml(c.replace('*', '∗'));
 const charKey = (c: string, more = '') => `<div class="key char${more}" data-key="${escapeHtml(c)}"><span>${drawn(c)}</span></div>`;
 const deleteKey = (icon: Icon, kind: string) => `<div class="key ${kind}" data-key="delete">${icon('delete')}${icon('deleteFill')}</div>`;
 
 function pageHtml(icon: Icon, layout: keyof typeof PAGES): string {
   const rows = PAGES[layout].map((keys) => [...keys].map((c) => charKey(c)).join(''));
-  const lettered = layout === 'letters' || layout === 'russian';
-  const toggle = lettered ? '<span class="label">123</span>' : '<span class="label en">ABC</span><span class="label ru">АБВ</span>';
+  const lettered = layout !== 'numbers' && layout !== 'symbols';
+  const toggle = lettered ? '<span class="label">123</span>' : '<span class="label latin">ABC</span><span class="label cyrillic">АБВ</span>';
   const side = lettered
     ? `<div class="key side" data-key="shift">${icon('shift')}${icon('shiftOn')}</div>`
     : `<div class="key side" data-key="more">${layout === 'numbers' ? icon('symbols') : '<span class="label small">123</span>'}</div>`;
   const third = layout === 'russian'
     ? `<div class="row even">${side}${rows[2]}${deleteKey(icon, 'side')}</div>`
-    : `<div class="row third">${side}<div class="center">${rows[2]}</div>${deleteKey(icon, 'side')}</div>`;
+    : `<div class="row third${layout === 'german' ? ' apart' : ''}">${side}<div class="center">${rows[2]}</div>${deleteKey(icon, 'side')}</div>`;
+  const marks = Object.entries(LANGUAGE_MARKS).map(([language, mark]) => `<span class="language ${language}">${mark}</span>`).join('');
   const returns = Object.entries(RETURN_ICONS).map(([enter, name]) => `<div class="enter ${enter}">${icon(name)}</div>`).join('');
   return `<div class="layout" data-layout="${layout}">
       <div class="row">${rows[0]}</div>
       <div class="row${layout === 'letters' ? ' inset' : ''}">${rows[1]}</div>
       ${third}
-      <div class="row bottom"><div class="key toggle" data-key="toggle">${toggle}</div><div class="key toggle" data-key="emoji">${icon('emoji')}${icon('emojiFill')}</div><div class="key space" data-key="space"><span class="language en">EN</span><span class="language ru">ру</span></div>${charKey('@', ' beside at')}${charKey('.', ' beside dot')}${charKey('/', ' beside slash')}<div class="key beside com" data-key=".com"><span class="label">.com</span></div><div class="key return" data-key="return">${returns}</div></div>
+      <div class="row bottom"><div class="key toggle" data-key="toggle">${toggle}</div><div class="key toggle" data-key="emoji">${icon('emoji')}${icon('emojiFill')}</div><div class="key space" data-key="space">${marks}</div>${charKey('@', ' beside at')}${charKey('.', ' beside dot')}${charKey('/', ' beside slash')}<div class="key beside com" data-key=".com"><span class="label">.com</span></div><div class="key return" data-key="return">${returns}</div></div>
     </div>`;
 }
 
@@ -141,15 +144,16 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, glass: GlassLook
   .layout { position: absolute; left: 6.67px; right: 6.33px; bottom: 71px; display: none; flex-direction: column; gap: 11px; }
   .row { display: flex; gap: 6px; height: 43px; }
   .row.inset { padding: 0 19.83px; }
-  .row.third { gap: 13.67px; }
+  .row.third { gap: 13.67px; } .row.apart { gap: 26.2px; }
   .center { flex: 1; display: flex; gap: 6px; }
   .key { position: relative; flex: 1; min-width: 0; border-radius: 8.5px; background: var(--key); color: var(--key-text);
     display: flex; align-items: center; justify-content: center; }
   .key.down { background: var(--key-pressed); }
   .key.held { background: linear-gradient(rgb(0 0 0 / 0.05), transparent 60%) var(--key-held); box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / calc(0.3 * (1 - var(--tone)))); }
   .key.char span { font: ${kb.capitalFont}; font-stretch: 96%; font-feature-settings: "case"; margin-top: 0.9px; }
-  .keyboard:not(.shifted) :is([data-layout="letters"], [data-layout="russian"]) .key.char:not(.beside) span { font: ${kb.letterFont}; font-stretch: 98%; margin-top: -1.7px; }
+  .keyboard:not(.shifted) :is(${Object.values(LETTERS).map((layout) => `[data-layout="${layout}"]`).join(', ')}) .key.char:not(.beside) span { font: ${kb.letterFont}; font-stretch: 98%; margin-top: -1.7px; }
   .shifted .key.char span { text-transform: uppercase; }
+  .shifted [data-layout="french"] .key[data-key="’"] span { font-size: 0; } .shifted [data-layout="french"] .key[data-key="’"] span::after { content: "´"; font: ${kb.capitalFont}; }
   .key.char[data-key="#"] span { font-size: 25px; font-feature-settings: normal; } .key.char[data-key="•"] span { font-size: 33px; }
   .key.side { flex: 0 0 45.33px; }
   .key.toggle { flex: 0 0 43.33px; }
@@ -178,7 +182,8 @@ export function phoneStageHtml(theme: Theme, phone: PhoneTheme, glass: GlassLook
   .key.dot span { margin-top: -3.2px; } .keyboard[data-bottom="url"] .dot span { margin-top: 1.6px; }
   .key.slash span { font-size: 19.3px; }
   .key .language { position: absolute; right: 5.67px; bottom: 4px; font: ${kb.languageFont}; color: var(--kb-language); }
-  .keyboard[data-language="en"] .ru, .keyboard[data-language="ru"] .en { display: none; }
+  .keyboard[data-language="ru"] .latin, .keyboard:not([data-language="ru"]) .cyrillic, .language { display: none; }
+  ${Object.keys(LANGUAGE_MARKS).map((language) => `.keyboard[data-language="${language}"] .language.${language}`).join(', ')} { display: block; }
   .key .shift-on, .shifted .key .shift { display: none; }
   .shifted .key .shift-on { display: block; }
   .numpad { left: 4.87px; right: 6.13px; bottom: 68px; gap: 6px; }

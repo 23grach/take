@@ -11,7 +11,7 @@ export function everyFrame<T>(changes: readonly [number, T][], count: number): T
 }
 
 type Rows = { top: number; height: number };
-type BandPiece = Rows & ({ color: string } | { frame: number; row: number });
+type BandPiece = Rows & ({ color: string } | { frame: number; row: number } | { file: string; row: number });
 interface Band {
   pieces: BandPiece[];
 }
@@ -25,7 +25,7 @@ function furthest(f: number, rows: (g: number) => number | undefined, all: numbe
   return best;
 }
 
-export function bandAt(tops: readonly PageTop[], colors: readonly string[], f: number): Band {
+export function bandAt(tops: readonly PageTop[], colors: readonly string[], f: number, filmedAbove?: string | null): Band {
   const [height, pageHeight] = [PHONE.pageTop, phonePage()[1]];
   const [now, color] = [tops[f], colors[f]];
   const pieces: BandPiece[] = [];
@@ -36,6 +36,7 @@ export function bandAt(tops: readonly PageTop[], colors: readonly string[], f: n
   };
   const above = Math.min(height, Math.max(0, height - now.scrollY));
   if (above > 0) add({ top: 0, height: above, color });
+  if (filmedAbove && above < height) return { pieces: [...pieces, { top: above, height: height - above, file: filmedAbove, row: above }] };
   const from = now.content - height;
   const filmed = (g: number): [number, number] => [tops[g].content + tops[g].depth - from, tops[g].content + pageHeight - from];
   const shows = (g: number, y: number) => {

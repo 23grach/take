@@ -2,10 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright-core';
 import { openTake } from '../src/drivers/web/browser.ts';
-import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import type { EventLog } from '../src/drivers/web/events.ts';
-import { loggingPage, servePage, validTake, withShortFind } from './fixtures.ts';
+import { loggingPage, realtimeClock, servePage, validTake, withShortFind } from './fixtures.ts';
 
 interface Filmed {
   log: EventLog;

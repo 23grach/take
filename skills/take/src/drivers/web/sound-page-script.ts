@@ -122,6 +122,12 @@ export function webAudio([seconds, tail]: [number, number]): void {
       return { start: this.#start, wav: wav(buffer, n), cut: (end - this.#start) / 1000 > seconds };
     }
   }
+  const isInstance = Function.prototype[Symbol.hasInstance];
+  Object.defineProperty(Offline, Symbol.hasInstance, {
+    value(this: unknown, thing: unknown) {
+      return isInstance.call(this as Function, thing) && !(this === Offline && isInstance.call(TakeAudioContext, thing));
+    },
+  });
   w.AudioContext = TakeAudioContext;
   w.webkitAudioContext = TakeAudioContext;
   for (const [proto, name] of [[AudioScheduledSourceNode.prototype, 'start'], [AudioBufferSourceNode.prototype, 'start'], [AudioScheduledSourceNode.prototype, 'stop']] as const) {

@@ -1,5 +1,6 @@
 import { stageLayout } from '../compose/stage-layout.ts';
 import { stripAt } from '../compose/phone-edges.ts';
+import { bandAt, everyFrame } from '../compose/phone-status-band.ts';
 import { loadTheme } from '../compose/themes.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
 import type { EdgeColor, EdgeSide } from '../drivers/web/page-edges.ts';
@@ -21,6 +22,8 @@ const MOST_MOMENTS = 80;
 const CLOCK = { x: 55, y: 24, width: 52, height: 17 };
 const INSIDE = 5;
 const FROM_THE_END = 8;
+const NEXT_ROWS = 12;
+const REPLACED = 0.25;
 
 interface PhoneVideo extends Pick<Filmed, 'log' | 'themeName' | 'captured'> {
   video: string;
@@ -35,8 +38,13 @@ export function checkPhone({ video, log, themeName, captured }: PhoneVideo): Rep
   const faint = moments.filter((f) => near(f).every((g) => clockContrast(drawn.get(g)!) < LEAST_CONTRAST));
   const at = (list: number[]) => list.slice(0, 4).map((f) => `${(f / log.fps).toFixed(2)} s`).join(', ') + (list.length > 4 ? '…' : '');
   const wrong = sides.filter((s) => s.wrong.length).map((s) => `the strip ${s.side === 'top' ? 'behind the clock' : "under Safari's bar"} has a colour the page never gave it at ${at(s.wrong)}`);
+  const old = moments.filter((f) => rowsAreOld(log, f, captured));
   return [
-    { name: 'strips', status: wrong.length ? 'fail' : 'pass', detail: wrong.length ? `${wrong.join('; ')}: record it again, and look at the enlarged strips on the contact sheet` : `the colours above and below the page are the ones recorded, at ${moments.length} moments` },
+    wrong.length
+      ? { name: 'strips', status: 'fail', detail: `${wrong.join('; ')}: record it again, and look at the enlarged strips on the contact sheet` }
+      : old.length
+        ? { name: 'strips', status: 'warn', detail: `the page behind the clock is from before the page under it changed, at ${at(old)}: scroll so that nothing which moves sideways or changes sits across the top edge` }
+        : { name: 'strips', status: 'pass', detail: `the strips above and below the page are the ones recorded, at ${moments.length} moments` },
     { name: 'clock', status: faint.length ? 'fail' : 'pass', detail: faint.length ? `the phone's clock can hardly be read against what is behind it at ${at(faint)}` : "the phone's clock can be read all the way" },
   ];
 }
@@ -118,6 +126,19 @@ function stripIsRight(log: EventLog, side: EdgeSide, f: number, y: number, drawn
     const strip = stripAt([[at - FADE - 1, before], [at, color]], f);
     return !!strip && apart(rgbOf(strip.color), seen) <= NEAR;
   }));
+}
+
+function rowsAreOld(log: EventLog, f: number, captured: (frame: number) => string): boolean {
+  if (log.above?.findLast(([at]) => at <= f)?.[1] || keyboardCovers(log, f) || log.edges!.findLast(([at]) => at <= f)![1].top !== null) return false;
+  const tops = everyFrame(log.tops!, log.frames);
+  const from = bandAt(tops, everyFrame(log.edges!, log.frames).map((edges) => edges.page), f).pieces.at(-1)!;
+  if (!('frame' in from)) return false;
+  const [width, height] = phonePage();
+  const next = Math.round(tops[f].content - tops[from.frame].content);
+  if (next < 0 || next + NEXT_ROWS > height) return false;
+  const [was, is] = [from.frame, f].map((frame) => pixels(captured(frame), `scale=${width}:${height}:flags=area`, width));
+  const spots = Array.from({ length: width * NEXT_ROWS }, (_, i) => [i % width, Math.floor(i / width)]);
+  return spots.filter(([x, y]) => apart(was(x, next + y), is(x, y)) > APART).length > REPLACED * spots.length;
 }
 
 const colorOfPage = (log: EventLog, f: number) => log.edges!.findLast(([at]) => at <= f)![1].page;

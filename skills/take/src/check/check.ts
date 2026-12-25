@@ -29,7 +29,6 @@ export type VideoAreas = (f: number) => [number, number, number, number][];
 interface CheckOptions {
   loop?: boolean;
   pageVideos?: (video: Pick<Report, 'width' | 'height' | 'frames'>) => VideoAreas | undefined;
-  exactFrames?: boolean;
   draft?: boolean;
 }
 
@@ -41,7 +40,7 @@ const IN_MOTION = 4;
 const LONGEST_STILL_S = 4;
 const FPS = 60;
 
-export async function check(file: string, { loop = true, pageVideos, exactFrames = false, draft = false }: CheckOptions = {}): Promise<Report> {
+export async function check(file: string, { loop = true, pageVideos, draft = false }: CheckOptions = {}): Promise<Report> {
   const findings: Finding[] = [];
   const add = (name: string, status: Status, detail: string) => findings.push({ name, status, detail });
 
@@ -75,7 +74,7 @@ export async function check(file: string, { loop = true, pageVideos, exactFrames
   for (let i = 0; i < pairs.length; i++) {
     const [before, now, after] = [pairs[(i - 1 + pairs.length) % pairs.length], pairs[i], pairs[(i + 1) % pairs.length]];
     if (!loop && (i === 0 || i === pairs.length - 1)) continue;
-    if (exactFrames && Math.max(...now) >= STILL) continue;
+    if (Math.max(...now) >= STILL) continue;
     const f = (i + 1) % n;
     const stalled = Array.from(now, (v, t) => v < STILL && before[t] > MOVING && after[t] > MOVING && inMotion(i, t));
     if (!stalled.some(Boolean)) continue;
@@ -89,9 +88,10 @@ export async function check(file: string, { loop = true, pageVideos, exactFrames
     else videoRepeats++;
   }
   const at = (f: number) => `${(f / fps).toFixed(2)} s (frame ${f})`;
-  add('smoothness', !hitches.length ? 'pass' : exactFrames || draft ? 'warn' : 'fail',
-    hitches.length
-      ? `${hitches.length} doubled frame${hitches.length > 1 ? 's' : ''}: motion stalls for one frame at ${hitches.slice(0, 5).map(at).join(', ')}${hitches.length > 5 ? '…' : ''}${exactFrames ? '. Studio films every frame exactly, so the page itself stood still there (a picture popping in, content swapping): look at it on the contact sheet' : draft ? '. A draft films in real time, so quick motion stutters; the final video films every frame' : ''}`
+  add('smoothness', draft ? 'skip' : hitches.length ? 'warn' : 'pass',
+    draft ? 'not checked: a draft shows half the pictures'
+    : hitches.length
+      ? `${hitches.length} doubled frame${hitches.length > 1 ? 's' : ''}: motion stalls for one frame at ${hitches.slice(0, 5).map(at).join(', ')}${hitches.length > 5 ? '…' : ''}. Every frame is filmed exactly, so the page itself stood still there (a picture popping in, content swapping): look at it on the contact sheet`
       : `motion never stalls mid-move${videoRepeats ? ' (a video in the page shows at its own frame rate)' : ''}`);
 
   let longest = { start: 0, length: 0 };

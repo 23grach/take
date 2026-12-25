@@ -16,6 +16,32 @@ export function fastClock(): Clock {
   return { fps: 60, get frame() { return frame; }, async tick() { frame++; await new Promise((r) => setImmediate(r)); } };
 }
 
+interface RealtimeClock extends Clock {
+  readonly startedAt: number | undefined;
+}
+
+export function realtimeClock(fps = 60): RealtimeClock {
+  let start: number | undefined;
+  let startedAt: number | undefined;
+  let frame = 0;
+  return {
+    fps,
+    get frame() {
+      return frame;
+    },
+    get startedAt() {
+      return startedAt;
+    },
+    async tick() {
+      if (start === undefined) [start, startedAt] = [performance.now(), Date.now()];
+      const due = Math.floor(((performance.now() - start) * fps) / 1000);
+      frame = Math.max(frame + 1, due);
+      const wait = start + (frame * 1000) / fps - performance.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    },
+  };
+}
+
 export interface TestSite {
   url: string;
   close: () => Promise<void>;

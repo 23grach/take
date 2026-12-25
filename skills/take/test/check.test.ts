@@ -42,13 +42,6 @@ test('a loop that jumps back is caught; one that returns smoothly passes', async
   assert.equal(status(await check(back), 'loop seam'), 'pass');
 });
 
-test('a doubled frame mid-motion is caught, with its time', async () => {
-  const r = await check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false });
-  assert.equal(r.ok, false);
-  assert.deepEqual(r.hitches, [30]);
-  assert.match(formatCheckReport(r), /✗ smoothness +1 doubled frame: motion stalls for one frame at 0\.50 s \(frame 30\)/);
-});
-
 test('motion at half the frame rate is caught; things that only pop in and out, like keys while typing, are not motion', async () => {
   const halved = await check(video('halved', { filter: 'fps=30,fps=60' }), { loop: false });
   assert.ok(halved.hitches.length > 40, `${halved.hitches.length} doubled frames`);
@@ -56,17 +49,18 @@ test('motion at half the frame rate is caught; things that only pop in and out, 
   assert.deepEqual((await check(pops, { loop: false })).hitches, []);
 });
 
-test('a doubled frame in a studio recording is the page standing still: a warning, not a failure', async () => {
-  const r = await check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false, exactFrames: true });
+test('a doubled frame mid-motion is the page standing still: a warning with its time, not a failure, and not looked for in a draft', async () => {
+  const r = await check(video('doubled', { filter: 'loop=loop=1:size=1:start=30,setpts=N/60/TB' }), { loop: false });
   assert.equal(r.ok, true);
+  assert.deepEqual(r.hitches, [30]);
   assert.equal(status(r, 'smoothness'), 'warn');
-  assert.match(formatCheckReport(r), /⚠ smoothness +1 doubled frame: .*the page itself stood still there/);
+  assert.match(formatCheckReport(r), /⚠ smoothness +1 doubled frame: motion stalls for one frame at 0\.50 s \(frame 30\)\. .*the page itself stood still there/);
+  assert.equal(status(await check(r.file, { loop: false, draft: true }), 'smoothness'), 'skip');
 });
 
-test('one part of a studio picture holding for a frame while the rest moves on is no stall, as when the space between scrolled lines passes', async () => {
+test('one part of the picture holding for a frame while the rest moves on is no stall, as when the space between scrolled lines passes', async () => {
   const file = video('part', { filter: 'split[a][b];[a]loop=loop=1:size=1:start=30,setpts=N/60/TB[held];[b]crop=640:90:0:0,scroll=horizontal=0.02[strip];[held][strip]overlay=0:270:shortest=1' });
-  assert.ok((await check(file, { loop: false })).hitches.includes(30));
-  assert.deepEqual((await check(file, { loop: false, exactFrames: true })).hitches, []);
+  assert.deepEqual((await check(file, { loop: false })).hitches, []);
 });
 
 test('wrong frame rate, pixel format and missing fast start are flagged', async () => {

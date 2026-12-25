@@ -1,12 +1,13 @@
 import type { CDPSession, Page, Request } from 'playwright-core';
 import { keyboardAt, keyboardRise, PHONE } from '../../take/phone-geometry.ts';
 import { keyboardOpening, type Box, type KeyboardField, type KeyboardUp, type PageTop } from './events.ts';
+import type { FilmAbove } from './capture.ts';
 import { type Span } from './geometry.ts';
 import { pageEdges } from './edge-reader.ts';
 import type { PageEdges } from './page-edges.ts';
 import { acrossReload } from './new-document.ts';
 import { pageTop } from './page-top.ts';
-import { KEYBOARD_SLIDE, ease } from './pacing.ts';
+import { KEYBOARD_SLIDE, ease, frames } from './pacing.ts';
 import { fieldInFocus, type FocusedField } from './phone-field.ts';
 import { nextSafariBar, SAFARI_BAR_OPEN, safariInnerHeight, type SafariBar } from './safari-bar.ts';
 import { sheetsTranslated } from './safari-css.ts';
@@ -23,6 +24,7 @@ export interface PhoneTrack {
   keyboard: [number, KeyboardUp | null][];
   tops: [number, PageTop][];
   edges: [number, PageEdges][];
+  above: [number, string | null][];
   bar: SafariBar;
   loading: boolean;
   folds: [number, number][];
@@ -41,6 +43,7 @@ export const phoneTrack = (glass: CDPSession, { safari, keys, height }: { safari
   keyboard: [],
   tops: [],
   edges: [],
+  above: [],
   bar: SAFARI_BAR_OPEN,
   loading: false,
   folds: [],
@@ -214,4 +217,12 @@ export async function followEdges(p: PhoneTrack, page: Page, frame: number) {
   const last = p.edges.at(-1)?.[1];
   const now = await acrossReload(page, () => pageEdges(page, p.glass, last)).catch(() => last);
   if (now && JSON.stringify(now) !== JSON.stringify(last)) p.edges.push([frame, now]);
+}
+
+export async function followAbove(p: PhoneTrack, frame: number, film: FilmAbove) {
+  const [top, edges] = [p.tops.at(-1)?.[1], p.edges.at(-1)];
+  if (top?.transition) return;
+  const covered = !!edges?.[1].top && frame - edges[0] >= frames(PHONE.edgeFade);
+  const file = top && top.scrollY > 0 && !top.inBody && !covered ? await film(top.scrollY) : null;
+  if ((p.above.at(-1)?.[1] ?? null) !== file) p.above.push([frame, file]);
 }

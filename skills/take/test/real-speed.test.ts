@@ -1,12 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import type { Page } from 'playwright-core';
-import { launch } from '../src/drivers/web/browser.ts';
+import { launch, openTake } from '../src/drivers/web/browser.ts';
+import { freezePage, runClock } from '../src/drivers/web/capture.ts';
 import type { Clock } from '../src/drivers/web/clock.ts';
+import { stepMedia } from '../src/drivers/web/media.ts';
+import { watchOf } from '../src/drivers/web/page-watch.ts';
+import { ffmpegPath } from '../src/media-tools.ts';
 import { rehearsePage } from '../src/probe/rehearsal-clock.ts';
+import { servePage, validTake } from './fixtures.ts';
 
 type Watched = { shown: Record<string, number[]>; scrollEnds: number };
 
@@ -124,4 +133,57 @@ test('an answer that comes word by word is shown at the speed it came, not at th
       assert.ok(Math.abs(took - (WORDS - 1) * GAP) <= 60, `${how}: ${WORDS} words came over ${took} ms instead of ${(WORDS - 1) * GAP}`);
     }
   });
+});
+
+test('a live video that runs out of data is waited for once, not on every frame, and goes on when more comes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'take-live-'));
+  const file = path.join(dir, 'live.webm');
+  execFileSync(ffmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=30:duration=4', '-c:v', 'libvpx', '-b:v', '200k', '-g', '30', '-cluster_time_limit', '1000', file]);
+  const page = `<!doctype html><video muted></video><script>
+    const video = document.querySelector('video');
+    const source = new MediaSource();
+    video.src = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', async () => {
+      const buffer = source.addSourceBuffer('video/webm; codecs="vp8"');
+      const bytes = new Uint8Array(await (await fetch('/live.webm')).arrayBuffer());
+      source.duration = Infinity;
+      const third = Math.ceil(bytes.length / 3);
+      buffer.appendBuffer(bytes.subarray(0, third));
+      buffer.addEventListener('updateend', () => video.play(), { once: true });
+      window.more = () => (buffer.appendBuffer(bytes.subarray(third)), buffer);
+    });
+  </script>`;
+  const site = await servePage((req, res) => {
+    if (req.url === '/live.webm') res.writeHead(200, { 'content-type': 'video/webm' }).end(fs.readFileSync(file));
+    else res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+  });
+  const take = validTake({ version: 0, title: 'Live', target: { kind: 'web', url: site.url, viewport: [480, 320], scale: 1 }, steps: [{ do: 'hold', ms: 100 }] });
+  const opened = await openTake(take, { prepare: (p) => freezePage(p) });
+  try {
+    const { page } = opened;
+    await page.waitForFunction(() => !document.querySelector('video')!.paused, undefined, { polling: 50 });
+    const at = () => page.evaluate(() => document.querySelector('video')!.currentTime);
+    const film = async (frames: number) => {
+      const from = performance.now();
+      for (let f = 0; f < frames; f++) {
+        await runClock(page, 17);
+        await stepMedia(page, 17);
+      }
+      return performance.now() - from;
+    };
+    const took = await film(180);
+    assert.ok(took > 3000 && took < 9000, `180 frames took ${Math.round(took)} ms`);
+    assert.equal(watchOf(page).notes.filter((note) => /a video on the page .* had no next picture for 3 s/.test(note)).length, 1);
+    const ranDry = await at();
+    await page.evaluate(() => new Promise((done) => {
+      (window as unknown as { more(): SourceBuffer }).more().addEventListener('updateend', done);
+    }));
+    await film(60);
+    const moved = (await at()) - ranDry;
+    assert.ok(Math.abs(moved - 60 * 0.017) < 0.1, `with its data there, 60 frames moved the video on ${moved.toFixed(2)} s`);
+  } finally {
+    await opened.browser.close();
+    await site.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

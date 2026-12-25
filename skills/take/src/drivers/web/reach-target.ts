@@ -2,9 +2,10 @@ import type { Locator } from 'playwright-core';
 import { type Spot, type Target } from '../../take/format.ts';
 import { PHONE } from '../../take/phone-geometry.ts';
 import { botCheck, botCheckMessage } from './bot-check.ts';
-import { clicks, pointIn, scrollToSee, throughFrames } from './bring-into-view.ts';
+import { aimOf, clicks, pointIn, scrollToSee, throughFrames } from './bring-into-view.ts';
 import type { Box } from './events.ts';
 import { center, fits, roundedBox, type Edges, type Point } from './geometry.ts';
+import { nearMisses } from './near-misses.ts';
 import { acrossReload } from './new-document.ts';
 import { PACING, frames } from './pacing.ts';
 import { elementAt, holds, parentOf, withHelpers } from './page-function.ts';
@@ -12,33 +13,44 @@ import { idle, shown, tick, wait, type PerformState } from './perform-state.ts';
 import { liftKeyboardOver } from './phone-follow.ts';
 import { clickHere, moveTo, press, release, type Clicking } from './pointer.ts';
 import { scroll } from './scroll.ts';
-import { describe, describeMatches, matches } from './targets.ts';
-import { TakeError } from './take-error.ts';
+import { atOnce, describe, describeMatches, matches } from './targets.ts';
+import { NotOnPage, TakeError } from './take-error.ts';
 
 export async function find(s: PerformState, t: Target): Promise<Locator> {
   const give = s.clock.frame + frames(PACING.find);
   for (;;) {
-    const { loc, here, total: n } = await matches(s.page, t);
+    const { loc, total: n } = await matches(s.page, t);
     if (n === 1) return loc;
     const exactly = n > 1 && !('css' in t) && t.exact === undefined ? await matches(s.page, { ...t, exact: true }) : undefined;
     if (exactly?.total === 1) return exactly.loc;
     if (s.clock.frame >= give) {
       if (n === 0) {
         const sign = await botCheck(s.page);
-        throw new TakeError(s.current, sign ? botCheckMessage(`can't find ${describe(t)}`, sign) : `can't find ${describe(t)} (looked for ${PACING.find / 1000} s)`);
+        if (sign) throw new TakeError(s.current, botCheckMessage(`can't find ${describe(t)}`, sign));
+        throw new NotOnPage(s.current, `can't find ${describe(t)} (looked for ${PACING.find / 1000} s)${await nearMisses(s.page, t)}`);
       }
-      const matches = await describeMatches(s.page, loc, here, shown(s));
-      throw new TakeError(s.current, `${n} elements match ${describe(t)} (${matches.join(', ')}${n > matches.length ? ', …' : ''}); make the target more specific: the full name with "exact": true, or the "css" given for the one on screen`);
+      const listed = await describeMatches(s.page, t, loc, shown(s));
+      const narrower = 'css' in t ? 'use the "css" given for the one you mean; a click or a hover also takes a point on the page, like "target": [640, 400]' : 'make the target more specific: the full name with "exact": true, or the "css" given for the one on screen';
+      throw new TakeError(s.current, `${n} elements match ${describe(t)} (${listed.join(', ')}${n > listed.length ? ', …' : ''}); ${narrower}`);
     }
     await idle(s);
   }
+}
+
+function labelInstead(el: Element): Element | null {
+  const tiny = (e: Element) => {
+    const { width, height } = e.getBoundingClientRect();
+    return width < 8 || height < 8;
+  };
+  return tiny(el) ? [...((el as HTMLInputElement).labels ?? [])].find((label) => !tiny(label) && label.checkVisibility({ opacityProperty: true, visibilityProperty: true })) ?? null : null;
 }
 
 async function measure(loc: Locator): Promise<Box | 'redrawn' | 'no size'> {
   const found = await loc.elementHandles();
   try {
     if (found.length !== 1) return 'redrawn';
-    const b = await found[0].boundingBox();
+    const label = (await found[0].evaluateHandle(labelInstead)).asElement();
+    const b = await (label ?? found[0]).boundingBox();
     if (b && b.width > 0 && b.height > 0) return b;
     return (await found[0].evaluate((el) => el.isConnected)) ? 'no size' : 'redrawn';
   } finally {
@@ -117,8 +129,8 @@ export async function travel(s: PerformState, loc: Locator, t: Target, grip?: Gr
     box = await boxOf(s, loc, t);
     if (grip) return [box.x + box.width * grip[0], box.y + box.height * grip[1]];
     const [left, top, right, bottom] = whole ? [0, 0, 0, 0] : cut;
-    return pointIn([box.x + left, box.y + top, box.x + box.width - right, box.y + box.height - bottom], PACING.aim);
-  }, s.phone ? {} : { choose: (routes) => loc.evaluate(keepsMenuOpen, routes) });
+    return pointIn([box.x + left, box.y + top, box.x + box.width - right, box.y + box.height - bottom], aimOf(s));
+  }, s.phone ? {} : { choose: async (routes) => (await atOnce(loc, (el) => el.evaluate(keepsMenuOpen, routes))) ?? 0 });
   return box;
 }
 
@@ -184,20 +196,20 @@ export async function click(s: PerformState, loc: Locator, t: Target, how: Click
 }
 
 const thumbOf = (loc: Locator) =>
-  loc.evaluate((el): Grip | undefined => {
+  atOnce(loc, (handle) => handle.evaluate((el): Grip | undefined => {
     if (!(el instanceof HTMLInputElement) || el.type !== 'range') return undefined;
     const [lo, hi] = [Number(el.min || 0), Number(el.max || 100)];
     const share = hi > lo ? (el.valueAsNumber - lo) / (hi - lo) : 0;
     const inset = Math.min(0.5, 8 / el.offsetWidth);
     const across = inset + share * (1 - 2 * inset);
     return [getComputedStyle(el).direction === 'rtl' ? 1 - across : across, 0.5];
-  });
+  }));
 
 async function showTogether(s: PerformState, from: Locator, to: Target) {
   const { loc, total } = await matches(s.page, to);
   if (total !== 1) return;
   await scrollToSee(s, from);
-  const [a, b] = [await from.boundingBox(), await loc.boundingBox()];
+  const [a, b] = [await atOnce(from, (el) => el.boundingBox()), await atOnce(loc, (el) => el.boundingBox())];
   const [lo, hi] = shown(s);
   if (!a || !b || inView(s, roundedBox(b))) return;
   const [top, bottom] = [Math.min(a.y, b.y), Math.max(a.y + a.height, b.y + b.height)];

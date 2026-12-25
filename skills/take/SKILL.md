@@ -13,7 +13,7 @@ The CLI is in this skill's folder: `node <base>/bin/take <command>`, where `<bas
 
 | Command | Does |
 |---|---|
-| `take probe takes/<name>.json` | Rehearses the take without recording. Prints every step with its length, or the reason it failed and what the page had instead. Makes a storyboard, and for each step a picture and an outline (`step-00` is the first screen, `step-NN` the screen after step NN). `--slow`: at the video's pace, for a step that fails only because the app hadn't caught up. |
+| `take probe takes/<name>.json` | Rehearses the take without recording. Prints every step with its length, how many `setup` steps were done, or the reason a step failed and what the page had instead. Makes a storyboard, and for each step a picture and an outline (`step-00` is the first screen, `step-NN` the screen after step NN). `--slow`: at the video's pace, for a step that fails only because the app hadn't caught up. |
 | `take run takes/<name>.json` | Records, checks, and saves `takes/<name>.mp4`. Exit code 1 if a step or the check fails. |
 | `take compose takes/<name>.json --address …` | Makes the video again with another address or theme, without recording: after a failed check or `take run --keep`. |
 | `take login <url>`, `take logout <name>` | Saves or forgets a sign-in, see [Sign-in](#sign-in). |
@@ -40,15 +40,15 @@ Write `takes/<name>.json` in the user's project, named from its title in lowerca
 
 - **Write all the steps at once** when the request names the controls, with your best guess for targets you can't know yet. Otherwise probe the opening hold alone: it prints the first screen's outline, with the roles and names targets use and ready `css` targets for what a name can't pick. Don't write your own scripts to inspect the page.
 - **When a step fails**, the message says which, why and what to do, and shows what the page had at that point. Take already waits out slow loading, elements off screen and buttons that enable late, so a failure means something real. A banner in the way goes in `setup`; a button that stays disabled usually means a step before it is missing.
-- **Tell the user, don't work around it**, when the app is broken, not running or has a bad certificate, or shows a bot check: never click through one, solve a captcha or retry in a loop. For an `error 403`, or a captcha that keeps coming back at sign-in, ask them to clear it **once** in the `take login` window. If a site asks for a password in the browser's own prompt, they add it to `target.url` themselves; keep that take out of git.
+- **Tell the user, don't work around it**, when the app is broken, not running or has a bad certificate, or shows a bot check: never click through one, solve a captcha or try the same site again and again. For an `error 403`, or a captcha that keeps coming back at sign-in, ask them to clear it **once** in the `take login` window. If a site asks for a password in the browser's own prompt, they add it to `target.url` themselves; keep that take out of git.
 - **After three tries at the same step**, stop and tell the user what you see on the page.
 - **When every step passes**, open the storyboard and go through the first part of the checklist. A ✓ only means the step ran and its wait held. A `⚠` means it may not do what you meant: look at its picture.
 
-**Before filming.** `setup` steps run after the page opens, fast and not filmed. Close cookie banners and welcome windows there, with `"optional": true` for one that only shows sometimes. Prepare the screen there too when the story starts later: a form already filled in, a setting changed, another page opened.
+**Before filming.** `setup` steps run after the page opens, fast and not filmed. Close cookie banners and welcome windows there, with `"optional": true` for one that only shows sometimes. The probe names a cookie window, a country bar or a chat button it sees and gives the step that refuses or closes it: add that step and probe again, since a second window may come after the first. Refuse cookies, never accept them for the user; if there is no way to refuse, leave the window and tell them. Prepare the screen there too when the story starts later: a form already filled in, a setting changed, another page opened.
 
 ### 3. Record and check
 
-Run `take run`: about a second of work per second of video on a fast computer, a few on a slow one. Then open the contact sheet it names and go through the second part of the checklist. If something is wrong, fix the take, probe and run again; never patch the video by hand. `--mode live` is a quick draft that stutters, not a video to deliver.
+Run `take run`: two to four seconds of work per second of video on a fast computer, plus the time the site takes to open; more on a slow computer or a heavy site. Then open the contact sheet it names and go through the second part of the checklist. If something is wrong, fix the take, probe and run again; never patch the video by hand. `--mode live` makes a quick draft with half the pictures and softer text: it shows the same thing sooner, but isn't a video to deliver.
 
 ### 4. Hand over
 
@@ -85,7 +85,7 @@ Change the take, then probe and run in one command (`take probe … && take run 
 | "show the theme change" | An `appearance` step for each switch (`{ "do": "appearance", "to": "dark", "ms": 2500 }`), and `target.appearance` set to the mode the video starts in | |
 | "in German", a site in the wrong language | `target.locale` → e.g. `"de-DE"`. The words change, so take the targets from the new outline | |
 | "show the result longer", "pause after X" | Change or add `hold` steps | |
-| "make step 3 last 4 s", "the dialog should stay longer" | `"ms"` on that step. A `⚠ … it can't be under …` is the shortest it can be | |
+| "make step 3 last 4 s", "the dialog should stay longer" | `"ms"` on that step. A `⚠ … the action itself takes …` names the shortest it can be | |
 | "shorter", "faster", "too slow" | Cut holds and step lengths as [Length](docs/pacing.md#length) says | |
 | "type slower" / "faster" | `cps` on the type step: 8 slow, 14 normal, 22 fast (on a phone 5, 7, 11) | |
 | The video opens on placeholders or skeletons | `ready`: what the loaded page shows, e.g. `{ "visible": { "role": "button", "name": "Deposit" } }` | run |

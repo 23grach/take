@@ -4,12 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openTake } from '../src/drivers/web/browser.ts';
-import { realtimeClock } from '../src/drivers/web/clock.ts';
 import { perform } from '../src/drivers/web/driver.ts';
 import { record } from '../src/drivers/web/record.ts';
 import { TakeError } from '../src/drivers/web/take-error.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
-import { fastClock, servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
+import { fastClock, realtimeClock, servePage, validTake, withShortFind, type TestSite } from './fixtures.ts';
 
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
   body { margin: 0; font: 16px system-ui; } #pad { position: absolute; left: 0; top: 0; width: 800px; height: 600px; background: #eee; }
@@ -17,8 +16,9 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
   #sentence { left: 40px; top: 760px; white-space: nowrap; } #echo { left: 40px; top: 820px; }
   #go { position: absolute; left: 1100px; top: 40px; width: 140px; height: 36px; font: 16px system-ui; }
   #handle { position: absolute; left: 900px; top: 100px; padding: 8px; background: #36f; color: #fff; cursor: grab; }
+  #copy { position: absolute; left: 1100px; top: 200px; width: 140px; height: 36px; font: 16px system-ui; } #tip { display: none; position: absolute; left: 1100px; top: 240px; } #copy:hover + #tip { display: block; }
   #bin { position: absolute; left: 900px; top: 400px; width: 120px; height: 80px; border: 2px dashed #999; }
-</style><canvas id="pad" width="800" height="600"></canvas><div id="handle">Card</div><div id="bin" aria-label="Done column">Done</div><p id="sentence">We started this morning and kept going.</p><p id="echo">started this morning</p><button id="go" type="button">New project</button><p id="log" style="position:absolute;top:620px"></p><script>
+</style><canvas id="pad" width="800" height="600"></canvas><div id="handle">Card</div><div id="bin" aria-label="Done column">Done</div><p id="sentence">We started this morning and kept going.</p><p id="echo">started this morning</p><button id="go" type="button">New project</button><button id="copy" type="button">Copy link</button><span id="tip" role="tooltip">Copied</span><p id="log" style="position:absolute;top:620px"></p><script>
   const log = (t) => (document.getElementById('log').textContent += t + ';');
   let moves = 0, start;
   pad.addEventListener('pointerdown', (e) => { moves = 0; start = e.clientX + ',' + e.clientY; });
@@ -98,18 +98,29 @@ test('select stops when the words are missing or shown twice', async () => {
 
 test('the closing hold moves the cursor off the words it was covering, within its own length', async () => {
   const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 800 }]);
-  assert.match(log.steps[0].note ?? '', /covers the words/);
-  assert.equal(log.steps[1].note, undefined);
+  assert.deepEqual(log.steps.map((step) => step.note), [undefined, undefined]);
   const end = log.pointer.at(-1)!;
   assert.ok(Math.hypot(end[0] - 1170, end[1] - 58) > 12, `cursor stayed at ${end.join(', ')}`);
-  assert.ok(log.covered?.includes(log.steps[0].end) || (log.covered?.length ?? 0) > 0);
   assert.equal(log.frames - log.steps[1].start, 48);
+});
+
+test('the closing hold leaves the cursor still when moving it would close what the video shows', async () => {
+  for (const step of [{ do: 'hover', target: [1170, 58] }, { do: 'click', target: [1170, 218] }]) {
+    const { log } = await runFast([step, { do: 'hold', ms: 800 }]);
+    assert.deepEqual(log.pointer.at(-1), step.target, step.do);
+  }
 });
 
 test('a closing hold too short for the cursor to move aside keeps its length', async () => {
   const { log } = await runFast([{ do: 'click', target: [1170, 58] }, { do: 'hold', ms: 200 }]);
   assert.equal(log.frames - log.steps[1].start, 12);
   assert.match(log.steps[1].note ?? '', /covers the words/);
+});
+
+test('the cursor is said to cover words only where it rests on ones that are not what it points at', async () => {
+  const notes = async (at: [number, number]) => (await runFast([{ do: 'click', target: at }, { do: 'hold', ms: 800 }, { do: 'click', target: [600, 500] }, { do: 'hold', ms: 600 }])).log.steps[1].note;
+  assert.equal(await notes([1170, 58]), undefined, 'the label of the button it clicked');
+  assert.match((await notes([140, 776])) ?? '', /covers the words/);
 });
 
 test('a hold on empty page leaves the cursor where it is', async () => {

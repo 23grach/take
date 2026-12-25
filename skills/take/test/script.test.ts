@@ -35,7 +35,4 @@ test('a hold the rehearsal cut short counts at the length it has in the video', 
   assert.deepEqual(lengths(s), [120, 70, 30, 120]);
 });
 
-test('a step set shorter than its action says how short it can be', () => {
-  const s = timeline(take, [log(0, 0), log(1, 120), log(2, 210), log(3, 270)], 390, { fps: 60, loopFrames: 0 });
-  assert.deepEqual(s.steps.map((step) => step.atLeast), [undefined, undefined, 1, undefined]);
-});
+

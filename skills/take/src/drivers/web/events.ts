@@ -15,7 +15,10 @@ export type Event =
   | { frame: number; type: 'key'; key: string }
   | { frame: number; type: 'scroll'; dx: number; dy: number };
 
+export type KeyboardLanguage = 'en' | 'ru' | 'de' | 'fr' | 'es';
+
 export interface KeyboardField {
+  language?: KeyboardLanguage;
   keys: 'text' | 'search' | 'email' | 'url' | 'number' | 'password' | 'phone' | 'digits' | 'decimal';
   passwords: boolean;
   enter: 'return' | 'next' | 'go' | 'search' | 'send' | 'done';
@@ -40,6 +43,8 @@ export interface PageTop {
   scrollHeight: number;
   content: number;
   depth: number;
+  inBody?: true;
+  transition?: true;
 }
 
 export interface PageHistory {
@@ -85,6 +90,7 @@ export interface EventLog {
   videos?: [number, Box[]][];
   keyboard?: [number, KeyboardUp | null][];
   tops?: [number, PageTop][];
+  above?: [number, string | null][];
   edges?: [number, PageEdges][];
   urls?: [number, string][];
   history?: [number, PageHistory][];
@@ -95,4 +101,5 @@ export interface EventLog {
   focus?: Box;
   tinted?: true;
   covered?: number[];
+  uninvited?: string[];
 }

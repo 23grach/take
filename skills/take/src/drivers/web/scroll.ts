@@ -44,6 +44,7 @@ async function swipes(s: PerformState, by: Point, room: number, given?: Place): 
   const strokes = Math.max(1, Math.ceil((lift * Math.max(Math.abs(by[0]) / (view[2] - view[0]), Math.abs(by[1]) / (view[3] - view[1]))) / reach));
   let left = by;
   let moved = false;
+  const f0 = s.clock.frame;
   for (let i = strokes; i > 0; i--) {
     const part: Point = [Math.round(left[0] / i), Math.round(left[1] / i)];
     left = [left[0] - part[0], left[1] - part[1]];
@@ -51,13 +52,14 @@ async function swipes(s: PerformState, by: Point, room: number, given?: Place): 
     if (sideways && !place) from[1] = usual[1];
     const scroller = await scrollerAt(s, from, part);
     if (i < strokes && !scroller.moves) break;
-    moved = (await swipe(s, scroller, from, part, Math.round(room / strokes))) || moved;
+    moved = (await swipe(s, scroller, from, part, Math.round((room - (s.clock.frame - f0)) / i))) || moved;
   }
   return moved;
 }
 
 async function swipe(s: PerformState, scroller: Scroller, start: Point, by: Point, room: number): Promise<boolean> {
   const { lift, slower } = PACING.swipe;
+  const f0 = s.clock.frame;
   await moveTo(s, async () => start);
   await wait(s, PACING.settle);
   contact(s, 'down');
@@ -70,14 +72,13 @@ async function swipe(s: PerformState, scroller: Scroller, start: Point, by: Poin
       contact(s, 'up');
     }
   };
-  return wheel(s, scroller, { at: start, by, usual: frames(scrollMs(Math.hypot(...by)) * slower), room, progress: swipeProgress, each });
+  return wheel(s, scroller, { at: start, by, usual: frames(scrollMs(Math.hypot(...by)) * slower), room: room - (s.clock.frame - f0), progress: swipeProgress, each });
 }
 
-function atLeastAPixel(s: PerformState, total: number, due: number, done: number) {
-  if (s.phone || !done) return Math.round(due);
+function atLeastADot(total: number, due: number, done: number) {
+  if (!done) return Math.round(due);
   const way = Math.sign(total);
-  const left = Math.abs(total - done);
-  return left < 0.5 ? 0 : way * Math.min(Math.round(left), Math.max(1, Math.round(way * due)));
+  return way * Math.min(Math.abs(total - done), Math.max(1, Math.round(way * due)));
 }
 
 interface Turn {
@@ -94,6 +95,8 @@ async function wheel(s: PerformState, scroller: Scroller, { at, by: [dx, dy], us
   const first = await positionOf(scroller);
   const snaps = await pauseSnapping(scroller);
   const n = Math.max(usual, snaps ? room - SNAP_FRAMES : room);
+  const dots = await s.page.evaluate(() => devicePixelRatio).catch(() => 1);
+  const total: Point = [Math.round(dx * dots), Math.round(dy * dots)];
   let done: Point = [0, 0];
   let waitForMove = !byHand && scroller.moves;
   const spot = onGlass(s.page, at);
@@ -101,15 +104,16 @@ async function wheel(s: PerformState, scroller: Scroller, { at, by: [dx, dy], us
   for (let k = 1; ; k = Math.min(n, s.clock.frame - f0 + 1)) {
     const p = progress(k / n);
     each?.(k / n, p);
-    const step: Point = [atLeastAPixel(s, dx, dx * p - done[0], done[0]), atLeastAPixel(s, dy, dy * p - done[1], done[1])];
-    if (step[0] || step[1]) {
+    const turned: Point = [atLeastADot(total[0], total[0] * p - done[0], done[0]), atLeastADot(total[1], total[1] * p - done[1], done[1])];
+    if (turned[0] || turned[1]) {
+      const step: Point = [turned[0] / dots, turned[1] / dots];
       const before = waitForMove ? await positionOf(scroller) : undefined;
       if (byHand || !(await takes(scroller))) await push(scroller, step);
       else if (s.phone) await s.phone.glass.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: spot[0], y: spot[1], deltaX: step[0], deltaY: step[1] });
       else await s.page.mouse.wheel(...step);
       if (before) waitForMove = await movedFrom(scroller, before);
       s.events.push({ frame: s.clock.frame, type: 'scroll', dx: step[0], dy: step[1] });
-      done = [done[0] + step[0], done[1] + step[1]];
+      done = [done[0] + turned[0], done[1] + turned[1]];
     }
     await tick(s);
     if (k === n) break;

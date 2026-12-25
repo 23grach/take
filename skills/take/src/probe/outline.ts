@@ -237,12 +237,12 @@ export async function targetHandles(page: Page, outline: string): Promise<string
     .evaluateAll(handlesInPage, { shared, vw: vp.width, vh: vp.height })
     .catch(() => ({ unnamed: [] as string[], shared: [] as string[] }));
   return (
-    (found.unnamed.length ? `\n# On screen with no name (listed above only as "- button" / "- link"); target them by CSS:\n${found.unnamed.join('\n')}\n` : '') +
+    (found.unnamed.length ? `\n# On screen with no name (listed above without one, like "- button", or not at all); target them by CSS:\n${found.unnamed.join('\n')}\n` : '') +
     (found.shared.length ? `\n# Several elements share these names, so a role-and-name target matches more than one; target one by CSS:\n${found.shared.join('\n')}\n` : '')
   );
 }
 
-const CONTROLS = 'a[href], button, input, select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=searchbox], [role=textbox]';
+const CONTROLS = 'a[href], button, input, select, textarea, summary, canvas, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=searchbox], [role=textbox]';
 
 function handlesInPage(els: Element[], { shared, vw, vh }: { shared: string[]; vw: number; vh: number }) {
   const uniqueSelector = (globalThis as unknown as { __takeUniqueSelector: (el: Element) => string | null }).__takeUniqueSelector;
@@ -254,12 +254,18 @@ function handlesInPage(els: Element[], { shared, vw, vh }: { shared: string[]; v
     if (tag === 'button' || tag === 'summary') return 'button';
     if (tag === 'select') return 'combobox';
     if (tag === 'textarea') return 'textbox';
+    if (tag === 'canvas') return tag;
     const type = (el as HTMLInputElement).type;
-    return type === 'checkbox' || type === 'radio' ? type : type === 'search' ? 'searchbox' : ['button', 'submit', 'reset'].includes(type) ? 'button' : 'textbox';
+    const roles: Record<string, string> = { checkbox: 'checkbox', radio: 'radio', search: 'searchbox', range: 'slider', number: 'spinbutton', button: 'button', submit: 'button', reset: 'button', image: 'button' };
+    return roles[type] ?? 'textbox';
   };
   const nameOf = (el: Element) => {
     const label = el.getAttribute('aria-label') ?? (el.getAttribute('aria-labelledby') ? el.getAttribute('aria-labelledby')!.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ') : null);
-    const text = label ?? ((el as HTMLElement).innerText || (el as HTMLInputElement).placeholder || el.getAttribute('title') || '');
+    const { labels, type, value, placeholder } = el as HTMLInputElement;
+    const field = /^(input|select|textarea)$/.test(el.localName);
+    const written = field ? [...(labels ?? [])].map((l) => l.innerText).join(' ') || (/^(button|submit|reset)$/.test(type) ? value : '') : (el as HTMLElement).innerText;
+    const drawn = [...el.querySelectorAll('[aria-label], [alt], svg title')].map((e) => e.getAttribute('aria-label') ?? e.getAttribute('alt') ?? e.textContent).join(' ');
+    const text = label ?? (written || drawn || placeholder || el.getAttribute('alt') || el.getAttribute('title') || '');
     return text.replace(/\s+/g, ' ').trim();
   };
   const place = (r: DOMRect) => {
@@ -273,13 +279,15 @@ function handlesInPage(els: Element[], { shared, vw, vh }: { shared: string[]; v
   const unnamed: string[] = [];
   for (const el of els) {
     const r = el.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const drawn = el instanceof HTMLInputElement && /^(checkbox|radio)$/.test(el.type) ? el.parentElement ?? el : el;
+    if (!(r.width > 0 && r.height > 0) || !drawn.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const role = roleOf(el);
     const name = nameOf(el);
-    if (!name && (role === 'button' || role === 'link')) {
+    if (!name) {
       const p = place(r);
       const css = p.on && unnamed.length < 30 ? uniqueSelector(el) : null;
-      if (css) unnamed.push(`#   ${role} at ${p.at.slice(3)}: { "css": ${JSON.stringify(css)} }`);
+      const point = role === 'canvas' ? `, or a point on it, like "target": [${Math.round(r.x + r.width / 2)}, ${Math.round(r.y + r.height / 2)}]` : '';
+      if (css) unnamed.push(`#   ${role} at ${p.at.slice(3)}: { "css": ${JSON.stringify(css)} }${point}`);
     } else if (wanted.has(`${role} ${name}`)) {
       const g = groups.get(`${role} ${name}`) ?? [];
       g.push(el);

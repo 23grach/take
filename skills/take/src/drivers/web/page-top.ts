@@ -39,6 +39,7 @@ export function pageTop(newPage: number): PageTop {
   memory.anchor = upFrom(hit).findLast((el) => el !== root && el !== body && taller(el)) ?? hit;
   if (memory.anchor) memory.at = placeOf(memory.anchor);
 
+  const transition = !!root?.getAnimations({ subtree: true }).some((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith('::view-transition'));
   const round = (v: number) => Math.round(v * 100) / 100;
   return {
     page: memory.page,
@@ -46,5 +47,7 @@ export function pageTop(newPage: number): PageTop {
     scrollHeight: bodyScrolls ? body.scrollHeight - body.clientHeight + innerHeight : root?.scrollHeight ?? 0,
     content: round(scrolled - memory.grown),
     depth: Math.round(depth),
+    ...(bodyScrolls ? { inBody: true as const } : {}),
+    ...(transition ? { transition: true as const } : {}),
   };
 }

@@ -1,8 +1,11 @@
-import type { Page } from 'playwright-core';
+import type { Frame, Page } from 'playwright-core';
 import type { Box } from './events.ts';
+import { watchOf } from './page-watch.ts';
 import { openedFrames } from './targets.ts';
 
 const SEEK_MS = 3000;
+const ANSWER_MS = 500;
+export const SPARE_SECONDS = 0.5;
 
 export interface Played {
   id: string;
@@ -14,7 +17,12 @@ export interface Played {
   src?: string;
 }
 
-export function watchMedia(): void {
+interface PageMedia {
+  __takeMedia?: (ms: number) => Promise<{ shown: Box[]; played: Played[] }>;
+  __takeMediaStopWaiting?: () => number;
+}
+
+export function watchMedia(spare: number): void {
   type Held = HTMLMediaElement & {
     __take?: {
       id: string;
@@ -27,9 +35,10 @@ export function watchMedia(): void {
       seeked?: () => void;
       waited?: boolean;
       rates?: number;
+      missed?: number;
     };
   };
-  const w = globalThis as unknown as { __takeMedia?: (ms: number) => Promise<{ shown: Box[]; played: Played[] }>; __takeMediaPlays: () => void };
+  const w = globalThis as unknown as PageMedia & { __takeMediaPlays: () => void };
   if (w.__takeMedia) return;
   const media = new Set<Held>();
   const token = Math.random().toString(36).slice(2, 8);
@@ -37,6 +46,7 @@ export function watchMedia(): void {
     const s = el.__take;
     return s?.set !== undefined && Math.abs(el.currentTime - s.set) < 0.05 ? s.time : el.currentTime;
   };
+  const loaded = ({ buffered, duration }: Held, t: number) => Array.from({ length: buffered.length }, (_, i) => buffered.start(i) <= t && Math.min(t + spare, duration) <= buffered.end(i)).some(Boolean);
   const setRate = (el: Held, rate: number) => {
     if (el.playbackRate === rate) return;
     el.__take!.rates = (el.__take!.rates ?? 0) + 1;
@@ -106,6 +116,7 @@ export function watchMedia(): void {
         if (v.loop) t %= d;
         else to = t = Math.min(t, d);
       }
+      if (s.missed && (s.missed > 1 || !loaded(v, t))) continue;
       s.time = t;
       const src = v.currentSrc || v.src;
       played.push({ id: s.id, at, from, to, rate: s.rate, volume: v.muted ? 0 : v.volume, ...(src !== s.sent ? { src } : {}) });
@@ -140,18 +151,41 @@ export function watchMedia(): void {
     }
     return Promise.all(moving).then(() => ({ shown, played }));
   };
+  w.__takeMediaStopWaiting = () => {
+    const late = [...media].filter((v) => v.__take!.seeked);
+    for (const { __take: s } of late) {
+      s!.missed = (s!.missed ?? 0) + 1;
+      s!.seeked!();
+    }
+    return late.length;
+  };
+}
+
+const NOTHING = { shown: [] as Box[], played: [] as Played[] };
+
+async function within<T>(ms: number, asked: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((r) => (timer = setTimeout(r, ms, undefined)));
+  return Promise.race([asked.catch(() => undefined), late]).finally(() => clearTimeout(timer));
+}
+
+async function stepIn(page: Page, frame: Frame, ms: number): Promise<typeof NOTHING> {
+  const step = frame.evaluate((ms) => (globalThis as unknown as PageMedia).__takeMedia?.(ms), ms).then((r) => r ?? NOTHING, () => NOTHING);
+  const inTime = await within(SEEK_MS, step);
+  if (inTime) return inTime;
+  const { notes } = watchOf(page);
+  const stopped = await within(ANSWER_MS, frame.evaluate(() => (globalThis as unknown as PageMedia).__takeMediaStopWaiting?.()));
+  const note = `a video on the page (${frame.url().slice(0, 100)}) had no next picture for ${SEEK_MS / 1000} s, as a live stream can, so Take went on without it: it stands still until more of it loads, look at that part of the picture`;
+  if (stopped && !notes.includes(note)) notes.push(note);
+  return (await within(ANSWER_MS, step)) ?? NOTHING;
 }
 
 export async function stepMedia(page: Page, ms: number): Promise<{ boxes: Box[]; played: Played[] }> {
   const main = page.mainFrame();
-  const none = { shown: [] as Box[], played: [] as Played[] };
-  const stepped = await Promise.all(
-    openedFrames(page).map((f) => {
-      const step = f.evaluate((ms) => (globalThis as unknown as { __takeMedia?: (ms: number) => Promise<typeof none> }).__takeMedia?.(ms), ms).then((r) => r ?? none, () => none);
-      const limited = Promise.race([step, new Promise<typeof none>((r) => setTimeout(() => r(none), SEEK_MS))]);
-      return f === main ? limited : limited.then((r) => ({ shown: [], played: r.played }));
-    }),
-  );
+  const stepped = await Promise.all(openedFrames(page).map(async (frame) => {
+    const { shown, played } = await stepIn(page, frame, ms);
+    return { shown: frame === main ? shown : [], played };
+  }));
   return {
     boxes: stepped.flatMap((s) => s.shown).map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) })),
     played: stepped.flatMap((s) => s.played),

@@ -17,7 +17,8 @@ const page = `<!doctype html><body style="font:24px sans-serif">
   tone.onclick = () => {
     ctx ??= new AudioContext();
     const o = ctx.createOscillator();
-    o.connect(ctx.destination);
+    const offline = new OfflineAudioContext(1, 1, 48000) instanceof OfflineAudioContext;
+    if (offline && ctx instanceof AudioContext && !(ctx instanceof OfflineAudioContext)) o.connect(ctx.destination);
     o.start(ctx.currentTime + 0.25);
     o.stop(ctx.currentTime + 0.45);
   };

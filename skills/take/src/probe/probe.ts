@@ -2,23 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { onPage, showsNoCursor, type Take, type Target } from '../take/format.ts';
-import { openTake, untilReady } from '../drivers/web/browser.ts';
+import { prepareScreen, videoBoxes } from '../drivers/web/before-filming.ts';
+import { openTake } from '../drivers/web/browser.ts';
 import { rehearsePage, type Rehearsal } from './rehearsal-clock.ts';
-import { perform, performSetup } from '../drivers/web/driver.ts';
-import { noteErrors, watchOf } from '../drivers/web/page-watch.ts';
+import { perform } from '../drivers/web/driver.ts';
+import { noteErrors, notesBesidesErrors, watchOf } from '../drivers/web/page-watch.ts';
 import { TakeError } from '../drivers/web/take-error.ts';
+import { unfinishedNote, unfinishedWords } from '../drivers/web/unfinished.ts';
+import { watchUninvited } from '../drivers/web/uninvited.ts';
 import { cursorReader, type Cursor } from '../drivers/web/cursor.ts';
 import type { Box, EventLog } from '../drivers/web/events.ts';
-import { matches } from '../drivers/web/targets.ts';
+import { atOnce, matches } from '../drivers/web/targets.ts';
 import { startPoint } from '../drivers/web/pacing.ts';
-import { isolate, type Framing } from '../drivers/web/focus.ts';
-import { withHelpers } from '../drivers/web/page-function.ts';
+import { besideComponent, isolate, type Framing } from '../drivers/web/focus.ts';
+import { elementAt, holds, parentOf, withHelpers } from '../drivers/web/page-function.ts';
 import { rootsIn } from '../drivers/web/roots.ts';
 import { hideCaret } from '../drivers/web/caret.ts';
 import { photograph } from '../drivers/web/safari-window.ts';
 import { focusLook, loadTheme } from '../compose/themes.ts';
 import { describeStep, timeline, type Script } from './script.ts';
 import { pageOutline } from './outline.ts';
+import { stillFilling } from './still-filling.ts';
 import { drawPhones, PHONE_SETTLE, type PhoneStill, type Stood } from './phone-stills.ts';
 
 export interface ProbeShot {
@@ -32,6 +36,7 @@ export interface ProbeShot {
   cursor: Cursor;
   target?: Box;
   waitedFor?: Box;
+  length?: number;
   error?: string;
   note?: string;
   around?: string;
@@ -45,6 +50,7 @@ export interface ProbeResult {
   shots: ProbeShot[];
   error?: string;
   notes?: string[];
+  setup?: { done: number; skipped: number };
   seconds: number;
   script?: Script;
   visibleWindow?: true;
@@ -72,14 +78,30 @@ export function rehearsal(take: Take): Take {
   return { ...take, steps };
 }
 
+function comesAndGoes(el: Element): boolean {
+  if (el.closest('button, a, header, nav, [role=button], [role=toolbar]')) return false;
+  const { x, y, width, height } = el.getBoundingClientRect();
+  const seen = [0.3, 0.7].some((part) => {
+    const top = elementAt(x + width * part, y + height / 2);
+    return !!top && holds(el, top);
+  });
+  if (!seen) return false;
+  for (let e: Element | null = el; e; e = parentOf(e)) if (getComputedStyle(e).position === 'fixed') return true;
+  return false;
+}
+
 const messagesShowing = withHelpers(
   () =>
     rootsIn(document)
       .flatMap((root) => [...root.querySelectorAll<HTMLElement>('[role=status], [role=alert], [aria-live=polite], [aria-live=assertive]')])
-      .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.offsetWidth > 40 && el.offsetHeight > 10 && el.getBoundingClientRect().top < innerHeight)
+      .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.offsetWidth > 40 && el.offsetHeight > 10 && comesAndGoes(el))
       .map((el) => el.innerText.trim().split('\n')[0])
       .filter(Boolean),
   rootsIn,
+  comesAndGoes,
+  elementAt,
+  parentOf,
+  holds,
 );
 
 const lastsIntoTheLoop = (message: string) =>
@@ -92,7 +114,11 @@ function said(e: unknown): string {
 
 async function standsAt(page: Page, target: Target): Promise<Box | undefined> {
   const { loc, total } = await matches(page, target);
-  return total === 1 ? ((await loc.boundingBox()) ?? undefined) : undefined;
+  return total === 1 ? ((await atOnce(loc, (el) => el.boundingBox())) ?? undefined) : undefined;
+}
+
+function giveLengths(shots: ProbeShot[], { steps }: Script) {
+  for (const shot of shots) if (shot.step) shot.length = steps[shot.step - 1]?.length;
 }
 
 export async function probe(take: Take, out: string, { headed = false, speed = REHEARSAL_SPEED } = {}): Promise<ProbeResult> {
@@ -130,13 +156,13 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
   let focus: Framing | undefined;
   let filmed = take;
   let notes: string[] = [];
+  let setup: ProbeResult['setup'];
   let events: EventLog | undefined;
   const phone = take.target.device === 'phone';
   const stood: Stood[] = [];
   try {
     try {
-      if (await performSetup(page, take, timing.clock())) await timing.pause(600);
-      await untilReady(page, take.ready, timing.pause);
+      await prepareScreen(page, take, timing.clock(), timing.pause);
     } catch (e) {
       error = said(e);
     }
@@ -150,13 +176,20 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
     } catch (e) {
       error = said(e);
     }
+    if (!error && take.setup?.length) {
+      const skipped = watchOf(page).skipped.length;
+      setup = { done: take.setup.length - skipped, skipped };
+    }
     await settle(page, SETTLE_FRAMES, () => timing.pause(1000 / clock.fps));
     const early = noteErrors(page, 0);
     const messages = await page.evaluate(messagesShowing).catch((): string[] => []);
-    let pointer: [number, number] = startPoint(filmed.target.viewport, focus?.region);
+    let pointer: [number, number] = focus ? besideComponent(focus) : startPoint(filmed.target.viewport);
     if (!phone) await page.mouse.move(...pointer);
     await shoot(0, 'First screen', pointer, error ? { error } : {});
+    const uninvited = watchUninvited(page, take);
+    const [opening, videos] = [await unfinishedWords(page), await videoBoxes(page)];
     if (!error) try {
+      await uninvited.look('from the first picture on');
       let beyond = 0;
       const log = await perform(page, rehearsal(filmed), clock, {
         unfilmed: timing.clock(),
@@ -175,24 +208,30 @@ export async function probe(take: Take, out: string, { headed = false, speed = R
           const target = 'target' in s && s.target && !Array.isArray(s.target) ? await standsAt(page, s.target) : undefined;
           const awaited = s.do !== 'wait' ? s.waitFor : s.film === false ? undefined : s.for;
           const waitedFor = awaited && 'visible' in awaited ? await standsAt(page, awaited.visible) : undefined;
-          await shoot(log.index + 1, describeStep(s), p, { target, waitedFor, ...(log.note ? { note: log.note } : {}) });
+          await shoot(log.index + 1, describeStep(s), p, { target, waitedFor, length: (from + room - log.start) / clock.fps, ...(log.note ? { note: log.note } : {}) });
+          await uninvited.look(`after step ${log.index + 1}`);
         },
       });
       const loopFrames = take.loop === 'none' ? 0 : loadTheme(take.theme).theme.loop.frames;
       const lasting = loopFrames ? (await page.evaluate(messagesShowing).catch((): string[] => [])).find((message) => !messages.includes(message)) : undefined;
       if (lasting) watchOf(page).notes.push(lastsIntoTheLoop(lasting));
+      const unfinished = await unfinishedWords(page);
+      if (unfinished && unfinished.words !== opening?.words) watchOf(page).notes.push(unfinishedNote(unfinished, 'last'));
+      const filling = take.steps[0].do === 'hold' && !opening ? stillFilling(out, shots[0], shots[1], videos, filmed.target.viewport) : undefined;
+      if (filling) watchOf(page).notes.push(filling);
       script = timeline(take, log.steps, log.frames - beyond, { fps: clock.fps, loopFrames });
+      giveLengths(shots, script);
     } catch (e) {
       if (!(e instanceof TakeError)) throw e;
       error = e.message;
       await shoot(e.step + 1, describeStep(take.steps[e.step]), pointer, { error: e.message.replace(/^step \d+: /, '') });
     }
-    notes = [...watchOf(page).notes, ...(early ? [early] : [])];
+    notes = [...uninvited.notes(), ...notesBesidesErrors(page), ...(early ? [early] : [])];
   } finally {
     await browser.close();
   }
   if (events && phone) await drawPhones({ take, log: events, dir: out, stood }, shots);
-  const result: ProbeResult = { ok: !error, title: take.title, viewport: filmed.target.viewport, shots, ...(notes.length ? { notes } : {}), error, ...(focus ? { focus: focus.region } : {}), ...(script ? { script } : {}), ...(phone ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
+  const result: ProbeResult = { ok: !error, title: take.title, viewport: filmed.target.viewport, shots, ...(notes.length ? { notes } : {}), ...(setup ? { setup } : {}), error, ...(focus ? { focus: focus.region } : {}), ...(script ? { script } : {}), ...(phone ? { phone: true as const } : {}), ...(showsNoCursor(take) ? { noCursor: true as const } : {}), seconds: +((performance.now() - t0) / 1000).toFixed(1), ...(visible && !headed ? { visibleWindow: true as const } : {}) };
   fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify(result, null, 1));
   return result;
 }

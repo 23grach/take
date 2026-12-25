@@ -13,6 +13,8 @@ const W = 560;
 const PHONE_COLS = 5;
 const PHONE_W = 328;
 
+export const stepsWork = (steps: number) => (steps === 1 ? 'The step works' : `All ${steps} steps work`);
+
 export async function storyboard(result: ProbeResult, dir: string, out: string, { theme = DEFAULTS.theme } = {}): Promise<string> {
   await drawSheet(storyboardHtml(result, dir, theme), COLS * (W + 20) + 56, out);
   return out;
@@ -48,14 +50,14 @@ export function storyboardHtml(result: ProbeResult, dir: string, themeName: stri
       : c && !result.noCursor ? `<img class="cursor" src="${escapeHtml(c.src)}" style="left:${x}px;top:${y}px;${c.size ? `width:${c.size[0]}px;height:${c.size[1]}px;` : ''}transform:scale(${k}) translate(${-c.hotspot[0]}px,${-c.hotspot[1]}px)">` : '';
     return `<figure class="${s.error ? 'failed' : ''}">
       <div class="shot"${s.around ? ` style="background:${s.around}"` : ''}><img src="${s.phone ? data(path.join(dir, s.phone.file), 'image/jpeg') : data(path.join(dir, s.file), 'image/png')}">${s.target ? box(s, s.target, 'target') : ''}${s.waitedFor ? box(s, s.waitedFor, 'waited') : ''}${cursor}</div>
-      <figcaption><b>${s.step === 0 ? 'Start' : s.step}</b><span>${escapeHtml(s.label)}${s.error ? `<em>${escapeHtml(s.error)}</em>` : ''}</span><i>${s.at.toFixed(1)} s</i></figcaption>
+      <figcaption><b>${s.step === 0 ? 'Start' : s.step}</b><span>${escapeHtml(s.label)}${s.error ? `<em>${escapeHtml(s.error)}</em>` : ''}</span><i>at ${s.at.toFixed(1)} s</i></figcaption>
     </figure>`;
   });
   const drawn = result.shots[0]?.phone;
   const [cols, width, height] = drawn ? [PHONE_COLS, PHONE_W, Math.round((drawn.height * PHONE_W) / drawn.width)] : [COLS, W, H];
   const steps = result.shots.length - 1;
   const verdict = result.ok
-    ? `<div class="ok">✓ All ${steps} step${steps === 1 ? '' : 's'} work</div>`
+    ? `<div class="ok">✓ ${stepsWork(steps)}</div>`
     : `<div class="bad">✗ ${escapeHtml(result.error ?? 'failed')}</div>`;
 
   return `<!doctype html><meta charset="utf-8"><style>
@@ -78,6 +80,6 @@ export function storyboardHtml(result: ProbeResult, dir: string, themeName: stri
   </style>
   <h1>${escapeHtml(result.title)}: storyboard</h1>
   ${verdict}
-  <div class="legend">Each picture is ${drawn ? 'the phone as the video shows it' : 'the page'} after that step.<span style="border:2px solid #2f6bff"></span>acted on<span style="border:2px dashed #1a9f5b"></span>waited for</div>
+  <div class="legend">Each picture is ${drawn ? 'the phone as the video shows it' : 'the page'} after that step, with the moment it shows in the video.<span style="border:2px solid #2f6bff"></span>acted on<span style="border:2px dashed #1a9f5b"></span>waited for</div>
   <div class="grid">${cards.join('')}</div>`;
 }

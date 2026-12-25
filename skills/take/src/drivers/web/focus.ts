@@ -47,12 +47,47 @@ function repaint([id, css]: [string, string]): string {
 }
 
 function hideAllBut(element: Element, id: string): void {
+  const isEmpty = (el: Element) => {
+    const { width, height } = el.getBoundingClientRect();
+    return !(width * height);
+  };
   const opensLater = (el: Element) => {
     const { position } = getComputedStyle(el);
     if (position !== 'absolute' && position !== 'fixed') return false;
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
-    const { top, right, bottom, left, width, height } = el.getBoundingClientRect();
-    return position === 'fixed' && (bottom <= 0 || right <= 0 || top >= innerHeight || left >= innerWidth || (!el.childElementCount && !(width * height)));
+    if ([el, ...el.querySelectorAll('*')].every(isEmpty)) return true;
+    const { top, right, bottom, left } = el.getBoundingClientRect();
+    return position === 'fixed' ? bottom <= 0 || right <= 0 || top >= innerHeight || left >= innerWidth : bottom + scrollY <= 0 || right + scrollX <= 0;
+  };
+  const home = element.getRootNode() === document ? document.body : (element.getRootNode() as ShadowRoot);
+  const alike = (parent: ParentNode, el: Element) => [...parent.children].filter((child) => child.localName === el.localName);
+  const line: { el: Element; nth: number }[] = [];
+  for (let el: Element | null = element; el && el !== home; el = el.parentElement) line.push({ el, nth: alike(el.parentNode!, el).indexOf(el) });
+  const filmed = () => line[0].el;
+  const followReplaced = () => {
+    if (filmed().isConnected) return;
+    const standing = line.findIndex(({ el }) => el.isConnected);
+    for (let i = (standing < 0 ? line.length : standing) - 1; i >= 0; i--) {
+      const { el, nth } = line[i];
+      const parent: ParentNode = line[i + 1]?.el ?? home;
+      const added = [...parent.children].filter((child) => !child.matches('[data-take-on], [data-take-off], script, style, link, template'));
+      const same = alike(parent, el);
+      const next = added.includes(same[nth]) ? same[nth] : added.find((child) => same.includes(child)) ?? (i ? undefined : added[0]);
+      if (!next) return;
+      line[i].el = next;
+    }
+    filmed().setAttribute('data-take-on', '');
+  };
+  const floats = (el: Element) => {
+    const { position } = getComputedStyle(el);
+    return position === 'fixed' || (position === 'absolute' && [document.body, null].includes((el as HTMLElement).offsetParent as HTMLElement | null));
+  };
+  const place = (added: Element, part: HTMLElement | ShadowRoot) => {
+    if (added.parentElement?.closest('[data-take-on]')) return;
+    const own = [added, ...added.querySelectorAll('*')].filter((el) => !filmed().contains(el));
+    const shown = added.parentNode === part && !added.contains(filmed()) ? [added] : own.filter(floats);
+    for (const el of shown) el.setAttribute('data-take-on', '');
+    for (const el of own) if (!shown.some((s) => s.contains(el))) el.setAttribute('data-take-off', '');
   };
   const hideIn = (part: HTMLElement | ShadowRoot) => {
     const others = [...part.querySelectorAll('*')].filter((el) => !element.contains(el));
@@ -60,9 +95,10 @@ function hideAllBut(element: Element, id: string): void {
     for (const el of waiting) el.setAttribute('data-take-on', '');
     for (const el of others) if (!waiting.some((w) => w.contains(el))) el.setAttribute('data-take-off', '');
     new MutationObserver((changes) => {
+      if (part === home) followReplaced();
       for (const change of changes)
         for (const added of change.addedNodes)
-          if (added instanceof Element && !element.contains(added) && !added.hasAttribute('data-take-off')) added.setAttribute('data-take-on', '');
+          if (added instanceof Element && !filmed().contains(added) && !added.hasAttribute('data-take-off')) place(added, part);
     }).observe(part, { childList: true, subtree: true });
   };
   for (let root = element.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
@@ -110,8 +146,9 @@ export async function isolate(page: Page, focus: Focus, viewport: [number, numbe
   const found = await theOne(page, focus.on);
   const grounds = (tinted: boolean) => [look.light, look.dark].map((l) => (tinted ? l.tinted : l.background));
   const paint = (tinted: boolean, still = true) => page.evaluate(repaint, [ALONE, aloneOn(grounds(tinted), still)] as [string, string]);
-  await page.evaluate(addPageStyle, [ALONE, aloneOn(grounds(false), false)] as [string, string]);
+  await page.evaluate(addPageStyle, [ALONE, ''] as [string, string]);
   await found.evaluate(filmAlone, ALONE);
+  await paint(false, false);
   const placed = async () => {
     await found.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
     const box = await found.boundingBox();
@@ -134,6 +171,17 @@ export async function isolate(page: Page, focus: Focus, viewport: [number, numbe
   await paint(tinted, true);
   await paint(tinted, false);
   return { region: focusRegion(element, focus.room, look.light.size, look.light.maxZoom), element, viewport: now, tinted };
+}
+
+const BESIDE = 120;
+
+export function besideComponent({ region, element, viewport }: Framing): [number, number] {
+  const seen = clipToViewport(region, viewport);
+  const right = element.x + element.width;
+  const bottom = element.y + element.height;
+  const [across, down] = [seen.x + seen.width - right, seen.y + seen.height - bottom];
+  const [x, y] = across >= down ? [right + Math.min(BESIDE, across / 2), element.y + element.height * 0.7] : [element.x + element.width * 0.7, bottom + Math.min(BESIDE, down / 2)];
+  return [Math.round(x), Math.round(y)];
 }
 
 type Edge = [top: number, right: number, bottom: number, left: number];
@@ -167,12 +215,14 @@ const measureReach = withHelpers(reachOfFilmed, rootsIn);
 const CUT = 2;
 const AIR = 24;
 
-export async function cutOff(page: Page, { region, element }: Framing, room: Room): Promise<string | undefined> {
-  const reach = await page.evaluate(measureReach).catch(() => null);
+export async function cutOff(page: Page, { region, element, viewport }: Framing, room: Room): Promise<string | undefined> {
+  const reach = await page.evaluate(measureReach).catch(() => undefined);
+  if (reach === null) return 'nothing of the component is on the page after this step, so the picture is empty';
   if (!reach) return undefined;
   const [top, right, bottom, left] = reach;
   const out = [region.y - top, right - region.x - region.width, bottom - region.y - region.height, region.x - left];
   if (Math.max(...out) <= CUT) return undefined;
   const needed = [element.y - top, right - element.x - element.width, bottom - element.y - element.height, element.x - left];
+  if (needed.some((n, i) => out[i] > CUT && n > viewport[(i + 1) % 2])) return 'part of what it shows is far outside the picture, further than any room reaches: film the whole page, leave target.focus out';
   return `part of what it shows is outside the picture: set target.focus.room to [${needed.map((n, i) => Math.max(room[i], out[i] > CUT ? Math.ceil(n) + AIR : 0)).join(', ')}]`;
 }

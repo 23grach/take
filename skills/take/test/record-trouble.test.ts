@@ -66,8 +66,8 @@ test('a page that stops answering ends the take in words, and an embedded one is
   const saved = PACING.unanswered;
   const embedding = (src: string) => `<!doctype html><h1>Shop</h1><iframe src="${src}"></iframe>`;
   const pages: Record<string, (other: string) => string> = {
-    '/leaves': () => '<!doctype html><h1>Shop</h1><script>setTimeout(() => (location.href = "/never"), 1300)</script>',
-    '/spins': () => '<!doctype html><h1>Shop</h1><button onclick="for (const end = Date.now() + 50; Date.now() < end;);">Go</button>',
+    '/leaves': () => '<!doctype html><h1>Shop</h1><button onclick="location.href = \'/never\'">Go</button>',
+    '/spins': () => '<!doctype html><h1>Shop</h1><button onclick="for (;;);">Go</button>',
     '/embeds': (other) => embedding(`${other}/never`),
     '/embeds-leaver': (other) => embedding(`${other}/leaver`),
     '/leaver': () => '<!doctype html><p>Terms</p><script>setTimeout(() => (location.href = "/never"), 1300)</script>',
@@ -81,7 +81,7 @@ test('a page that stops answering ends the take in words, and an embedded one is
     return record(validTake({ version: 0, title: 'Silent', target: { kind: 'web', url: site.url + page, viewport: [480, 320], scale: 1 }, loop: 'none', steps }), { mode: 'studio', out: path.join(tmp, `silent-${page}`), failedScreen: path.join(tmp, `silent-${page}-screen`) });
   };
   try {
-    await assert.rejects(film('leaves', [{ do: 'hold', ms: 1500 }]), /^Error: step 1: the page went to open http.*\/never, and the site sent nothing for 1\.5 s; check that this address opens in a browser$/);
+    await assert.rejects(film('leaves', [{ do: 'click', target: { role: 'button', name: 'Go' } }, { do: 'hold', ms: 500 }]), /^Error: step 1: the page went to open http.*\/never, and the site sent nothing for 1\.5 s; check that this address opens in a browser$/);
     await assert.rejects(film('spins', [{ do: 'click', target: { role: 'button', name: 'Go' } }]), /^Error: step 1: the page stopped answering for 1\.5 s: a script in it never ends/);
     assert.ok(fs.existsSync(path.join(tmp, 'silent-spins-screen', 'screen.png')), 'the screen it stopped on is kept');
     const never = await film('embeds', [{ do: 'hold', ms: 500 }]);

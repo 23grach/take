@@ -22,6 +22,7 @@ interface Clip {
 
 const WEB_AUDIO_SECONDS = 180;
 
+const NOTICED_SECONDS = 0.3;
 const TAIL_SECONDS = 3;
 
 export interface SoundCatcher {
@@ -113,7 +114,8 @@ export async function catchSound(page: Page): Promise<SoundCatcher> {
       for (const src of new Set(heard.map((r) => r.src))) {
         const got = await fetchSource(page, src);
         if (!got) {
-          warnings.push(src ? `couldn't get the sound file ${src.length > 80 ? `${src.slice(0, 77)}…` : src}, so its sound is missing` : "a media element played a live stream, whose sound Take can't catch");
+          const seconds = heard.filter((r) => r.src === src).reduce((sum, r) => sum + (r.to - r.from) / r.rate, 0);
+          if (seconds >= NOTICED_SECONDS) warnings.push(src ? `couldn't get the sound file ${src.length > 80 ? `${src.slice(0, 77)}…` : src}, so its sound is missing` : "a media element played a live stream, whose sound Take can't catch");
           continue;
         }
         const file = `sound/media-${files.length}.${extension(got.mime, src)}`;

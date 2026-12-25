@@ -146,7 +146,7 @@ export function readEdge(node: Node | { element: Element } | null, side: EdgeSid
   };
 
   const remember = (element: Element | null, color: EdgeColor) => {
-    Object.assign(memory, { element, color, lasts: !!element && kindOf(element) === 'bar' && share(element, 'height') <= tallestBar });
+    Object.assign(memory, { element, color, lasts: !!element && kindOf(element) === 'bar' && upFrom(hit, element).every((el) => share(el, 'height') <= tallestBar) });
     return color;
   };
   const keep = (): EdgeColor => {

@@ -193,6 +193,9 @@ test('a field in the wrong place is sent to the right one', () => {
   assert.equal(step({ do: 'click', name: 'Save' }), 'steps[0].name: belongs in "target": { "name": "Save" }');
   assert.equal(step({ do: 'wait', text: 'Saved' }), 'steps[0].text: belongs in "for": { "text": "Saved" }');
   assert.equal(step({ do: 'hold', ms: 100, text: 'x' }), 'steps[0].text: unknown field');
+  assert.equal(step({ do: 'scroll', to: { text: 'Prices' } }), 'steps[0].to: belongs in "target": {"text":"Prices"}');
+  assert.equal(step({ do: 'scroll', to: 600 }), 'steps[0].to: belongs in "target" (scroll until it shows) or "by": [x, y] (scroll that many pixels)');
+  assert.match(step({ do: 'select', option: 'Large', text: 'x' }), /^steps\[0\]\.option: .*To choose from a drop-down list, "click" it, then "click" the option/);
   const { target, ...rest } = minimal() as { target: object };
   assert.deepEqual(errorsOf({ ...rest, target: { ...target, theme: 'plain' } }), ['target.theme: belongs one level up, next to "target"']);
   assert.deepEqual(errorsOf({ ...rest, target, viewport: [800, 600] }), ['viewport: belongs inside "target"']);

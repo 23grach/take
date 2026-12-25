@@ -9,3 +9,5 @@ export class TakeError extends PlainError {
     this.reason = reason;
   }
 }
+
+export class NotOnPage extends TakeError {}

@@ -176,6 +176,7 @@ test('probe stops at a step that fails and shows why', async () => {
   assert.match(r.error ?? '', /^step 2: can't find button "Save"/);
   assert.deepEqual(r.shots.map((s) => s.step), [0, 1, 2]);
   assert.match(r.shots[2].error ?? '', /^can't find button "Save"/);
+  assert.ok(r.shots[1].length! > 0.5 && r.shots[1].length! < 5, `the step that worked has its length: ${r.shots[1].length}`);
   assert.ok(JSON.parse(fs.readFileSync(path.join(out, 'probe.json'), 'utf8')).error);
 });
 
@@ -321,6 +322,24 @@ test('buttons with no name are listed with a CSS target and where they are', asy
     assert.doesNotMatch(listed, /hidden-close/, 'a button in a see-through menu is not on screen');
     for (const css of targets) assert.equal(await page.locator(css).count(), 1, css);
     assert.match(listed, /button at \d+, \d+ \(top right/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('fields, checkboxes and drawings with no name are listed too, and the ones with a label are not', async () => {
+  const { openTake } = await import('../src/drivers/web/browser.ts');
+  const { targetHandles } = await import('../src/probe/outline.ts');
+  const { browser, page } = await openTake(take([{ do: 'hold', ms: 100 }]));
+  try {
+    await page.evaluate(() => {
+      document.body.innerHTML = `<ul><li><input type="checkbox" style="opacity:0;width:20px;height:20px">Oat milk</li></ul><input class="amount"><canvas class="chart" width="300" height="100"></canvas>
+        <label><input type="radio">Monthly</label><input placeholder="Search"><select aria-label="Size"><option>Small</option></select><button><img alt="Close" width="10" height="10"></button>`;
+    });
+    const listed = await targetHandles(page, await page.locator('body').ariaSnapshot());
+    assert.deepEqual([...listed.matchAll(/^#   (\w+) at/gm)].map(([, role]) => role), ['checkbox', 'textbox', 'canvas'], listed);
+    for (const [, css] of listed.matchAll(/\{ "css": (".*?") \}/g)) assert.equal(await page.locator(JSON.parse(css) as string).count(), 1, css);
+    assert.match(listed, /canvas at .*, or a point on it, like "target": \[\d+, \d+\]/);
   } finally {
     await browser.close();
   }

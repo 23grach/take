@@ -57,8 +57,9 @@ export function ffmpegProblem(): string | undefined {
   }
 }
 
-export function rawPictures(file: string, filter: string, ...more: string[]): Buffer {
-  const { status, stdout, stderr } = spawnSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', filter, ...more, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 31 });
-  if (status !== 0 || !stdout.length) throw new PlainError(`ffmpeg couldn't read ${file}: ${stderr.toString().trim()}`);
+export function rawPictures(picture: string | Buffer, filter: string, ...more: string[]): Buffer {
+  const [file, input] = typeof picture === 'string' ? [picture] : ['-', picture];
+  const { status, stdout, stderr } = spawnSync(ffmpegPath(), ['-v', 'error', '-i', file, '-vf', filter, ...more, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 31, input });
+  if (status !== 0 || !stdout.length) throw new PlainError(`ffmpeg couldn't read ${input ? 'a picture of the page' : file}: ${stderr.toString().trim()}`);
   return stdout;
 }
