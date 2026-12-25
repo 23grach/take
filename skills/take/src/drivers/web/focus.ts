@@ -122,6 +122,7 @@ export async function stopIfLeft(page: Page, step: number): Promise<void> {
 
 const MOST = PAGE_LIMITS[1];
 const FITS = 1;
+const LAST_LOOK_MS = 3000;
 
 export interface Framing {
   region: Box;
@@ -136,7 +137,7 @@ async function theOne(page: Page, on: Target): Promise<Locator> {
   if (n === 1) return found;
   const what = `the component to film, ${describe(on)},`;
   if (n) throw new TakeError(-1, `${n} elements match ${what.slice(0, -1)}; give target.focus.on a target that matches one`);
-  const embedded = await matches(page, on);
+  const embedded = await matches(page, on, { patience: LAST_LOOK_MS });
   if (!embedded.total) throw new TakeError(-1, `${what} isn't on the page`);
   const address = await embedded.loc.first().evaluate(() => location.href);
   throw new TakeError(-1, `${what} is inside a page embedded in this one: ${/^https?:/.test(address) ? `film that page itself, set target.url to ${address}` : 'film the whole page, leave target.focus out'}`);

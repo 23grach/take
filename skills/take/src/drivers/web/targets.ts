@@ -36,19 +36,19 @@ export function describeCondition(c: Condition): string {
 
 const ANSWER_MS = 300;
 
-export const answered = <T>(ask: Promise<T>, otherwise: T) =>
-  Promise.race([ask.catch(() => otherwise), new Promise<T>((r) => setTimeout(() => r(otherwise), ANSWER_MS))]);
+export const answered = <T>(ask: Promise<T>, otherwise: T, patience = ANSWER_MS) =>
+  Promise.race([ask.catch(() => otherwise), new Promise<T>((r) => setTimeout(() => r(otherwise), patience).unref())]);
 
 export const openedFrames = (page: Page) => page.frames().filter((frame) => frame.url());
 
-export async function shownFrames(page: Page): Promise<Frame[]> {
+export async function shownFrames(page: Page, patience?: number): Promise<Frame[]> {
   const shown = async (frame: Frame) => {
     const holder = await frame.frameElement();
     const box = (await holder.isVisible()) ? await holder.boundingBox() : null;
     return !!box && box.width > 1 && box.height > 1;
   };
   const inside = openedFrames(page).filter((f) => f !== page.mainFrame());
-  const seen = await Promise.all(inside.map((frame) => answered(shown(frame), false)));
+  const seen = await Promise.all(inside.map((frame) => answered(shown(frame), false, patience)));
   return inside.filter((_, i) => seen[i]);
 }
 
@@ -60,6 +60,7 @@ interface Matches {
 
 interface Counting {
   whenSilent?: number;
+  patience?: number;
   count?: (loc: Locator) => Promise<number>;
 }
 
@@ -80,12 +81,12 @@ export async function matches(page: Page, t: Target, options: Counting = {}): Pr
   return written ? matching(page, written, options) : named;
 }
 
-async function matching(page: Page, found: (where: Page | Frame) => Locator, { whenSilent = 0, count = (loc: Locator) => loc.count() }: Counting): Promise<Matches> {
+async function matching(page: Page, found: (where: Page | Frame) => Locator, { whenSilent = 0, patience, count = (loc: Locator) => loc.count() }: Counting): Promise<Matches> {
   const visible = (where: Page | Frame) => found(where).filter({ visible: true });
   const loc = visible(page);
   const here = await count(loc);
   if (here || page.frames().length === 1) return { loc, here, total: here };
-  const inside = await Promise.all((await shownFrames(page)).map(async (frame) => ({ loc: visible(frame), here: await answered(count(visible(frame)).catch(() => 0), whenSilent) })));
+  const inside = await Promise.all((await shownFrames(page, patience)).map(async (frame) => ({ loc: visible(frame), here: await answered(count(visible(frame)).catch(() => 0), whenSilent, patience) })));
   const holding = inside.filter((m) => m.here > 0);
   return { ...(holding[0] ?? { loc, here }), total: holding.reduce((sum, m) => sum + m.here, 0) };
 }

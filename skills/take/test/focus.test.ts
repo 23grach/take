@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { record } from '../src/drivers/web/record.ts';
-import { besideComponent, focusRegion, clipToViewport } from '../src/drivers/web/focus.ts';
+import { openTake } from '../src/drivers/web/browser.ts';
+import { besideComponent, focusRegion, clipToViewport, isolate, type FocusLook } from '../src/drivers/web/focus.ts';
 import { probe } from '../src/probe/probe.ts';
 import { run } from '../src/run.ts';
 import { validateTake, type Take } from '../src/take/format.ts';
@@ -240,6 +241,24 @@ test('a component is filmed from inside a web component, one inside an embedded 
     assert.equal(list.shots[1].note, undefined);
     assert.match(page.shots[1].note ?? '', /^nothing scrolled: a component video keeps the page still/);
   } finally {
+    await site.close();
+  }
+});
+
+test('a component inside an embedded page is found there however busy that page is', async () => {
+  const embedding = `<!doctype html><iframe id="f"></iframe><script>f.src = location.origin.replace('127.0.0.1', 'localhost') + '/part'</script>`;
+  const site = await servePage((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/part' ? '<button>Embedded</button>' : embedding));
+  const on = { role: 'button', name: 'Embedded' } as const;
+  const look: FocusLook = { background: '#fff', tinted: '#eee', output: [1280, 800], size: [960, 540], maxZoom: 3 };
+  const { browser, page } = await openTake(validTake(base({ url: site.url, focus: { on } })));
+  try {
+    const embeddedPage = page.frames().find((f) => f !== page.mainFrame())!;
+    const busy = embeddedPage.evaluate(() => {
+      for (const end = performance.now() + 1000; performance.now() < end; );
+    });
+    await Promise.all([busy, assert.rejects(isolate(page, { on, room: [0, 0, 0, 0] }, [1280, 800], { light: look, dark: look }, async () => {}), /inside a page embedded in this one: film that page itself/)]);
+  } finally {
+    await browser.close();
     await site.close();
   }
 });
