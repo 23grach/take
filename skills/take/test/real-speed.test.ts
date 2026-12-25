@@ -78,34 +78,38 @@ test('smooth scrolling takes as long as in Chrome and follows its curve, however
 const WORDS = 8;
 const GAP = 100;
 
-function wordByWord(): http.Server {
-  const every = (send: (i: number) => void, end: () => void) => {
-    let i = 0;
-    const timer = setInterval(() => {
-      if (i < WORDS) return send(i++);
-      clearInterval(timer);
-      end();
-    }, GAP);
-  };
+function wordByWord() {
+  const listeners: ((word: string) => void)[] = [];
   const site = http.createServer((req, res) => {
     if (req.url === '/') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><p>Ask anything</p>');
     const events = req.url === '/events';
-    res.writeHead(200, { 'content-type': events ? 'text/event-stream' : 'text/plain' });
-    every((i) => res.write(events ? `data: ${i}\n\n` : `${i} `), () => res.end());
+    res.writeHead(200, { 'content-type': events ? 'text/event-stream' : 'text/plain' }).flushHeaders();
+    listeners.push((word) => void (word ? res.write(events ? `data: ${word}\n\n` : word) : res.end()));
   });
   site.on('upgrade', (req, socket) => {
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-    every((i) => socket.write(Buffer.from([0x81, 1, 0x30 + i])), () => socket.end(Buffer.from([0x88, 0])));
+    listeners.push((word) => void (word ? socket.write(Buffer.concat([Buffer.from([0x81, word.length]), Buffer.from(word)])) : socket.end(Buffer.from([0x88, 0]))));
   });
-  return site;
+  return { site, listeners, say: (word: string) => listeners.forEach((hear) => hear(word)) };
 }
 
+type RealClock = { __pwClock: { controller: { _embedder: { performanceNow(): number } }; builtins: { performance: Performance } } };
+type Heard = Watched & { real: number; heard: number };
+
 test('an answer that comes word by word is shown at the speed it came, not at the speed of filming', async () => {
-  await filmed(0.4, wordByWord(), async (page, clock) => {
+  const { site, listeners, say } = wordByWord();
+  await filmed(4, site, async (page, clock) => {
+    const isReal = await page.evaluate(() => {
+      const { controller, builtins } = (window as unknown as RealClock).__pwClock;
+      const [before, read, after] = [builtins.performance.now(), controller._embedder.performanceNow(), builtins.performance.now()];
+      return before <= read && read <= Math.ceil(after);
+    });
+    assert.ok(isReal, 'pauses are measured on the real clock');
     await page.evaluate(() => {
       const shown: Record<string, number[]> = { reader: [], piped: [], events: [], socket: [], whole: [] };
-      Object.assign(window, { shown });
+      const w = Object.assign(window as unknown as Heard, { shown, real: 0, heard: 0 });
+      (window as unknown as RealClock).__pwClock.controller._embedder.performanceNow = () => (w.heard++, w.real);
       const add = (to: string) => shown[to].push(performance.now());
       void fetch('/words').then(async ({ body }) => {
         const reader = body!.getReader();
@@ -124,14 +128,20 @@ test('an answer that comes word by word is shown at the speed it came, not at th
       socket.addEventListener('message', heard);
       socket.addEventListener('close', () => socket.removeEventListener('message', heard));
     });
-    for (let f = 0; f < 80; f++) await clock.tick();
-    const { whole, ...streams } = await page.evaluate(() => (window as unknown as Watched).shown);
-    assert.deepEqual(whole, [WORDS * 2], 'an answer read whole is left alone');
-    for (const [how, times] of Object.entries(streams)) {
-      assert.equal(times.length, WORDS, how);
-      const took = times.at(-1)! - times[0];
-      assert.ok(Math.abs(took - (WORDS - 1) * GAP) <= 60, `${how}: ${WORDS} words came over ${took} ms instead of ${(WORDS - 1) * GAP}`);
+    while (listeners.length < 5) await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; i < WORDS; i++) {
+      await page.evaluate((now) => void Object.assign(window, { real: now }), i * GAP);
+      say(`${i}`);
+      await page.waitForFunction((times) => (window as unknown as Heard).heard === times, 4 * (i + 1), { polling: 20 });
+      await clock.tick();
     }
+    say('');
+    for (let f = 0; f < 80; f++) await clock.tick();
+    await page.waitForFunction(() => (window as unknown as Watched).shown.whole.length, undefined, { polling: 20 });
+    const { whole, ...streams } = await page.evaluate(() => (window as unknown as Watched).shown);
+    assert.deepEqual(whole, [WORDS], 'an answer read whole is left alone');
+    const cameAt = Array.from({ length: WORDS }, (_, i) => i * GAP);
+    for (const [how, times] of Object.entries(streams)) assert.deepEqual(times.map((at) => at - times[0]), cameAt, how);
   });
 });
 
